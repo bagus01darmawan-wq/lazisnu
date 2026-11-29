@@ -333,33 +333,19 @@ export async function updateCan(canId: string, body: UpdateCanInput, ctx: Access
     }
   }
 
-  // Validasi tujuan pindah ranting (read-only) sebelum transaksi; state kaleng
-  // sendiri baru dibaca setelah lock agar validasi transisi memakai snapshot
-  // yang tidak bisa berubah di tengah jalan.
-  const requestedBranchId = (typeof body.branch_id === 'string' && body.branch_id !== '')
-    ? body.branch_id
-    : undefined;
-  let targetBranch: { id: string; districtId: string } | null = null;
-  if (requestedBranchId !== undefined) {
-    if (ctx.role === 'ADMIN_RANTING') {
-      throw Errors.FORBIDDEN('Ranting tidak dapat memindahkan kaleng ke ranting lain');
-    }
-    const found = await db.query.branches.findFirst({ where: eq(schema.branches.id, requestedBranchId) });
-    if (!found) throw new AppError('NOT_FOUND', 'Ranting tujuan tidak ditemukan', 404);
-    if (ctx.role === 'ADMIN_KECAMATAN' && found.districtId !== ctx.districtId) {
-      throw Errors.FORBIDDEN('Ranting tujuan bukan dalam kecamatan Anda');
-    }
-    targetBranch = found;
-  }
-
   return db.transaction(async (tx) => {
     const existing = await lockCanRow(tx, canId);
     await checkAccess(ctx, existing, 'Kaleng bukan milik ranting/kecamatan Anda');
 
-    const newBranchId = targetBranch && targetBranch.id !== existing.branchId
-      ? targetBranch.id
-      : existing.branchId;
-    const isBranchMove = newBranchId !== existing.branchId;
+    // Ranting ditetapkan saat pembuatan. Klien lama boleh mengirim branch_id
+    // yang sama, tetapi tidak ada role yang boleh memindahkan kaleng lewat edit.
+    const requestedBranchId = (typeof body.branch_id === 'string' && body.branch_id !== '')
+      ? body.branch_id
+      : undefined;
+    if (requestedBranchId !== undefined && requestedBranchId !== existing.branchId) {
+      throw Errors.FORBIDDEN('Ranting kaleng tidak dapat diubah setelah dibuat');
+    }
+    const newBranchId = existing.branchId;
 
     let newDukuhName = existing.dukuh;
     let newDukuhId = existing.dukuhId;
@@ -376,10 +362,6 @@ export async function updateCan(canId: string, body: UpdateCanInput, ctx: Access
         newDukuhId = dukuhRecord.id;
         newDukuhName = dukuhRecord.name;
       }
-    } else if (isBranchMove) {
-      // Pindah ranting tanpa dukuh baru: jangan gantung ke dukuh ranting lama.
-      newDukuhId = null;
-      newDukuhName = null;
     }
 
     // --- Transisi dua dimensi (status lifecycle + kondisi fisik) ---
@@ -457,7 +439,7 @@ export async function updateCan(canId: string, body: UpdateCanInput, ctx: Access
       await syncActiveAssignmentKindForCan(tx, canId, nextLegacy, now);
     }
 
-    return { can: updated[0], oldData: existing };
+    return { can: updated, oldData: existing };
   });
 }
 

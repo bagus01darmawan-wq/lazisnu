@@ -115,6 +115,7 @@ export function GlassSelect({
         <button
           ref={triggerRef}
           type="button"
+          disabled={disabled}
           onClick={() => {
             if (disabled) return;
             if (!isOpen) setActiveIndex(-1);

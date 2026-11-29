@@ -308,10 +308,8 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
 
   const onSubmit = async (values: CanFormValues) => {
     try {
-      // ADMIN_RANTING tidak boleh pindah ranting: kunci ke branch asal.
-      const payloadBranchId = user?.role === 'ADMIN_RANTING' && editingCan
-        ? editingCan.branchId
-        : values.branch_id;
+      // Ranting hanya dapat dipilih saat membuat kaleng, bukan saat mengedit.
+      const payloadBranchId = editingCan?.branchId ?? values.branch_id;
       const payload = {
         owner_name: values.owner_name,
         owner_whatsapp: values.owner_whatsapp,
@@ -323,24 +321,12 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
       };
 
       if (editingCan) {
-        const isBranchMove = payloadBranchId !== editingCan.branchId;
         const response = await api.put(`/admin/cans/${editingCan.id}`, payload) as unknown as ApiResponse<CanExtended>;
         if (response.success) {
-          const movedBranchName = isBranchMove
-            ? branches.find((b) => b.id === payloadBranchId)?.name
-            : null;
           setIsModalOpen(false);
           setEditingCan(null);
-          if (isBranchMove && regionKind === 'branch') {
-            // Datanya sudah pindah ranting — kembali ke daftar kartu.
-            router.push('/dashboard/cans');
-            return;
-          } else {
-            await fetchData();
-          }
-          toast.success(movedBranchName
-            ? `Data kaleng berhasil dipindahkan ke ${cleanBranchName(movedBranchName)}`
-            : 'Data kaleng berhasil diperbarui');
+          await fetchData();
+          toast.success('Data kaleng berhasil diperbarui');
         }
       } else {
         const response = await api.post('/admin/cans', payload) as unknown as ApiResponse<CanExtended>;
@@ -1193,8 +1179,10 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
                   value: b.id
                 }))}
                 error={errors.branch_id?.message}
+                disabled={Boolean(editingCan)}
                 searchable
               />
+              {editingCan && <p className="text-xs text-[#F4F1EA]/60">Ranting tidak dapat diubah setelah kaleng dibuat.</p>}
             </div>
           ) : (
             <input type="hidden" {...register('branch_id')} />
