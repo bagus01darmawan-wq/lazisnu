@@ -33,7 +33,7 @@ services:
         max-file: "3"
 
   backend-staging:
-    image: ghcr.io/bagus01darmawan-wq/lazisnu/backend:latest
+    image: ghcr.io/bagus01darmawan-wq/lazisnu/backend:staging
     restart: unless-stopped
     depends_on:
       redis-staging:
@@ -54,7 +54,7 @@ services:
         max-file: "3"
 
   worker-staging:
-    image: ghcr.io/bagus01darmawan-wq/lazisnu/backend:latest
+    image: ghcr.io/bagus01darmawan-wq/lazisnu/backend:staging
     restart: unless-stopped
     depends_on:
       redis-staging:

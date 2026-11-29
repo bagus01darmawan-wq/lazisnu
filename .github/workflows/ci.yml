@@ -619,7 +619,7 @@ jobs:
             # dan trailing path = IMAGE_NAME_*; hasilnya identik dengan versi
             # sekuensial. Jangan ganti REGISTRY tanpa ubah sini.
             tags: |
-              ghcr.io/${{ github.repository }}/backend:latest
+              ${{ github.ref == 'refs/heads/staging' && format('ghcr.io/{0}/backend:staging', github.repository) || format('ghcr.io/{0}/backend:latest', github.repository) }}
               ghcr.io/${{ github.repository }}/backend:${{ github.sha }}
           - name: web-prod
             file: apps/web/Dockerfile
@@ -627,7 +627,7 @@ jobs:
             build_args: |
               NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL || 'https://api.lazisnu.site' }}
             tags: |
-              ghcr.io/${{ github.repository }}/web:latest
+              ${{ github.ref == 'refs/heads/staging' && format('ghcr.io/{0}/web:{1}', github.repository, github.sha) || format('ghcr.io/{0}/web:latest', github.repository) }}
               ghcr.io/${{ github.repository }}/web:${{ github.sha }}
           - name: web-staging
             file: apps/web/Dockerfile
@@ -872,8 +872,7 @@ jobs:
 
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 
-            docker pull ghcr.io/$GHCR_REPO/backend:latest
-            docker pull ghcr.io/$GHCR_REPO/web:latest
+            docker pull ghcr.io/$GHCR_REPO/backend:staging
             docker pull ghcr.io/$GHCR_REPO/web:staging
 
             # ─── Migrasi DB staging: skema dulu, kode baru kemudian ─────────
@@ -884,11 +883,11 @@ jobs:
             # di versi lama. Posisi sebelum `compose up` menjamin container
             # baru menemukan skema yang ia harap.
             if [ "${SKIP_DB_MIGRATE:-0}" != "1" ]; then
-              echo "▶ Migrasi DB staging dari image backend:latest ..."
+              echo "▶ Migrasi DB staging dari image backend:staging ..."
               docker run --rm \
                 --env-file apps/backend/.env.staging \
                 -e NODE_ENV=production \
-                ghcr.io/$GHCR_REPO/backend:latest \
+                ghcr.io/$GHCR_REPO/backend:staging \
                 node apps/backend/dist/database/migrate-cli.js
               echo "✅ Migrasi DB staging selesai"
             else
