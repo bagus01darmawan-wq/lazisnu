@@ -11,6 +11,7 @@ import type { CanConditionValue } from './conditionRules';
 import { buildDraftLockError, type DraftLockInfo } from './canDraftLock';
 import { syncActiveAssignmentKindForCan } from './assignmentKindService';
 import { currentOperationalPeriod } from '../utils/operationalTimeZone';
+import { resolveOwnerNumber } from './ownerNumber';
 import {
   CAN_STATE_SOURCE,
   deleteCanStateHistory,
@@ -249,14 +250,15 @@ export async function createCan(body: CreateCanInput, ctx: AccessContext) {
     if (dukuhRecord) dukuhName = dukuhRecord.name;
   }
 
+  const ownerNumber = resolveOwnerNumber(body) || '0000000000';
   const inserted = await db.transaction(async (tx) => {
     const [row] = await tx.insert(schema.cans).values({
       branchId: branchId,
       dukuhId: (body.dukuh_id && body.dukuh_id !== '') ? body.dukuh_id : null,
       qrCode: qrCode.substring(0, 50),
       ownerName: body.owner_name.substring(0, 100),
-      ownerPhone: (body.owner_whatsapp || body.owner_phone || '').substring(0, 20),
-      ownerWhatsapp: (body.owner_whatsapp || body.owner_phone || '0000000000').substring(0, 20),
+      ownerPhone: ownerNumber.substring(0, 20),
+      ownerWhatsapp: ownerNumber.substring(0, 20),
       ownerAddress: body.owner_address,
       rt: (body.rt || '').substring(0, 10),
       rw: (body.rw || '').substring(0, 10),
@@ -400,13 +402,15 @@ export async function updateCan(canId: string, body: UpdateCanInput, ctx: Access
       );
     }
 
+    const ownerNumber = resolveOwnerNumber(body);
     const now = new Date();
     const [updated] = await tx.update(schema.cans).set({
       branchId: newBranchId,
       ownerName: body.owner_name ?? existing.ownerName,
-      ownerPhone: body.owner_whatsapp || body.owner_phone || existing.ownerPhone,
+      // Jangan rekonsiliasi data lama yang berbeda tanpa edit nomor eksplisit.
+      ownerPhone: ownerNumber ?? existing.ownerPhone,
       ownerAddress: body.owner_address !== undefined ? body.owner_address : existing.ownerAddress,
-      ownerWhatsapp: body.owner_whatsapp ?? existing.ownerWhatsapp,
+      ownerWhatsapp: ownerNumber ?? existing.ownerWhatsapp,
       dukuhId: newDukuhId,
       dukuh: newDukuhName,
       rt: body.rt !== undefined ? body.rt : existing.rt,
@@ -601,7 +605,7 @@ export async function createBulkCans(branch_id: string, items: any[], ctx: Acces
       qrCode: qrCode.substring(0, 50),
       ownerName: (item.owner_name || 'Tanpa Nama').substring(0, 100),
       ownerWhatsapp: (item.owner_whatsapp || '0000000000').toString().substring(0, 20),
-      ownerPhone: (item.owner_whatsapp || '').toString().substring(0, 20),
+      ownerPhone: (item.owner_whatsapp || '0000000000').toString().substring(0, 20),
       rt: (item.rt || '').toString().substring(0, 10),
       rw: (item.rw || '').toString().substring(0, 10),
       ownerAddress: '',

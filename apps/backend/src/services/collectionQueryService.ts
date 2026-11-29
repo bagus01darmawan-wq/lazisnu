@@ -94,7 +94,7 @@ export async function buildCollectionsQuery(params: {
     const officerIds = matchingOfficers.map(o => o.id);
 
     const matchingCans = await db.select({ id: schema.cans.id }).from(schema.cans)
-      .where(or(ilike(schema.cans.qrCode, keyword), ilike(schema.cans.ownerName, keyword), ilike(schema.cans.ownerPhone, keyword))!);
+      .where(or(ilike(schema.cans.qrCode, keyword), ilike(schema.cans.ownerName, keyword), ilike(schema.cans.ownerWhatsapp, keyword))!);
     const canIds = matchingCans.map(c => c.id);
 
     if (officerIds.length > 0 || canIds.length > 0) {

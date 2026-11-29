@@ -10,7 +10,7 @@ export const createCanSchema = z.object({
   rt: z.string().max(10).optional().nullable(),
   rw: z.string().max(10).optional().nullable(),
   qr_code: z.string().optional().nullable(),
-  owner_phone: z.string().optional().nullable(),
+  owner_phone: z.string().min(10).max(20).optional().nullable(),
   owner_address: optionalAddressSchema,
   latitude: z.number().optional().nullable(),
   longitude: z.number().optional().nullable(),

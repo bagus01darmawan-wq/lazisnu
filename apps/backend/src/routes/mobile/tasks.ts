@@ -521,7 +521,7 @@ export async function tasksRoutes(fastify: FastifyInstance) {
           where: whereClause,
           with: {
             can: {
-              columns: { id: true, qrCode: true, ownerName: true, ownerPhone: true, ownerAddress: true, dukuh: true, rt: true, rw: true, latitude: true, longitude: true, condition: true, physicalCondition: true, physicalConditionSource: true, isActive: true },
+              columns: { id: true, qrCode: true, ownerName: true, ownerWhatsapp: true, ownerAddress: true, dukuh: true, rt: true, rw: true, latitude: true, longitude: true, condition: true, physicalCondition: true, physicalConditionSource: true, isActive: true },
               with: {
                 visits: {
                   columns: { id: true, purpose: true, outcome: true, condition: true, receivedAt: true, visitedAt: true },
@@ -571,7 +571,7 @@ export async function tasksRoutes(fastify: FastifyInstance) {
         can_id: a.can.id,
         qr_code: a.can.qrCode,
         owner_name: a.can.ownerName,
-        owner_phone: a.can.ownerPhone,
+        owner_phone: a.can.ownerWhatsapp,
         owner_address: a.can.ownerAddress,
         dukuh_name: a.can.dukuhDetails?.name || a.can.dukuh || '',
         rt: a.can.rt,
@@ -838,7 +838,7 @@ export async function tasksRoutes(fastify: FastifyInstance) {
         can_id: can.id,
         qr_code: can.qrCode,
         owner_name: can.ownerName,
-        owner_phone: can.ownerPhone,
+        owner_phone: can.ownerWhatsapp,
         owner_address: can.ownerAddress,
         dukuh_name: can.dukuhDetails?.name || can.dukuh || '',
         rt: can.rt,
