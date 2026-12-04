@@ -1,3 +1,5 @@
+> **Pembaruan keputusan 3 Desember 2026:** Notifikasi staf hanya melalui aplikasi, tanpa fallback atau antrean WhatsApp. Uraian push–WhatsApp di bawah adalah catatan historis dan tidak lagi menjadi aturan. Gateway WhatsApp difokuskan untuk OTP dan pesan setelah penjemputan kaleng; integrasi keduanya masih bertahap.
+
 # Sesi 2026-09-20 — Pekerjaan C1 (Tiket T0 → T5)
 
 > Sesi tunggal mengerjakan fondasi + paruh pertama siklus C1 (periode tetap +

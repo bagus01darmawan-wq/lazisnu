@@ -780,7 +780,7 @@ export interface ApprovalRecipient {
 /**
  * Kumpulkan penerima notifikasi approve untuk satu draft: Staf Pengumpulan +
  * Keuangan pada scope yang sama (ranting = branchId; program MWC = staf
- * distrik tanpa branchId). T11 yang mengirim (push → WA fallback); T3 hanya
+ * distrik tanpa branchId). T11 yang mengirim push aplikasi; T3 hanya
  * menyiapkan daftar.
  */
 export async function collectApprovalRecipients(draftId: string): Promise<ApprovalRecipient[]> {

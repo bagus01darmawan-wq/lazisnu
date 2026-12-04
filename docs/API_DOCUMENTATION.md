@@ -904,7 +904,7 @@ TTD (retensi UU 27/2022), body `{ key, reason }`.
 Tombol aktif sejak 27 00:00 bulan berjalan. Hanya `ADMIN_KECAMATAN`
 sedistrik; massal hanya `kind=RANTING` (program MWC/Taqwa dikecualikan).
 `FINAL_NOL` tidak dihitung "sudah lapor" (flag merah UI) — `reported_count`
-= FINAL saja. Notifikasi push/WA = T11 (tiket ini audit + daftar untuk UI).
+= FINAL saja. Notifikasi staf melalui aplikasi = T11 (tiket ini audit + daftar untuk UI).
 
 **Endpoint:** `POST /admin/kunci-periode` — body `{ "year": 2026, "month": 9 }`.
 
@@ -1034,11 +1034,13 @@ PNG ≤ 50KB + consent). `POST /mobile/submissions/:id/sign` (PPK) +
 `countersign` (Bendahara Ranting) dipanggil dari HP. Sesudah BA PPK berstatus
 `FINAL`, periode tuntas; tidak ada lagi tanda tangan BA ranting-ke-MWC.
 
-### 4.18 Notifikasi 7 Event + WA Fallback (C1-T11, §14.15)
+### 4.18 Notifikasi staf melalui aplikasi (C1-T11, §14.15)
 
-Push dulu (FCM per token), gagal/tanpa-token + punya HP → antre WA
-(`send-text`, retry 10x + backoff + DLQ di worker). Tak pernah menggagalkan
-tugas (dispatcher tak melempar; audit best-effort). Template: tugas
+Push FCM per token; tidak ada pengiriman atau antrean WhatsApp untuk staf,
+termasuk ketika push gagal atau token tidak tersedia. Kegagalan dan token
+yang tidak ada tercermin di hasil/audit; pengiriman ulang push dan kotak masuk
+notifikasi yang tahan offline belum dibuktikan. Dispatcher tidak menggagalkan
+tugas dan audit bersifat best-effort. Template: tugas
 digenerate (approve → PPK+Staf), approve diminta (robot → Staf, dedup 20 jam),
 eskalasi (sapu harian → Keuangan), H-3 + mendekati kunci (sapu → PPK ACTIVE),
 PPK FINAL (→ Admin Ranting) + BA siap (→ PPK), reopen (→ PPK + Admin + MWC

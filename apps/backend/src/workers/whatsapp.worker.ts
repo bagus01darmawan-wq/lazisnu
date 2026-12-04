@@ -1,6 +1,6 @@
 import { Worker, Job } from 'bullmq';
 import { redisConnection } from '../config/redis';
-import { sendWhatsAppNotificationSync, sendStaffTextSync } from '../services/whatsapp';
+import { sendWhatsAppNotificationSync } from '../services/whatsapp';
 import { db } from '../config/database';
 import * as schema from '../database/schema';
 import { logger } from '../config/logger';
@@ -11,10 +11,10 @@ import { logger } from '../config/logger';
 export const whatsappWorker = new Worker(
   'whatsapp-notifications',
   async (job: Job) => {
-    // C1-T11: job teks staf (fallback push) — rute per nama job.
+    // Antrean lama mungkin masih berisi pesan staf; jangan kirim via WhatsApp.
     if (job.name === 'send-text') {
-      const { phone, body } = job.data as { phone: string; body: string };
-      return sendStaffTextSync(phone, body);
+      logger.info({ jobId: job.id }, 'Legacy staff WhatsApp job skipped');
+      return { status: 'SKIPPED', reason: 'staff_push_only' };
     }
 
     const { phone, ownerName, nominal, officerName, ...options } = job.data;

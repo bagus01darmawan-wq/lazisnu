@@ -1,10 +1,9 @@
 /**
- * C1-T11 — Notifikasi 7 event (§14.15): push dulu, gagal/tak-baca → WA.
+ * C1-T11 — Notifikasi staf melalui push aplikasi saja.
  *
  * - Template murni (`buildNotifBody`) — unit-testable tanpa DB/IO.
  * - `dispatchNotif` tak pernah melempar: push best-effort per token,
- *   gagal/tanpa-token + punya HP → antre WA (`send-text`, retry 10x +
- *   backoff + DLQ di worker); audit 1 baris best-effort.
+ *   gagal atau tanpa token dicatat dalam hasil; audit 1 baris best-effort.
  * - Sapuan (eskalasi/H-3/mendekati-kunci) memakai dedup jendela-waktu via
  *   tabel notifications agar cron ganda tak spam; hook event-driven
  *   (FINAL/reopen/approve/...) tak perlu dedup (api sekali per aksi).
@@ -14,7 +13,6 @@ import * as schema from '../database/schema';
 import { and, eq, gte, inArray } from 'drizzle-orm';
 import { insertActivityLog } from './auditLogService';
 import { sendFCMToDevice } from './fcm';
-import { addStaffTextJob } from './queues';
 
 // ---------------------------------------------------------------------------
 // Template murni (7 event §14.15).
@@ -185,14 +183,14 @@ export async function recentlyNotified(
 }
 
 // ---------------------------------------------------------------------------
-// Dispatcher: push → WA. Tak pernah melempar.
+// Dispatcher: push aplikasi saja. Tak pernah melempar.
 // ---------------------------------------------------------------------------
 
 export interface DispatchInput {
   template: NotifTemplate;
   text: NotifText;
   recipients: NotifRecipient[];
-  /** Kunci entitas untuk jobId WA (mis. draftId/submissionId). */
+  /** Kunci entitas notifikasi (mis. draftId/submissionId). */
   entityId: string;
   /** UserId pencetus (untuk audit agar cleanup fixture T6–T8 menghapusnya). */
   actorUserId?: string | null;
@@ -201,6 +199,7 @@ export interface DispatchInput {
 export interface DispatchResult {
   push_ok: number;
   push_fail: number;
+  /** Dipertahankan untuk kompatibilitas hasil lama; selalu 0. */
   wa_queued: number;
   skipped: number;
 }
@@ -224,17 +223,7 @@ export async function dispatchNotif(input: DispatchInput, now: Date = new Date()
           }
           res.push_fail += 1;
         }
-        if (r.phone) {
-          await addStaffTextJob({
-            phone: r.phone,
-            body: `${input.text.title}: ${input.text.body}`,
-            template: input.template,
-            entityId: input.entityId,
-            userId: r.userId,
-          });
-          res.wa_queued += 1;
-          await logNotifRow(input.template, r.phone, 'QUEUED', input.text.body, now).catch(() => {});
-        } else {
+        if (!r.fcmToken) {
           res.skipped += 1;
         }
       } catch {
