@@ -1,12 +1,11 @@
 /**
- * C1-T11 — dispatcher push→WA + hook + sapu + K3/K2 (DB nyata).
- * fcm + antrean WA di-mock (pola R2 T5); R2 mock untuk co-sign.
+ * C1-T11 — dispatcher push aplikasi + hook + sapu + K3/K2 (DB nyata).
+ * FCM di-mock; R2 mock untuk co-sign.
  */
 import { db, closeDbConnection } from '../../config/database';
 import * as schema from '../../database/schema';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { sendFCMToDevice } from '../fcm';
-import { addStaffTextJob } from '../queues';
 import {
   buildNotifBody,
   dispatchNotif,
@@ -28,7 +27,6 @@ jest.mock('../fcm', () => ({
 jest.mock('../queues', () => ({
   whatsappQueue: {},
   addWhatsAppJob: jest.fn(async () => ({ id: 'w1' })),
-  addStaffTextJob: jest.fn(async () => ({ id: 'j1' })),
 }));
 jest.mock('../r2', () => ({
   uploadToR2: jest.fn(async (p: { key: string }) => ({ success: true, key: p.key })),
@@ -42,7 +40,6 @@ jest.mock('../r2', () => ({
 }));
 
 const mockedFcm = sendFCMToDevice as jest.Mock;
-const mockedQueue = addStaffTextJob as jest.Mock;
 
 const TINY_PNG_B64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -191,7 +188,7 @@ describe('C1-T11 dispatcher + hook + sapu (DB, fcm/WA mock)', () => {
     await closeDbConnection();
   });
 
-  test('dispatch: token→push, tanpa-token→WA, tanpa-HP→skip, throw→tak melempar', async () => {
+  test('dispatch: token→push, tanpa-token→skip, throw→tak melempar', async () => {
     const text = buildNotifBody('PENGINGAT_H3', { name: 'Ali', left: 3, period: '2026-09' });
     const r1 = await dispatchNotif({
       template: 'PENGINGAT_H3',
@@ -208,8 +205,7 @@ describe('C1-T11 dispatcher + hook + sapu (DB, fcm/WA mock)', () => {
       recipients: [{ userId: 'u2', phone: adminPhone, fcmToken: null, fullName: 'B' }],
       entityId: 'e2',
     });
-    expect(r2).toMatchObject({ push_ok: 0, wa_queued: 1 });
-    expect(mockedQueue).toHaveBeenCalledWith(expect.objectContaining({ phone: adminPhone }));
+    expect(r2).toMatchObject({ push_ok: 0, wa_queued: 0, skipped: 1 });
 
     const r3 = await dispatchNotif({
       template: 'PENGINGAT_H3',

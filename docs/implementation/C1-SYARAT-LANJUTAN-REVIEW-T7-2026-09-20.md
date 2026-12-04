@@ -1,3 +1,5 @@
+> **Pembaruan keputusan 3 Desember 2026:** Notifikasi staf hanya melalui aplikasi, tanpa fallback atau antrean WhatsApp. Uraian push–WhatsApp di bawah adalah catatan historis dan tidak lagi menjadi aturan. Gateway WhatsApp difokuskan untuk OTP dan pesan setelah penjemputan kaleng; integrasi keduanya masih bertahap.
+
 # C1 — Temuan & Syarat Lanjutan Hasil Review T7 (20 Sep 2026)
 
 > Status: **BUKAN tugas baru.** Ini temuan terbuka + acceptance tambahan dari
