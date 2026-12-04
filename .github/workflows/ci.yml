@@ -269,6 +269,9 @@ jobs:
       - name: Test kompatibilitas WebSocket Firebase
         run: node --test scripts/security-websocket-compat.test.mjs
 
+      - name: Test kompatibilitas esbuild dan uuid
+        run: node --test scripts/security-baseline-compat.test.mjs
+
       - name: Build shared types
         run: pnpm build:shared
 
