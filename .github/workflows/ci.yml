@@ -266,6 +266,9 @@ jobs:
             pnpm install --frozen-lockfile
           fi
 
+      - name: Test kompatibilitas WebSocket Firebase
+        run: node --test scripts/security-websocket-compat.test.mjs
+
       - name: Build shared types
         run: pnpm build:shared
 
