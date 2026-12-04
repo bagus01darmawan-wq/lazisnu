@@ -1,0 +1,47 @@
+# Draft staging overlay. Review and validate on an isolated environment first.
+# Backend, worker and gateway share the backend staging network namespace;
+# gateway and backend directory remain on namespace loopback.
+services:
+  backend-staging:
+    env_file:
+      - .secrets/wa-gateway-backend.staging.env
+    environment:
+      WA_GATEWAY_QUEUE_URL: http://127.0.0.1:3100
+
+  worker-staging:
+    networks: !reset []
+    network_mode: service:backend-staging
+    depends_on:
+      backend-staging:
+        condition: service_started
+    env_file:
+      - .secrets/wa-gateway-backend.staging.env
+    environment:
+      WA_GATEWAY_QUEUE_URL: http://127.0.0.1:3100
+
+  whatsapp-gateway-staging:
+    build:
+      context: .
+      dockerfile: apps/whatsapp-gateway/Dockerfile
+    restart: unless-stopped
+    network_mode: service:backend-staging
+    depends_on:
+      backend-staging:
+        condition: service_started
+    env_file:
+      - .secrets/wa-gateway.staging.env
+    environment:
+      WA_SESSION_DIR: /data/sessions
+      WA_DASHBOARD_DIR: /data/accounts
+      WA_GATEWAY_PORT: '3100'
+      WA_DASHBOARD_PORT: '3175'
+      WA_GATEWAY_DIRECTORY_URL: http://127.0.0.1:4001
+      WA_GATEWAY_EXPERIMENTAL_SOCKET: '1'
+    volumes:
+      - ./gateway-staging-data/sessions:/data/sessions
+      - ./gateway-staging-data/accounts:/data/accounts
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:3100/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 3

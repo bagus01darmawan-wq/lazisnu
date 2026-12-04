@@ -233,6 +233,7 @@ export async function collectionsRoutes(fastify: FastifyInstance) {
             { 
               collectionId: result.id, 
               collectedAt: body.collected_at,
+              branchId: insertedCan.branchId,
               branchName: insertedCan.branch?.name
             }
           );
@@ -381,6 +382,7 @@ export async function collectionsRoutes(fastify: FastifyInstance) {
               collectionId: newCollection.id, 
               collectedAt: oldCollection.collectedAt.toISOString(), 
               isResubmit: true,
+              branchId: oldCollection.can.branchId,
               branchName: oldCollection.can.branch?.name
             }
           );

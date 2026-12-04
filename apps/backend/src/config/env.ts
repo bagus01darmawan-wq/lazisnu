@@ -54,6 +54,11 @@ const envSchema = z.object({
   // Internal API Key (for scheduler/internal routes)
   INTERNAL_API_KEY: z.string().optional(),
 
+  // Optional separate read-only token for the experimental WhatsApp gateway.
+  WA_GATEWAY_DIRECTORY_TOKEN: z.union([z.literal(''), z.string().regex(/^[A-Za-z0-9_-]{43}$/)]).optional(),
+  WA_GATEWAY_QUEUE_URL: z.string().url().optional(),
+  WA_GATEWAY_QUEUE_TOKEN: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),
+
   // Worker WhatsApp (BullMQ). Kosong = nyala hanya di luar development.
   // Alasan: di dev, proses API tidak perlu meneruskan notifikasi WhatsApp,
   // tetapi worker yang hidup tetap memanggil Redis tanpa henti. Mesin dev bisa
@@ -66,6 +71,16 @@ const envSchema = z.object({
   // Rollbar
   ROLLBAR_ACCESS_TOKEN: z.string().optional(),
 
+}).superRefine((env, context) => {
+  const hasGatewayQueueUrl = Boolean(env.WA_GATEWAY_QUEUE_URL);
+  const hasGatewayQueueToken = Boolean(env.WA_GATEWAY_QUEUE_TOKEN);
+  if (hasGatewayQueueUrl !== hasGatewayQueueToken) {
+    context.addIssue({
+      code: 'custom',
+      path: [hasGatewayQueueUrl ? 'WA_GATEWAY_QUEUE_TOKEN' : 'WA_GATEWAY_QUEUE_URL'],
+      message: 'WA_GATEWAY_QUEUE_URL and WA_GATEWAY_QUEUE_TOKEN must be configured together',
+    });
+  }
 });
 
 const parseResult = envSchema.safeParse(process.env);

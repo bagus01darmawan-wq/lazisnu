@@ -1,0 +1,155 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { openSessionStore } from '../dist/session-store.js';
+import { createConnectionManager } from '../dist/connection-manager.js';
+import { recoverEligibleSessions, reconnectMappedSessions } from '../dist/recovery.js';
+import { createApp } from '../dist/app.js';
+
+async function setup(t) {
+  const directory = await mkdtemp(path.join(tmpdir(), 'wa-recovery-dummy-'));
+  const key = randomBytes(32);
+  let current = await openSessionStore(directory, key);
+  t.after(async () => { await current.close().catch(() => {}); await rm(directory, { recursive: true, force: true }); key.fill(0); });
+  return {
+    directory, key,
+    get store() { return current; },
+    async restart() { await current.close(); current = await openSessionStore(directory, key); }
+  };
+}
+async function linked(store) {
+  const id = await store.create();
+  const credentials = await store.loadCredentials(id);
+  Object.assign(credentials, { registered: true, me: { id: '10000000001@s.whatsapp.net' }, account: {} });
+  await store.saveCredentials(id, credentials);
+  return id;
+}
+
+test('sesi dummy opted-in dipulihkan termasuk yang memiliki penanda sebelumnya', async (t) => {
+  const f = await setup(t);
+  const eligible = await linked(f.store);
+  const unselected = await linked(f.store);
+  const dirty = await linked(f.store);
+  const unlinked = await f.store.create();
+  await assert.rejects(f.store.setRecovery(unlinked, true));
+  await f.store.setRecovery(eligible, true);
+  await f.store.setRecovery(dirty, true);
+  await f.store.markConnectionStarting(dirty);
+  await f.restart();
+  const started = [];
+  const manager = createConnectionManager(f.store, async () => ({ async close() {} }));
+  const proxy = { ...manager, async start(id, options) { started.push(id); await manager.start(id, options); } };
+  assert.deepEqual(await recoverEligibleSessions(f.store, proxy), { candidates: 2, started: 2, failed: 0, blocked: 0 });
+  assert.deepEqual(started.sort(), [eligible, dirty].sort());
+  assert.deepEqual(await f.store.getRecovery(eligible), { enabled: true, dirty: true });
+  assert.deepEqual(await f.store.getRecovery(dirty), { enabled: true, dirty: true });
+  assert.deepEqual(await f.store.getRecovery(unselected), { enabled: false, dirty: false });
+  await manager.stop(eligible);
+  await manager.stop(dirty);
+  assert.deepEqual(await f.store.getRecovery(eligible), { enabled: true, dirty: false });
+  await manager.close();
+  await f.restart();
+  const list = await f.store.listRecovery(); assert.deepEqual(list.candidates.sort(), [eligible, dirty].sort()); assert.equal(list.blocked, 0);
+});
+
+test('transport yang ditutup selesai dapat dipulihkan otomatis tanpa syarat bukti drain', async (t) => {
+  const f = await setup(t);
+  const id = await linked(f.store);
+  await f.store.setRecovery(id, true);
+  const manager = createConnectionManager(f.store, async () => ({ quiescenceUnproven: true, async close() {} }));
+  await manager.start(id);
+  await manager.stop(id);
+  assert.deepEqual(await f.store.getRecovery(id), { enabled: true, dirty: false });
+  await manager.close();
+  await f.restart();
+  let launches = 0;
+  const again = createConnectionManager(f.store, async () => { launches++; return { async close() {} }; });
+  assert.deepEqual(await recoverEligibleSessions(f.store, again), { candidates: 1, started: 1, failed: 0, blocked: 0 });
+  assert.equal(launches, 1);
+  const token = randomBytes(32).toString('base64url');
+  const app = createApp(f.store, token, again);
+  const headers = { authorization: `Bearer ${token}` };
+  assert.deepEqual((await app.inject({ method: 'GET', url: `/v1/sessions/${id}`, headers })).json(), { id, status: 'connecting' });
+  assert.equal((await app.inject({ method: 'POST', url: `/v1/sessions/${id}/connect`, headers })).statusCode, 409);
+  assert.equal((await app.inject({ method: 'PUT', url: `/v1/sessions/${id}/recovery`, headers, payload: { enabled: true } })).statusCode, 409);
+  assert.equal((await app.inject({ method: 'PUT', url: `/v1/sessions/${id}/recovery`, headers, payload: { enabled: false } })).statusCode, 200);
+  assert.deepEqual(await f.store.getRecovery(id), { enabled: false, dirty: true });
+  await app.close();
+});
+
+test('penyambungan manual sesi tertaut dirty memakai kredensial lama dan menolak socket ganda', async (t) => {
+  const f = await setup(t); const id = await linked(f.store);
+  await f.store.markConnectionStarting(id); await f.restart();
+  let launches = 0; let callbacks;
+  const manager = createConnectionManager(f.store, async (options) => { launches++; callbacks = options; return { async close() {} }; });
+  await manager.start(id, { resumeLinked: true });
+  assert.equal(launches, 1); assert.equal(callbacks.mode, 'resume');
+  await assert.rejects(manager.start(id, { resumeLinked: true })); assert.equal(launches, 1);
+  callbacks.onConnection('open');
+  for (let i = 0; i < 50 && manager.status(id) !== 'connected'; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(manager.status(id), 'connected');
+  assert.equal((await f.store.getRecovery(id)).dirty, true);
+  await manager.close();
+  const unlinked = await f.store.create();
+  const other = createConnectionManager(f.store, async () => { throw new Error('must not launch'); });
+  await assert.rejects(other.start(unlinked, { resumeLinked: true }));
+});
+
+test('startup mencoba nomor yang dipetakan termasuk dirty tanpa membuat socket ganda', async (t) => {
+  const f = await setup(t); const branch = '90000000-0000-4000-8000-000000000001';
+  const primary = await linked(f.store); const unused = await linked(f.store);
+  await f.store.setBranchMapping(branch, { primary, backup: null });
+  await f.store.markConnectionStarting(primary); await f.restart();
+  let launches = 0; let callback;
+  const manager = createConnectionManager(f.store, async (options) => { launches++; callback = options; return { async close() {} }; });
+  const directory = { async find(id) { return id === branch ? { id } : undefined; } };
+  assert.deepEqual(await reconnectMappedSessions(f.store, manager, directory), { candidates: 1, started: 1, failed: 0 });
+  assert.equal(launches, 1); assert.equal(callback.mode, 'resume');
+  assert.equal(manager.status(unused), 'disconnected');
+  assert.deepEqual(await reconnectMappedSessions(f.store, manager, directory), { candidates: 1, started: 0, failed: 1 });
+  assert.equal(launches, 1); callback.onConnection('open');
+  for (let i = 0; i < 50 && manager.status(primary) !== 'connected'; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(manager.status(primary), 'connected'); await manager.close();
+});
+
+test('startup tidak menyambungkan nomor yang dilepas saat menunggu direktori', async (t) => {
+  const f = await setup(t); const branch = '90000000-0000-4000-8000-000000000001'; const id = await linked(f.store);
+  await f.store.setBranchMapping(branch, { primary: id, backup: null });
+  let launches = 0;
+  const manager = createConnectionManager(f.store, async () => { launches++; return { async close() {} }; });
+  const directory = { async find(value) { await f.store.setBranchMapping(branch, { primary: null, backup: null }); return { id: value }; } };
+  assert.deepEqual(await reconnectMappedSessions(f.store, manager, directory), { candidates: 1, started: 0, failed: 1 });
+  assert.equal(launches, 0);
+});
+
+test('perintah berhenti mencegah sambungan otomatis sampai nomor disambungkan lagi', async (t) => {
+  const f = await setup(t); const branch = '90000000-0000-4000-8000-000000000001'; const id = await linked(f.store);
+  await f.store.setBranchMapping(branch, { primary: id, backup: null });
+  const manager = createConnectionManager(f.store, async () => ({ async close() {} }));
+  const token = randomBytes(32).toString('base64url'); const headers = { authorization: `Bearer ${token}` };
+  const app = createApp(f.store, token, manager);
+  assert.equal((await app.inject({ method: 'POST', url: `/v1/sessions/${id}/disconnect`, headers })).statusCode, 200);
+  const directory = { async find(value) { return { id: value }; } };
+  assert.deepEqual(await reconnectMappedSessions(f.store, manager, directory), { candidates: 0, started: 0, failed: 0 });
+  assert.equal((await app.inject({ method: 'POST', url: `/v1/sessions/${id}/connect`, headers })).statusCode, 202);
+  assert.equal((await f.store.getRecovery(id)).paused, false);
+  await app.close();
+});
+
+test('endpoint recovery menolak permintaan tak sah dan hanya mengaktifkan sesi terhubung dummy', async (t) => {
+  const f = await setup(t);
+  const unlinked = await f.store.create();
+  const id = await linked(f.store);
+  const token = randomBytes(32).toString('base64url');
+  const headers = { authorization: `Bearer ${token}` };
+  const app = createApp(f.store, token);
+  assert.equal((await app.inject({ method: 'PUT', url: `/v1/sessions/${id}/recovery`, payload: { enabled: true } })).statusCode, 401);
+  assert.equal((await app.inject({ method: 'PUT', url: `/v1/sessions/${unlinked}/recovery`, headers, payload: { enabled: true } })).statusCode, 409);
+  assert.equal((await app.inject({ method: 'PUT', url: `/v1/sessions/${id}/recovery`, headers, payload: { enabled: true, extra: 'no' } })).statusCode, 400);
+  assert.deepEqual((await app.inject({ method: 'PUT', url: `/v1/sessions/${id}/recovery`, headers, payload: { enabled: true } })).json(), { enabled: true });
+  assert.deepEqual((await app.inject({ method: 'GET', url: `/v1/sessions/${id}/recovery`, headers })).json(), { enabled: true, inspection_required: false, retired: false });
+  await app.close();
+});

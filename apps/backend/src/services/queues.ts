@@ -27,6 +27,7 @@ export async function addWhatsAppJob(data: {
   collectedAt?: string;
   isResubmit?: boolean;
   branchName?: string;
+  branchId?: string;
 }) {
   // Convert nominal to string if it's a bigint for serializability
   const jobData = {

@@ -6,6 +6,8 @@ node_modules
 docs/analisis-*
 .env
 .env.*
+.secrets
+gateway-staging-data
 !.env.example
 .pnpm-store
 *.log

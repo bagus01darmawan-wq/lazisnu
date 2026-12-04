@@ -377,6 +377,7 @@ async function processSyncItem(
       await sendWhatsAppNotification(can.ownerWhatsapp, can.ownerName, item.nominal, officer?.fullName || 'Petugas Lazisnu', {
         collectionId: collection.id, 
         collectedAt: item.collected_at,
+        branchId: can.branchId,
         branchName: can.branch?.name
       });
     } catch {

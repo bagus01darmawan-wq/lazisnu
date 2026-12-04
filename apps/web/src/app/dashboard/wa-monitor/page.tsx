@@ -26,6 +26,7 @@ import { toast } from 'sonner';
 import { DropdownFilter } from '@/components/ui/DropdownFilter';
 import { cn } from '@/lib/utils';
 import { ApiResponse } from '@lazisnu/shared-types';
+import { DeliveryIndicator, type DeliveryInfo } from './DeliveryIndicator';
 import {
   XAxis,
   YAxis,
@@ -44,6 +45,7 @@ interface WaLogItem {
   message: string;
   status: string;
   time: string;
+  delivery: DeliveryInfo | null;
 }
 
 interface RawWaLog {
@@ -53,13 +55,15 @@ interface RawWaLog {
   messageContent: string;
   status: string;
   createdAt: string;
+  delivery?: DeliveryInfo | null;
 }
 
 interface WaLogsResponse {
   logs: RawWaLog[];
   pagination: {
     total: number;
-    totalPages: number;
+    totalPages?: number;
+    total_pages?: number;
   };
   stats: {
     sent: number;
@@ -241,14 +245,20 @@ export default function WAMonitorPage() {
   const [totalItems, setTotalItems] = React.useState(0);
   const [totalPages, setTotalPages] = React.useState(1);
   const [search, setSearch] = React.useState(FILTER_AWAL.search);
+  const [logRefreshFailed, setLogRefreshFailed] = React.useState(false);
+  const logsRequest = React.useRef(0);
 
-  const fetchWAStatus = React.useCallback(async (currentPage: number, searchQuery: string, limit: number) => {
-    setLoading(true);
+  const fetchWAStatus = React.useCallback(async (currentPage: number, searchQuery: string, limit: number, background = false) => {
+    const request = ++logsRequest.current;
+    if (!background) setLoading(true);
     try {
       const response = await api.get('/admin/wa/logs', {
         params: { page: currentPage, limit: limit, search: searchQuery }
       }) as unknown as ApiResponse<WaLogsResponse>;
+      if (request !== logsRequest.current) return;
+      if (!response.success || !response.data) throw new Error('Gagal mengambil status WhatsApp');
       if (response.success && response.data) {
+        setLogRefreshFailed(false);
         const items = response.data.logs || [];
         setData(items.map((notif) => ({
           id: notif.id,
@@ -256,15 +266,18 @@ export default function WAMonitorPage() {
           phone: notif.recipientPhone,
           message: notif.messageContent,
           status: notif.status,
-          time: notif.createdAt
+          time: notif.createdAt,
+          delivery: notif.delivery ?? null,
         })));
         setTotalItems(response.data.pagination?.total || 0);
-        setTotalPages(response.data.pagination?.totalPages || 1);
+        setTotalPages(response.data.pagination?.total_pages ?? response.data.pagination?.totalPages ?? 1);
         if (response.data.stats) {
           setStats(response.data.stats);
         }
       }
     } catch (error) {
+      if (request !== logsRequest.current) return;
+      setLogRefreshFailed(true);
       const getApiErrorMessage = (err: unknown) => {
         if (err && typeof err === 'object') {
           const record = err as { error?: { message?: string }, message?: string };
@@ -274,9 +287,9 @@ export default function WAMonitorPage() {
       };
       const message = getApiErrorMessage(error) || 'Gagal mengambil status WhatsApp';
       console.error('Failed to fetch WA status:', error);
-      toast.error(message);
+      if (!background) toast.error(message);
     } finally {
-      setLoading(false);
+      if (request === logsRequest.current) setLoading(false);
     }
   }, []);
 
@@ -381,6 +394,11 @@ export default function WAMonitorPage() {
     return () => clearTimeout(timer);
   }, [search, pageSize, period, fetchWAStatus, fetchWASummary, fetchFailedJobs]);
 
+  React.useEffect(() => {
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') void fetchWAStatus(page, search, pageSize, true); }, 10_000);
+    return () => clearInterval(timer);
+  }, [page, search, pageSize, fetchWAStatus]);
+
   const handlePageChange = (newPage: number) => {
     if (newPage < 1 || newPage > totalPages) return;
     setPage(newPage);
@@ -425,6 +443,11 @@ export default function WAMonitorPage() {
           <span className="text-[10px] text-[#F4F1EA]/40 font-bold uppercase tracking-widest">{row.original.phone}</span>
         </div>
       ),
+    },
+    {
+      id: 'delivery',
+      header: 'Indikator pesan',
+      cell: ({ row }) => <DeliveryIndicator delivery={row.original.delivery} />,
     },
     {
       accessorKey: 'message',
@@ -493,6 +516,8 @@ export default function WAMonitorPage() {
             </Button>
           </div>
         </div>
+
+        {logRefreshFailed && <p role="status" className="text-sm text-amber-200">Status terbaru belum dapat diperbarui. Data yang terlihat mungkin sudah berubah.</p>}
 
         <div className="space-y-4">
 

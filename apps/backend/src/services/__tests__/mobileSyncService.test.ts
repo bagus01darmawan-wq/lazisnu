@@ -91,6 +91,7 @@ describe('mobileSyncService syncCollectionsBatch', () => {
     (db.query.collections.findFirst as jest.Mock).mockResolvedValue(null);
     (db.query.cans.findFirst as jest.Mock).mockResolvedValue({
       id: validItem.can_id,
+      branchId: '00000000-0000-4000-8000-000000000003',
       ownerWhatsapp: '6281234567890',
       ownerName: 'Bpk Tes',
       branch: { name: 'Ranting Uji' },
@@ -113,7 +114,10 @@ describe('mobileSyncService syncCollectionsBatch', () => {
       'Bpk Tes',
       50000,
       'Petugas Uji',
-      expect.objectContaining({ collectionId: 'srv-wa-1' }),
+      expect.objectContaining({
+        collectionId: 'srv-wa-1',
+        branchId: '00000000-0000-4000-8000-000000000003',
+      }),
     );
   });
 
