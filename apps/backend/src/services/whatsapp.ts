@@ -5,11 +5,13 @@
 import { db } from '../config/database';
 import * as schema from '../database/schema';
 import { config } from '../config/env';
-import { addWhatsAppJob } from './queues';
+import { addWhatsAppJob, whatsappQueue } from './queues';
 import { Errors } from '../utils/errorCatalog';
 import { AppError } from '../utils/AppError';
 import { logger } from '../config/logger';
 import { normalizePhoneTo62 } from '../utils/phone';
+import { createHash } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 
 interface WhatsAppResponse {
   message_id: string;
@@ -30,7 +32,7 @@ const formatPhoneNumber = normalizePhoneTo62;
 /**
  * Construct Indonesian thank-you message for can collection
  */
-function buildCollectionMessage(
+export function buildCollectionMessage(
   ownerName: string,
   nominal: number | bigint,
   officerName: string,
@@ -66,6 +68,24 @@ Semoga  setiap rupiah yang disedekahkan menjadi amal jariyah, membawa keberkahan
   return message;
 }
 
+export function gatewayRequestId(jobId: string): string {
+  const bytes = createHash('sha256').update(`collection-notification:${jobId}`).digest().subarray(0, 16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40; bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = bytes.toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export async function prepareGatewayNotification(jobId: string, timestamp: number, data: { phone: string; ownerName: string; nominal: string | number | bigint; officerName: string; branchId?: string; collectionId?: string; collectedAt?: string; isResubmit?: boolean; branchName?: string }) {
+  if (!data.branchId) throw new Error('Gateway notification branch missing');
+  const requestId = gatewayRequestId(jobId);
+  const payload = { request_id: requestId, phone: normalizePhoneTo62(data.phone), text: buildCollectionMessage(data.ownerName, BigInt(data.nominal), data.officerName, data.collectedAt || new Date(timestamp).toISOString(), data.isResubmit, data.branchName), kind: 'text', expires_at: timestamp + 86_400_000 };
+  const payloadHash = createHash('sha256').update(JSON.stringify([data.branchId, payload])).digest('hex');
+  await db.insert(schema.notifications).values({ collectionId: data.collectionId ?? null, recipientPhone: payload.phone, recipientName: data.ownerName, messageTemplate: 'collection_receipt', messageContent: payload.text, status: 'PENDING', gatewayRequestId: requestId, gatewayBranchId: data.branchId, gatewayPayloadHash: payloadHash, gatewayDeliveryStatus: 'waiting' }).onConflictDoNothing({ target: schema.notifications.gatewayRequestId });
+  const existing = await db.query.notifications.findFirst({ where: eq(schema.notifications.gatewayRequestId, requestId), columns: { gatewayPayloadHash: true } });
+  if (existing?.gatewayPayloadHash !== payloadHash) throw new Error('Gateway request identity conflicts with existing notification');
+  return payload;
+}
+
 /**
  * Public function to queue a WhatsApp notification (Asynchronous)
  */
@@ -79,15 +99,30 @@ export async function sendWhatsAppNotification(
     collectedAt?: string;
     isResubmit?: boolean;
     branchName?: string;
+    branchId?: string;
   }
 ): Promise<any> {
-  return addWhatsAppJob({
+  const data = {
     phone,
     ownerName,
     nominal,
     officerName,
     ...options
-  });
+  };
+  const job = await addWhatsAppJob(data);
+  if (config.WA_GATEWAY_QUEUE_URL || config.WA_GATEWAY_QUEUE_TOKEN) {
+    if (!job.id) throw new Error('Gateway notification job ID missing');
+    // A duplicate BullMQ add may return a new Job object for an existing job.
+    // Use the persisted timestamp and payload, not the duplicate caller's copy.
+    const persisted = await whatsappQueue.getJob(job.id);
+    if (persisted) await prepareGatewayNotification(job.id, persisted.timestamp, persisted.data);
+    else {
+      // The worker can finish and remove a job before this lookup.
+      const existing = await db.query.notifications.findFirst({ where: eq(schema.notifications.gatewayRequestId, gatewayRequestId(job.id)), columns: { id: true } });
+      if (!existing) throw new Error('Gateway notification state unavailable');
+    }
+  }
+  return job;
 }
 
 /**

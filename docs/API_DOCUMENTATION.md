@@ -1050,6 +1050,18 @@ bila ranting), selisih besar (→ Admin + MWC), BA ranting siap (→ Admin).
 — body `{ year, month }` (periode disapu; cron harian 07:00 WIB = T12) →
 `{ eskalasi_terkirim, pengingat_h3_terkirim, mendekati_kunci_terkirim }`.
 
+Pada implementasi lokal integrasi gateway yang belum diterapkan di staging,
+`GET /admin/wa/logs` menambahkan `delivery` pada log gateway: `status`
+(`waiting`, `sending`, `submitted`, `server`, `delivered`, `read`, `rejected`,
+`unknown`, `expired`, `cancelled`, atau `blocked`), `checkedAt`, dan `stale`.
+`stale` berarti informasi terbaru dari gateway tidak tersedia; status sebelumnya
+tetap ditampilkan. Log lama tanpa kaitan ke gateway memiliki `delivery: null`.
+`submitted` berarti permintaan pengiriman selesai, belum berarti penerima sudah
+menerima pesan; `server`, `delivered`, dan `read` berasal dari receipt WhatsApp.
+Backend memeriksa gateway hanya untuk ranting pada log yang sudah lolos
+pembatasan akses. Dokumen audit dan runbook operasional diajukan terpisah;
+endpoint dan migrasi ini belum diuji dengan database/gateway staging.
+
 ### 4.19 Tutup Siklus + Rollout (C1-T12)
 
 Atribusi uang = periode assignment (§2.2, lihat catatan §5.2). Cron: robot

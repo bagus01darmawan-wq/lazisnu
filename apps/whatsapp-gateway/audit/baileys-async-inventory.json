@@ -1,0 +1,2751 @@
+{
+  "version": "7.0.0-rc14",
+  "scope": "Baileys lib/*.js recursively; static indicators only",
+  "files": [
+    {
+      "file": "lib/Defaults/index.js",
+      "sha256": "e89ef7fb3384c931b96918592b125bbbf96e5d177c0803a72ae437e7c46d7d64",
+      "sites": [
+        {
+          "line": 80,
+          "kind": "async_function"
+        },
+        {
+          "line": 81,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Signal/Group/ciphertext-message.js",
+      "sha256": "6a533ea40bce12dd0e9f136ce98f4e97b2aa8e875e98987dad3b879a9466304f",
+      "sites": []
+    },
+    {
+      "file": "lib/Signal/Group/group-session-builder.js",
+      "sha256": "055d08a988674188864b3ac52e3e2ea7cfed551abc737e6f521163658a60f3d5",
+      "sites": [
+        {
+          "line": 9,
+          "kind": "async_function"
+        },
+        {
+          "line": 14,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Signal/Group/group_cipher.js",
+      "sha256": "d05f353e5cf2aa698ed73d59d7c6fcef6d3b7067052722fcd3b9e172d811c6ee",
+      "sites": [
+        {
+          "line": 11,
+          "kind": "async_function"
+        },
+        {
+          "line": 27,
+          "kind": "async_function"
+        },
+        {
+          "line": 65,
+          "kind": "async_function"
+        },
+        {
+          "line": 73,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Signal/Group/index.js",
+      "sha256": "af284da3afd7f9f6bf81658f887e4af900a2e029b81c4ccfed81c6d5eb625a8d",
+      "sites": []
+    },
+    {
+      "file": "lib/Signal/Group/keyhelper.js",
+      "sha256": "0a288c9d87cd2716636879d1b3721f391b691ec8aaa161a1cf91b090c28dc1b7",
+      "sites": []
+    },
+    {
+      "file": "lib/Signal/Group/sender-chain-key.js",
+      "sha256": "17686dd0abc707997475eaca516725c783f6b91e695be383567d59d6d642f915",
+      "sites": []
+    },
+    {
+      "file": "lib/Signal/Group/sender-key-distribution-message.js",
+      "sha256": "7aaa46d074c484ea64c6f3d0a09c646f072c89ad7464406de14ca94faaf202d5",
+      "sites": []
+    },
+    {
+      "file": "lib/Signal/Group/sender-key-message.js",
+      "sha256": "42de3fa1b6f06ab702b60895bc55a551e6f67e1a4e208017d9155f8d401c6d51",
+      "sites": []
+    },
+    {
+      "file": "lib/Signal/Group/sender-key-name.js",
+      "sha256": "17f09df7484edf21722188d7d1d0539d69acc1ac67bdaa0dfeeb789f1b59de06",
+      "sites": []
+    },
+    {
+      "file": "lib/Signal/Group/sender-key-record.js",
+      "sha256": "7e11d91567ac5f6e1100e0e2257c71665efa1ce23fac9749c5b88abaa3a67fc9",
+      "sites": []
+    },
+    {
+      "file": "lib/Signal/Group/sender-key-state.js",
+      "sha256": "ebcf5875c66799af5f0dbb051504f62a30cffcf24cf627bf858db63d0767dbc8",
+      "sites": []
+    },
+    {
+      "file": "lib/Signal/Group/sender-message-key.js",
+      "sha256": "4afa4ab31a6e7e76aff0e19f9c4ff023e262c9483bb075559230a4e51108b770",
+      "sites": []
+    },
+    {
+      "file": "lib/Signal/libsignal.js",
+      "sha256": "dd6a0349067a131e893190640c51c1dd566f88e695b8a869592ff8717dda490e",
+      "sites": [
+        {
+          "line": 43,
+          "kind": "async_function"
+        },
+        {
+          "line": 58,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 58,
+          "kind": "async_function"
+        },
+        {
+          "line": 62,
+          "kind": "async_function"
+        },
+        {
+          "line": 74,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 74,
+          "kind": "async_function"
+        },
+        {
+          "line": 79,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 82,
+          "kind": "async_function"
+        },
+        {
+          "line": 96,
+          "kind": "async_function"
+        },
+        {
+          "line": 110,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 110,
+          "kind": "async_function"
+        },
+        {
+          "line": 114,
+          "kind": "async_function"
+        },
+        {
+          "line": 118,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 118,
+          "kind": "async_function"
+        },
+        {
+          "line": 124,
+          "kind": "async_function"
+        },
+        {
+          "line": 125,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 125,
+          "kind": "async_function"
+        },
+        {
+          "line": 131,
+          "kind": "async_function"
+        },
+        {
+          "line": 132,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 132,
+          "kind": "async_function"
+        },
+        {
+          "line": 137,
+          "kind": "async_function"
+        },
+        {
+          "line": 142,
+          "kind": "async_function"
+        },
+        {
+          "line": 156,
+          "kind": "async_function"
+        },
+        {
+          "line": 159,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 159,
+          "kind": "async_function"
+        },
+        {
+          "line": 170,
+          "kind": "async_function"
+        },
+        {
+          "line": 186,
+          "kind": "async_function"
+        },
+        {
+          "line": 196,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 196,
+          "kind": "async_function"
+        },
+        {
+          "line": 204,
+          "kind": "async_function"
+        },
+        {
+          "line": 255,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 255,
+          "kind": "async_function"
+        },
+        {
+          "line": 329,
+          "kind": "async_function"
+        },
+        {
+          "line": 346,
+          "kind": "async_function"
+        },
+        {
+          "line": 359,
+          "kind": "async_function"
+        },
+        {
+          "line": 366,
+          "kind": "async_function"
+        },
+        {
+          "line": 371,
+          "kind": "async_function"
+        },
+        {
+          "line": 390,
+          "kind": "async_function"
+        },
+        {
+          "line": 408,
+          "kind": "async_function"
+        },
+        {
+          "line": 416,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Signal/lid-mapping.js",
+      "sha256": "b840f35a3bff6f1727071db20f073f1dc11d6806413ab4c3ba997b46cbef407f",
+      "sites": [
+        {
+          "line": 16,
+          "kind": "async_function"
+        },
+        {
+          "line": 41,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 74,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 74,
+          "kind": "async_function"
+        },
+        {
+          "line": 83,
+          "kind": "async_function"
+        },
+        {
+          "line": 86,
+          "kind": "async_function"
+        },
+        {
+          "line": 105,
+          "kind": "async_function"
+        },
+        {
+          "line": 199,
+          "kind": "async_function"
+        },
+        {
+          "line": 202,
+          "kind": "async_function"
+        },
+        {
+          "line": 221,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Socket/Client/index.js",
+      "sha256": "bf9db0859f630f9ef19a352bcd3c21c60d124f1162e6fc0766b090629420616c",
+      "sites": []
+    },
+    {
+      "file": "lib/Socket/Client/types.js",
+      "sha256": "aa3303fb621c6afacf492ec6f0f3d7bd0ad8c4b7f645fc5076fa20d4d128ea8b",
+      "sites": []
+    },
+    {
+      "file": "lib/Socket/Client/websocket.js",
+      "sha256": "3344bcf808751d4cf1d25970ad5945c130e7f14d22814f7c2f6ac1a7b05e7de0",
+      "sites": [
+        {
+          "line": 35,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 38,
+          "kind": "async_function"
+        },
+        {
+          "line": 42,
+          "kind": "new_promise"
+        },
+        {
+          "line": 43,
+          "kind": "listener_or_process"
+        }
+      ]
+    },
+    {
+      "file": "lib/Socket/business.js",
+      "sha256": "174bce3843be52a171c2f1c96350d55209ee3bfc064c12d114b3bd3361bc9508",
+      "sites": [
+        {
+          "line": 9,
+          "kind": "async_function"
+        },
+        {
+          "line": 72,
+          "kind": "async_function"
+        },
+        {
+          "line": 104,
+          "kind": "async_function"
+        },
+        {
+          "line": 129,
+          "kind": "async_function"
+        },
+        {
+          "line": 176,
+          "kind": "async_function"
+        },
+        {
+          "line": 220,
+          "kind": "async_function"
+        },
+        {
+          "line": 264,
+          "kind": "async_function"
+        },
+        {
+          "line": 298,
+          "kind": "async_function"
+        },
+        {
+          "line": 334,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Socket/chats.js",
+      "sha256": "1e70aea7b1164d92757a63ee7f375cf537c7c9126478c6e7bbf1daf930abb691",
+      "sites": [
+        {
+          "line": 62,
+          "kind": "async_function"
+        },
+        {
+          "line": 66,
+          "kind": "async_function"
+        },
+        {
+          "line": 82,
+          "kind": "async_function"
+        },
+        {
+          "line": 104,
+          "kind": "async_function"
+        },
+        {
+          "line": 107,
+          "kind": "async_function"
+        },
+        {
+          "line": 110,
+          "kind": "async_function"
+        },
+        {
+          "line": 113,
+          "kind": "async_function"
+        },
+        {
+          "line": 116,
+          "kind": "async_function"
+        },
+        {
+          "line": 119,
+          "kind": "async_function"
+        },
+        {
+          "line": 122,
+          "kind": "async_function"
+        },
+        {
+          "line": 125,
+          "kind": "async_function"
+        },
+        {
+          "line": 128,
+          "kind": "async_function"
+        },
+        {
+          "line": 146,
+          "kind": "async_function"
+        },
+        {
+          "line": 177,
+          "kind": "async_function"
+        },
+        {
+          "line": 187,
+          "kind": "async_function"
+        },
+        {
+          "line": 198,
+          "kind": "async_function"
+        },
+        {
+          "line": 228,
+          "kind": "async_function"
+        },
+        {
+          "line": 250,
+          "kind": "async_function"
+        },
+        {
+          "line": 267,
+          "kind": "async_function"
+        },
+        {
+          "line": 270,
+          "kind": "async_function"
+        },
+        {
+          "line": 282,
+          "kind": "async_function"
+        },
+        {
+          "line": 334,
+          "kind": "async_function"
+        },
+        {
+          "line": 382,
+          "kind": "async_function"
+        },
+        {
+          "line": 410,
+          "kind": "async_function"
+        },
+        {
+          "line": 412,
+          "kind": "async_function"
+        },
+        {
+          "line": 424,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 424,
+          "kind": "async_function"
+        },
+        {
+          "line": 523,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 529,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 539,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 555,
+          "kind": "async_function"
+        },
+        {
+          "line": 585,
+          "kind": "async_function"
+        },
+        {
+          "line": 603,
+          "kind": "async_function"
+        },
+        {
+          "line": 613,
+          "kind": "void_expression"
+        },
+        {
+          "line": 645,
+          "kind": "async_function"
+        },
+        {
+          "line": 694,
+          "kind": "async_function"
+        },
+        {
+          "line": 702,
+          "kind": "async_function"
+        },
+        {
+          "line": 703,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 703,
+          "kind": "async_function"
+        },
+        {
+          "line": 754,
+          "kind": "async_function"
+        },
+        {
+          "line": 914,
+          "kind": "async_function"
+        },
+        {
+          "line": 917,
+          "kind": "async_function"
+        },
+        {
+          "line": 963,
+          "kind": "scheduler"
+        },
+        {
+          "line": 993,
+          "kind": "async_function"
+        },
+        {
+          "line": 1008,
+          "kind": "async_function"
+        },
+        {
+          "line": 1031,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 1032,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 1033,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 1033,
+          "kind": "async_function"
+        },
+        {
+          "line": 1055,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 1063,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 1065,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 1083,
+          "kind": "scheduler"
+        },
+        {
+          "line": 1092,
+          "kind": "scheduler"
+        },
+        {
+          "line": 1099,
+          "kind": "scheduler"
+        },
+        {
+          "line": 1115,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 1127,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 1129,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 1129,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Socket/communities.js",
+      "sha256": "25dd8d85c66f28d850bb1c8583fd4c014b79a4e228cc7ba3e2fe936009def062",
+      "sites": [
+        {
+          "line": 10,
+          "kind": "async_function"
+        },
+        {
+          "line": 19,
+          "kind": "async_function"
+        },
+        {
+          "line": 23,
+          "kind": "async_function"
+        },
+        {
+          "line": 58,
+          "kind": "async_function"
+        },
+        {
+          "line": 78,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 78,
+          "kind": "async_function"
+        },
+        {
+          "line": 89,
+          "kind": "async_function"
+        },
+        {
+          "line": 124,
+          "kind": "async_function"
+        },
+        {
+          "line": 144,
+          "kind": "async_function"
+        },
+        {
+          "line": 153,
+          "kind": "async_function"
+        },
+        {
+          "line": 162,
+          "kind": "async_function"
+        },
+        {
+          "line": 177,
+          "kind": "async_function"
+        },
+        {
+          "line": 186,
+          "kind": "async_function"
+        },
+        {
+          "line": 221,
+          "kind": "async_function"
+        },
+        {
+          "line": 232,
+          "kind": "async_function"
+        },
+        {
+          "line": 256,
+          "kind": "async_function"
+        },
+        {
+          "line": 273,
+          "kind": "async_function"
+        },
+        {
+          "line": 287,
+          "kind": "async_function"
+        },
+        {
+          "line": 292,
+          "kind": "async_function"
+        },
+        {
+          "line": 297,
+          "kind": "async_function"
+        },
+        {
+          "line": 308,
+          "kind": "async_function"
+        },
+        {
+          "line": 319,
+          "kind": "async_function"
+        },
+        {
+          "line": 364,
+          "kind": "async_function"
+        },
+        {
+          "line": 368,
+          "kind": "async_function"
+        },
+        {
+          "line": 374,
+          "kind": "async_function"
+        },
+        {
+          "line": 377,
+          "kind": "async_function"
+        },
+        {
+          "line": 380,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Socket/groups.js",
+      "sha256": "d6bc656138cb230a087485e487330172adcfdd682f7f1e1cd77a38a14203f195",
+      "sites": [
+        {
+          "line": 10,
+          "kind": "async_function"
+        },
+        {
+          "line": 19,
+          "kind": "async_function"
+        },
+        {
+          "line": 23,
+          "kind": "async_function"
+        },
+        {
+          "line": 59,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 59,
+          "kind": "async_function"
+        },
+        {
+          "line": 70,
+          "kind": "async_function"
+        },
+        {
+          "line": 87,
+          "kind": "async_function"
+        },
+        {
+          "line": 96,
+          "kind": "async_function"
+        },
+        {
+          "line": 105,
+          "kind": "async_function"
+        },
+        {
+          "line": 116,
+          "kind": "async_function"
+        },
+        {
+          "line": 140,
+          "kind": "async_function"
+        },
+        {
+          "line": 157,
+          "kind": "async_function"
+        },
+        {
+          "line": 171,
+          "kind": "async_function"
+        },
+        {
+          "line": 176,
+          "kind": "async_function"
+        },
+        {
+          "line": 181,
+          "kind": "async_function"
+        },
+        {
+          "line": 192,
+          "kind": "async_function"
+        },
+        {
+          "line": 203,
+          "kind": "async_function"
+        },
+        {
+          "line": 248,
+          "kind": "async_function"
+        },
+        {
+          "line": 252,
+          "kind": "async_function"
+        },
+        {
+          "line": 258,
+          "kind": "async_function"
+        },
+        {
+          "line": 261,
+          "kind": "async_function"
+        },
+        {
+          "line": 264,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Socket/index.js",
+      "sha256": "e8e89a1c41f0a153cdea99975a7af106e5854e02ee6efd606b40a13821e8b57c",
+      "sites": []
+    },
+    {
+      "file": "lib/Socket/messages-recv.js",
+      "sha256": "850445e6f9e076b1beb98034cbc5cf79562dfda26a44f5a874a84e3609bfd710",
+      "sites": [
+        {
+          "line": 40,
+          "kind": "async_function"
+        },
+        {
+          "line": 56,
+          "kind": "async_function"
+        },
+        {
+          "line": 82,
+          "kind": "scheduler"
+        },
+        {
+          "line": 82,
+          "kind": "async_function"
+        },
+        {
+          "line": 90,
+          "kind": "async_function"
+        },
+        {
+          "line": 192,
+          "kind": "async_function"
+        },
+        {
+          "line": 273,
+          "kind": "async_function"
+        },
+        {
+          "line": 361,
+          "kind": "async_function"
+        },
+        {
+          "line": 366,
+          "kind": "async_function"
+        },
+        {
+          "line": 387,
+          "kind": "async_function"
+        },
+        {
+          "line": 446,
+          "kind": "async_function"
+        },
+        {
+          "line": 463,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 463,
+          "kind": "async_function"
+        },
+        {
+          "line": 526,
+          "kind": "void_expression"
+        },
+        {
+          "line": 526,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 526,
+          "kind": "async_function"
+        },
+        {
+          "line": 549,
+          "kind": "async_function"
+        },
+        {
+          "line": 562,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 713,
+          "kind": "async_function"
+        },
+        {
+          "line": 745,
+          "kind": "async_function"
+        },
+        {
+          "line": 796,
+          "kind": "async_function"
+        },
+        {
+          "line": 957,
+          "kind": "async_function"
+        },
+        {
+          "line": 961,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 969,
+          "kind": "async_function"
+        },
+        {
+          "line": 983,
+          "kind": "scheduler"
+        },
+        {
+          "line": 985,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 992,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 996,
+          "kind": "async_function"
+        },
+        {
+          "line": 1016,
+          "kind": "async_function"
+        },
+        {
+          "line": 1030,
+          "kind": "async_function"
+        },
+        {
+          "line": 1035,
+          "kind": "async_function"
+        },
+        {
+          "line": 1040,
+          "kind": "async_function"
+        },
+        {
+          "line": 1161,
+          "kind": "async_function"
+        },
+        {
+          "line": 1180,
+          "kind": "async_function"
+        },
+        {
+          "line": 1232,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 1235,
+          "kind": "async_function"
+        },
+        {
+          "line": 1239,
+          "kind": "async_function"
+        },
+        {
+          "line": 1263,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 1266,
+          "kind": "async_function"
+        },
+        {
+          "line": 1293,
+          "kind": "async_function"
+        },
+        {
+          "line": 1341,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 1341,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 1372,
+          "kind": "async_function"
+        },
+        {
+          "line": 1438,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 1442,
+          "kind": "async_function"
+        },
+        {
+          "line": 1491,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 1494,
+          "kind": "async_function"
+        },
+        {
+          "line": 1522,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 1523,
+          "kind": "void_expression"
+        },
+        {
+          "line": 1523,
+          "kind": "async_function"
+        },
+        {
+          "line": 1552,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 1571,
+          "kind": "async_function"
+        },
+        {
+          "line": 1576,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 1587,
+          "kind": "new_promise"
+        },
+        {
+          "line": 1587,
+          "kind": "scheduler"
+        },
+        {
+          "line": 1589,
+          "kind": "async_function"
+        },
+        {
+          "line": 1605,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 1612,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 1612,
+          "kind": "async_function"
+        },
+        {
+          "line": 1615,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 1615,
+          "kind": "async_function"
+        },
+        {
+          "line": 1618,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 1618,
+          "kind": "async_function"
+        },
+        {
+          "line": 1621,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 1621,
+          "kind": "async_function"
+        },
+        {
+          "line": 1624,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 1625,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 1627,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 1627,
+          "kind": "async_function"
+        },
+        {
+          "line": 1662,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 1673,
+          "kind": "void_expression"
+        },
+        {
+          "line": 1673,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 1687,
+          "kind": "void_expression"
+        },
+        {
+          "line": 1701,
+          "kind": "async_function"
+        },
+        {
+          "line": 1709,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 1736,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 1740,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 1755,
+          "kind": "queue_or_transaction"
+        }
+      ]
+    },
+    {
+      "file": "lib/Socket/messages-send.js",
+      "sha256": "81387f00b457ea28b481b1320bfdbf5ada766305f6f2bc7033931f49811519dc",
+      "sites": [
+        {
+          "line": 38,
+          "kind": "async_function"
+        },
+        {
+          "line": 41,
+          "kind": "async_function"
+        },
+        {
+          "line": 75,
+          "kind": "async_function"
+        },
+        {
+          "line": 119,
+          "kind": "async_function"
+        },
+        {
+          "line": 126,
+          "kind": "async_function"
+        },
+        {
+          "line": 133,
+          "kind": "async_function"
+        },
+        {
+          "line": 190,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 241,
+          "kind": "async_function"
+        },
+        {
+          "line": 296,
+          "kind": "async_function"
+        },
+        {
+          "line": 342,
+          "kind": "async_function"
+        },
+        {
+          "line": 368,
+          "kind": "async_function"
+        },
+        {
+          "line": 380,
+          "kind": "async_function"
+        },
+        {
+          "line": 398,
+          "kind": "async_function"
+        },
+        {
+          "line": 428,
+          "kind": "async_function"
+        },
+        {
+          "line": 468,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 468,
+          "kind": "async_function"
+        },
+        {
+          "line": 500,
+          "kind": "async_function"
+        },
+        {
+          "line": 510,
+          "kind": "async_function"
+        },
+        {
+          "line": 845,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 848,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 848,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 848,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 848,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 850,
+          "kind": "async_function"
+        },
+        {
+          "line": 954,
+          "kind": "async_function"
+        },
+        {
+          "line": 1011,
+          "kind": "async_function"
+        },
+        {
+          "line": 1019,
+          "kind": "async_function"
+        },
+        {
+          "line": 1053,
+          "kind": "async_function"
+        },
+        {
+          "line": 1136,
+          "kind": "scheduler"
+        },
+        {
+          "line": 1136,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Socket/mex.js",
+      "sha256": "d8dfefd98c5cc7b4e2d1e8c1cf4430dd42d8f4be2fa0f7ad965950310e4609e1",
+      "sites": [
+        {
+          "line": 21,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Socket/newsletter.js",
+      "sha256": "df3524e1d96075b29a20884b2b3446efa4d1d47f59f22e09e698ce2cec8f5e54",
+      "sites": [
+        {
+          "line": 42,
+          "kind": "async_function"
+        },
+        {
+          "line": 54,
+          "kind": "async_function"
+        },
+        {
+          "line": 65,
+          "kind": "async_function"
+        },
+        {
+          "line": 68,
+          "kind": "async_function"
+        },
+        {
+          "line": 93,
+          "kind": "async_function"
+        },
+        {
+          "line": 96,
+          "kind": "async_function"
+        },
+        {
+          "line": 99,
+          "kind": "async_function"
+        },
+        {
+          "line": 103,
+          "kind": "async_function"
+        },
+        {
+          "line": 106,
+          "kind": "async_function"
+        },
+        {
+          "line": 124,
+          "kind": "async_function"
+        },
+        {
+          "line": 151,
+          "kind": "async_function"
+        },
+        {
+          "line": 166,
+          "kind": "async_function"
+        },
+        {
+          "line": 170,
+          "kind": "async_function"
+        },
+        {
+          "line": 173,
+          "kind": "async_function"
+        },
+        {
+          "line": 176,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Socket/socket.js",
+      "sha256": "ff8b19ff02491fa080ee371f066d49c94acb903207dd0d9fdb5548e5a594fb4a",
+      "sites": [
+        {
+          "line": 58,
+          "kind": "async_function"
+        },
+        {
+          "line": 63,
+          "kind": "async_function"
+        },
+        {
+          "line": 86,
+          "kind": "async_function"
+        },
+        {
+          "line": 100,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 101,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 102,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 125,
+          "kind": "async_function"
+        },
+        {
+          "line": 130,
+          "kind": "async_function"
+        },
+        {
+          "line": 131,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 132,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 132,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 133,
+          "kind": "async_function"
+        },
+        {
+          "line": 142,
+          "kind": "async_function"
+        },
+        {
+          "line": 155,
+          "kind": "async_function"
+        },
+        {
+          "line": 172,
+          "kind": "async_function"
+        },
+        {
+          "line": 222,
+          "kind": "async_function"
+        },
+        {
+          "line": 247,
+          "kind": "async_function"
+        },
+        {
+          "line": 283,
+          "kind": "async_function"
+        },
+        {
+          "line": 291,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 294,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 295,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 296,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 303,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 308,
+          "kind": "async_function"
+        },
+        {
+          "line": 338,
+          "kind": "async_function"
+        },
+        {
+          "line": 355,
+          "kind": "async_function"
+        },
+        {
+          "line": 361,
+          "kind": "async_function"
+        },
+        {
+          "line": 364,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 364,
+          "kind": "async_function"
+        },
+        {
+          "line": 382,
+          "kind": "new_promise"
+        },
+        {
+          "line": 382,
+          "kind": "scheduler"
+        },
+        {
+          "line": 391,
+          "kind": "new_promise"
+        },
+        {
+          "line": 391,
+          "kind": "scheduler"
+        },
+        {
+          "line": 400,
+          "kind": "async_function"
+        },
+        {
+          "line": 409,
+          "kind": "async_function"
+        },
+        {
+          "line": 441,
+          "kind": "async_function"
+        },
+        {
+          "line": 472,
+          "kind": "async_function"
+        },
+        {
+          "line": 509,
+          "kind": "async_function"
+        },
+        {
+          "line": 518,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 518,
+          "kind": "new_promise"
+        },
+        {
+          "line": 521,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 522,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 523,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 530,
+          "kind": "scheduler"
+        },
+        {
+          "line": 540,
+          "kind": "void_expression"
+        },
+        {
+          "line": 544,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 572,
+          "kind": "async_function"
+        },
+        {
+          "line": 594,
+          "kind": "void_expression"
+        },
+        {
+          "line": 596,
+          "kind": "async_function"
+        },
+        {
+          "line": 655,
+          "kind": "async_function"
+        },
+        {
+          "line": 679,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 680,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 680,
+          "kind": "async_function"
+        },
+        {
+          "line": 686,
+          "kind": "void_expression"
+        },
+        {
+          "line": 689,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 690,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 690,
+          "kind": "void_expression"
+        },
+        {
+          "line": 692,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 692,
+          "kind": "void_expression"
+        },
+        {
+          "line": 694,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 694,
+          "kind": "async_function"
+        },
+        {
+          "line": 716,
+          "kind": "void_expression"
+        },
+        {
+          "line": 722,
+          "kind": "scheduler"
+        },
+        {
+          "line": 729,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 729,
+          "kind": "async_function"
+        },
+        {
+          "line": 738,
+          "kind": "void_expression"
+        },
+        {
+          "line": 742,
+          "kind": "void_expression"
+        },
+        {
+          "line": 746,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 746,
+          "kind": "async_function"
+        },
+        {
+          "line": 766,
+          "kind": "void_expression"
+        },
+        {
+          "line": 769,
+          "kind": "scheduler"
+        },
+        {
+          "line": 769,
+          "kind": "async_function"
+        },
+        {
+          "line": 791,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 795,
+          "kind": "void_expression"
+        },
+        {
+          "line": 798,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 800,
+          "kind": "void_expression"
+        },
+        {
+          "line": 802,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 803,
+          "kind": "void_expression"
+        },
+        {
+          "line": 805,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 805,
+          "kind": "async_function"
+        },
+        {
+          "line": 813,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 822,
+          "kind": "scheduler"
+        },
+        {
+          "line": 832,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 843,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 848,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 876,
+          "kind": "async_function"
+        },
+        {
+          "line": 906,
+          "kind": "async_function"
+        },
+        {
+          "line": 922,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Types/Auth.js",
+      "sha256": "570d5cb72d74faa44375e3ecd1defc217b6ea9ee4687e81fc0e82161d4c4fb0d",
+      "sites": []
+    },
+    {
+      "file": "lib/Types/Bussines.js",
+      "sha256": "c534e551caf851d36b92e4650384c9f78d6382a1fee0a01dcbfae75d09662e6a",
+      "sites": []
+    },
+    {
+      "file": "lib/Types/Call.js",
+      "sha256": "80275e82a3a76d580cd0be38fceea06d97bddc224c53fc0e1981d777eb5423b8",
+      "sites": []
+    },
+    {
+      "file": "lib/Types/Chat.js",
+      "sha256": "c37688406353a169507a045d9475115d4c7a56be6904bbf59383fc78b0f30546",
+      "sites": []
+    },
+    {
+      "file": "lib/Types/Contact.js",
+      "sha256": "a1524333141a746627b7bccc34d80ea1776ee5a2d9957bd93c0bb97d977c7ed7",
+      "sites": []
+    },
+    {
+      "file": "lib/Types/Events.js",
+      "sha256": "9af353c50a08161391bd369d5b51dc2f7915c7a6a2878b8fc2a3aa3cc6ee341b",
+      "sites": []
+    },
+    {
+      "file": "lib/Types/GroupMetadata.js",
+      "sha256": "48de52b79a1bf655177267980cc918b5fdd2fa1c0638cebdf58a11467087a2c9",
+      "sites": []
+    },
+    {
+      "file": "lib/Types/Label.js",
+      "sha256": "ad8f15add014a44f3146c55783fea2379a1562615ab5d0e0733a7f91994a4c51",
+      "sites": []
+    },
+    {
+      "file": "lib/Types/LabelAssociation.js",
+      "sha256": "15668b6aa673645d926dbf200663e40602e85a5120f956596e786d9696e65e06",
+      "sites": []
+    },
+    {
+      "file": "lib/Types/Message.js",
+      "sha256": "098aae938a2a6047bd4238444984e49e9210e1642182e3baeb53f91e49c8012b",
+      "sites": []
+    },
+    {
+      "file": "lib/Types/Mex.js",
+      "sha256": "a1b9ee5a216ae659ae3edd5e64fc0822a77d2065ba738b087a6360c11bbf07d3",
+      "sites": []
+    },
+    {
+      "file": "lib/Types/Product.js",
+      "sha256": "63e8f222fe0754c72231b83f2c6748b5a9ab49e35980684e9de4b3dd46b54232",
+      "sites": []
+    },
+    {
+      "file": "lib/Types/Signal.js",
+      "sha256": "a6928ddbddb52577bcd25eb31802b96b63099ef1920acd686d5f8ba2de8e8d6f",
+      "sites": []
+    },
+    {
+      "file": "lib/Types/Socket.js",
+      "sha256": "3618d708f5ee217566a547ab9e42ffef89484e99ef2549c75e1464f69d2ea484",
+      "sites": []
+    },
+    {
+      "file": "lib/Types/State.js",
+      "sha256": "a68828a7427e4f73bc40189b473a0d7b888fe7cb6c365a82ce16e4b174202e42",
+      "sites": []
+    },
+    {
+      "file": "lib/Types/USync.js",
+      "sha256": "b7710cf3801c8f80613b0459b8e8a762ff9fea2741987957f7862d479f4bf698",
+      "sites": []
+    },
+    {
+      "file": "lib/Types/index.js",
+      "sha256": "1324c89be98a3731ed2f2616965b6457eb9eb1ffeb0d883c44162c15e9cbfb03",
+      "sites": []
+    },
+    {
+      "file": "lib/Utils/auth-utils.js",
+      "sha256": "d85b07863507235407a3a1430fbb1cfae108c4023f746c50393d9933578caf15",
+      "sites": [
+        {
+          "line": 30,
+          "kind": "async_function"
+        },
+        {
+          "line": 31,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 31,
+          "kind": "async_function"
+        },
+        {
+          "line": 58,
+          "kind": "async_function"
+        },
+        {
+          "line": 59,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 59,
+          "kind": "async_function"
+        },
+        {
+          "line": 71,
+          "kind": "async_function"
+        },
+        {
+          "line": 143,
+          "kind": "async_function"
+        },
+        {
+          "line": 166,
+          "kind": "async_function"
+        },
+        {
+          "line": 178,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 193,
+          "kind": "async_function"
+        },
+        {
+          "line": 206,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 206,
+          "kind": "async_function"
+        },
+        {
+          "line": 231,
+          "kind": "async_function"
+        },
+        {
+          "line": 242,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 242,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Utils/browser-utils.js",
+      "sha256": "90c3a2bab6ea773dd7e6d286a0b7db20a49a7a7c1ab06e85fb2ff008f56a6ac5",
+      "sites": []
+    },
+    {
+      "file": "lib/Utils/business.js",
+      "sha256": "ac9afff29a97d7978cd98d2ed04d70772de92bdcffd018e4d9e85dd809b81e09",
+      "sites": [
+        {
+          "line": 178,
+          "kind": "async_function"
+        },
+        {
+          "line": 190,
+          "kind": "async_function"
+        },
+        {
+          "line": 191,
+          "kind": "async_function"
+        },
+        {
+          "line": 212,
+          "kind": "promise_callback"
+        }
+      ]
+    },
+    {
+      "file": "lib/Utils/chat-utils.js",
+      "sha256": "0a8400e78ee827309911b036f2f1b656ecd8ef8d5fa1e9c04da5308bed3a9932",
+      "sites": [
+        {
+          "line": 109,
+          "kind": "async_function"
+        },
+        {
+          "line": 157,
+          "kind": "async_function"
+        },
+        {
+          "line": 214,
+          "kind": "async_function"
+        },
+        {
+          "line": 231,
+          "kind": "async_function"
+        },
+        {
+          "line": 248,
+          "kind": "async_function"
+        },
+        {
+          "line": 252,
+          "kind": "async_function"
+        },
+        {
+          "line": 284,
+          "kind": "async_function"
+        },
+        {
+          "line": 292,
+          "kind": "async_function"
+        },
+        {
+          "line": 297,
+          "kind": "async_function"
+        },
+        {
+          "line": 332,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Utils/companion-reg-client-utils.js",
+      "sha256": "dee36dbf5c36a2b0f5adcd114ddcc45c4847e4e2eafc6dc4266e81a87f6ffb23",
+      "sites": []
+    },
+    {
+      "file": "lib/Utils/crypto.js",
+      "sha256": "4d12873691b0a50e7db75b7e69df37f0f2f0ebf0e93f62fa7cbda9ff1ecc99d9",
+      "sites": [
+        {
+          "line": 98,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Utils/decode-wa-message.js",
+      "sha256": "ddd2f90e538b509e83a80a3e5198feced0337240885f0abf75c7352a34afe7cc",
+      "sites": [
+        {
+          "line": 7,
+          "kind": "async_function"
+        },
+        {
+          "line": 14,
+          "kind": "async_function"
+        },
+        {
+          "line": 214,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Utils/event-buffer.js",
+      "sha256": "09da9a892668084c3016108a85517d627022afd2ff57ab9cf97f6051b4dbd509",
+      "sites": [
+        {
+          "line": 36,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 49,
+          "kind": "scheduler"
+        },
+        {
+          "line": 100,
+          "kind": "async_function"
+        },
+        {
+          "line": 103,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 142,
+          "kind": "async_function"
+        },
+        {
+          "line": 148,
+          "kind": "scheduler"
+        },
+        {
+          "line": 164,
+          "kind": "scheduler"
+        },
+        {
+          "line": 170,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 230,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 244,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 253,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 273,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 343,
+          "kind": "queue_or_transaction"
+        }
+      ]
+    },
+    {
+      "file": "lib/Utils/generics.js",
+      "sha256": "d5e5174754f51f202aa1a352029ab417c14f082e961697abaf19cc6738754bbb",
+      "sites": [
+        {
+          "line": 82,
+          "kind": "scheduler"
+        },
+        {
+          "line": 97,
+          "kind": "new_promise"
+        },
+        {
+          "line": 98,
+          "kind": "scheduler"
+        },
+        {
+          "line": 112,
+          "kind": "async_function"
+        },
+        {
+          "line": 114,
+          "kind": "new_promise"
+        },
+        {
+          "line": 119,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 119,
+          "kind": "new_promise"
+        },
+        {
+          "line": 120,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 120,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 152,
+          "kind": "async_function"
+        },
+        {
+          "line": 155,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 161,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 162,
+          "kind": "async_function"
+        },
+        {
+          "line": 167,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 179,
+          "kind": "async_function"
+        },
+        {
+          "line": 218,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Utils/history.js",
+      "sha256": "e9031529e28b66072178ab364112072730e12d6dd854951e658b4b5659ea6a73",
+      "sites": [
+        {
+          "line": 26,
+          "kind": "async_function"
+        },
+        {
+          "line": 32,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 119,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Utils/identity-change-handler.js",
+      "sha256": "2ded22a29cd27ca38657e706f23ad08ac92c4fb137502c239773d87815af02a4",
+      "sites": [
+        {
+          "line": 4,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Utils/index.js",
+      "sha256": "8b6987b137f7744051ef55907fb34a86e092544b3449e0121cf04f99ff9e0100",
+      "sites": []
+    },
+    {
+      "file": "lib/Utils/link-preview.js",
+      "sha256": "895f1fa2f265cc214d5a7a458a9574a88c7f1470b90c6daab1012a6c61cf3716",
+      "sites": [
+        {
+          "line": 5,
+          "kind": "async_function"
+        },
+        {
+          "line": 16,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Utils/logger.js",
+      "sha256": "01b6faa2d8a7dbe80271dd0c12d67f6458578b3072862b53a0cd91fbaa491143",
+      "sites": []
+    },
+    {
+      "file": "lib/Utils/lt-hash.js",
+      "sha256": "13ee18243aa87d86630cd147d171519de3d0a42b9eebc279848af11cc4bddc6c",
+      "sites": []
+    },
+    {
+      "file": "lib/Utils/make-mutex.js",
+      "sha256": "b1f09226e8c0d152e8dff2ac921510506ed2045888ce27f3c59f5dbbb3081633",
+      "sites": [
+        {
+          "line": 6,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 13,
+          "kind": "async_function"
+        },
+        {
+          "line": 21,
+          "kind": "queue_or_transaction"
+        }
+      ]
+    },
+    {
+      "file": "lib/Utils/message-retry-manager.js",
+      "sha256": "76d933054a0742356514ddbd633da16cfba51c3a4e4341e0484245ae647a26b3",
+      "sites": [
+        {
+          "line": 200,
+          "kind": "scheduler"
+        }
+      ]
+    },
+    {
+      "file": "lib/Utils/messages-media.js",
+      "sha256": "22730bc93f1728e6b5866f8d50af67cdcaff6e23a1260450ac7b4bd082e187c0",
+      "sites": [
+        {
+          "line": 16,
+          "kind": "async_function"
+        },
+        {
+          "line": 18,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 18,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 31,
+          "kind": "async_function"
+        },
+        {
+          "line": 70,
+          "kind": "async_function"
+        },
+        {
+          "line": 86,
+          "kind": "async_function"
+        },
+        {
+          "line": 86,
+          "kind": "new_promise"
+        },
+        {
+          "line": 97,
+          "kind": "async_function"
+        },
+        {
+          "line": 135,
+          "kind": "async_function"
+        },
+        {
+          "line": 176,
+          "kind": "async_function"
+        },
+        {
+          "line": 196,
+          "kind": "async_function"
+        },
+        {
+          "line": 241,
+          "kind": "async_function"
+        },
+        {
+          "line": 249,
+          "kind": "async_function"
+        },
+        {
+          "line": 267,
+          "kind": "async_function"
+        },
+        {
+          "line": 297,
+          "kind": "async_function"
+        },
+        {
+          "line": 309,
+          "kind": "async_function"
+        },
+        {
+          "line": 327,
+          "kind": "async_function"
+        },
+        {
+          "line": 416,
+          "kind": "async_function"
+        },
+        {
+          "line": 431,
+          "kind": "async_function"
+        },
+        {
+          "line": 536,
+          "kind": "async_function"
+        },
+        {
+          "line": 545,
+          "kind": "new_promise"
+        },
+        {
+          "line": 572,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 573,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 582,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 583,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 589,
+          "kind": "listener_or_process"
+        },
+        {
+          "line": 595,
+          "kind": "async_function"
+        },
+        {
+          "line": 633,
+          "kind": "async_function"
+        },
+        {
+          "line": 644,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Utils/messages.js",
+      "sha256": "3dde841c3caa0698862507e6c4268600494288817139f33152f490f3a715861f",
+      "sites": [
+        {
+          "line": 34,
+          "kind": "async_function"
+        },
+        {
+          "line": 47,
+          "kind": "async_function"
+        },
+        {
+          "line": 61,
+          "kind": "async_function"
+        },
+        {
+          "line": 145,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 146,
+          "kind": "async_function"
+        },
+        {
+          "line": 155,
+          "kind": "async_function"
+        },
+        {
+          "line": 184,
+          "kind": "async_function"
+        },
+        {
+          "line": 273,
+          "kind": "async_function"
+        },
+        {
+          "line": 618,
+          "kind": "async_function"
+        },
+        {
+          "line": 833,
+          "kind": "async_function"
+        },
+        {
+          "line": 834,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 834,
+          "kind": "async_function"
+        },
+        {
+          "line": 847,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Utils/noise-handler.js",
+      "sha256": "970f9526ce0e5a6bebf937328b3d835966a9282c0d232f31b5c0bb283531afe8",
+      "sites": [
+        {
+          "line": 97,
+          "kind": "async_function"
+        },
+        {
+          "line": 109,
+          "kind": "async_function"
+        },
+        {
+          "line": 185,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Utils/offline-node-processor.js",
+      "sha256": "7c50dea48a0f2be6284b588ea44f656b9903c9b5112b104d8791cd1411cc7840",
+      "sites": [
+        {
+          "line": 16,
+          "kind": "async_function"
+        },
+        {
+          "line": 25,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 36,
+          "kind": "promise_callback"
+        }
+      ]
+    },
+    {
+      "file": "lib/Utils/pre-key-manager.js",
+      "sha256": "39d5a2f446894265185474ee62a95bd30a8438f79e10ad68a0de4f065b1371fc",
+      "sites": [
+        {
+          "line": 23,
+          "kind": "async_function"
+        },
+        {
+          "line": 27,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 27,
+          "kind": "async_function"
+        },
+        {
+          "line": 56,
+          "kind": "async_function"
+        },
+        {
+          "line": 86,
+          "kind": "async_function"
+        },
+        {
+          "line": 90,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 90,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Utils/process-message.js",
+      "sha256": "ba0f73da5bbffd4623ff4411aa6ee59f89070145b32e90095b4b830edfeb4793",
+      "sites": [
+        {
+          "line": 17,
+          "kind": "async_function"
+        },
+        {
+          "line": 186,
+          "kind": "async_function"
+        },
+        {
+          "line": 265,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 282,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 282,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Utils/reporting-utils.js",
+      "sha256": "6a895d40633624bb8ef4cb1890e91eb13915014bb99a767db9032cd8cbe484d2",
+      "sites": [
+        {
+          "line": 233,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Utils/signal.js",
+      "sha256": "c9ddd63d5e8670b6dd21df80e9aec978a798b44ab4a69c7cf74ef0ded2ed53f6",
+      "sites": [
+        {
+          "line": 18,
+          "kind": "async_function"
+        },
+        {
+          "line": 100,
+          "kind": "async_function"
+        },
+        {
+          "line": 171,
+          "kind": "async_function"
+        },
+        {
+          "line": 181,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Utils/stanza-ack.js",
+      "sha256": "3157d58ebcf0e800232afd555d7bde2233b06eef3f530524fe8e154f221538b2",
+      "sites": []
+    },
+    {
+      "file": "lib/Utils/sync-action-utils.js",
+      "sha256": "102a90b8a662ce374a62385372d21f2e039592aed8aa78a32ccb190714406c94",
+      "sites": []
+    },
+    {
+      "file": "lib/Utils/tc-token-utils.js",
+      "sha256": "489554c26119a167eeefde28ac4a02f92feeb5e9174c050c59705409e281c6aa",
+      "sites": [
+        {
+          "line": 28,
+          "kind": "async_function"
+        },
+        {
+          "line": 44,
+          "kind": "async_function"
+        },
+        {
+          "line": 49,
+          "kind": "queue_or_transaction"
+        },
+        {
+          "line": 77,
+          "kind": "async_function"
+        },
+        {
+          "line": 84,
+          "kind": "async_function"
+        },
+        {
+          "line": 99,
+          "kind": "async_function"
+        },
+        {
+          "line": 129,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Utils/use-multi-file-auth-state.js",
+      "sha256": "39de093873dc675fa453a63636189daa65ec8cf4a5b02eac46001b454f86f8ac",
+      "sites": [
+        {
+          "line": 28,
+          "kind": "async_function"
+        },
+        {
+          "line": 30,
+          "kind": "async_function"
+        },
+        {
+          "line": 33,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 33,
+          "kind": "async_function"
+        },
+        {
+          "line": 42,
+          "kind": "async_function"
+        },
+        {
+          "line": 46,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 46,
+          "kind": "async_function"
+        },
+        {
+          "line": 60,
+          "kind": "async_function"
+        },
+        {
+          "line": 64,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 64,
+          "kind": "async_function"
+        },
+        {
+          "line": 77,
+          "kind": "promise_callback"
+        },
+        {
+          "line": 92,
+          "kind": "async_function"
+        },
+        {
+          "line": 94,
+          "kind": "async_function"
+        },
+        {
+          "line": 103,
+          "kind": "async_function"
+        },
+        {
+          "line": 116,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/Utils/validate-connection.js",
+      "sha256": "eaf747d1857bfea28013d065751426c8893e573d03516f13084f01f57c5534c6",
+      "sites": []
+    },
+    {
+      "file": "lib/WABinary/constants.js",
+      "sha256": "9f3b6064c052ce519e268e74108ea76669c7bf188c43e2b4f590a147102287cd",
+      "sites": []
+    },
+    {
+      "file": "lib/WABinary/decode.js",
+      "sha256": "519ee12bf55fcb86c62e0a2667a9290859d0c8b14e0f6935ee1b552088d1f6ec",
+      "sites": [
+        {
+          "line": 6,
+          "kind": "async_function"
+        },
+        {
+          "line": 258,
+          "kind": "async_function"
+        }
+      ]
+    },
+    {
+      "file": "lib/WABinary/encode.js",
+      "sha256": "2bb4fa700d72d5745abf60d9541f554535d3f459ae01d280dc6d139aaa1dc8ed",
+      "sites": []
+    },
+    {
+      "file": "lib/WABinary/generic-utils.js",
+      "sha256": "cea22d10e9142c9c784fc5591c8d24af43812b1f8d4a7b99f1bb1bcbe7250da0",
+      "sites": []
+    },
+    {
+      "file": "lib/WABinary/index.js",
+      "sha256": "edfd217f6ef4fb724a7b4a5c5bf455a4603882fd5f74d26cb065a981b7864b9f",
+      "sites": []
+    },
+    {
+      "file": "lib/WABinary/jid-utils.js",
+      "sha256": "d7d86df98c4f77cfbfdef337910c66b6b429c6fd947a68c711907ecbf744f784",
+      "sites": []
+    },
+    {
+      "file": "lib/WABinary/types.js",
+      "sha256": "6859829ecb24a1967aa44b834f571cd42d1e18d8da41b5577ef73901f8c8b1e7",
+      "sites": []
+    },
+    {
+      "file": "lib/WAM/BinaryInfo.js",
+      "sha256": "b1b30dae1a2fa8adb0cd3f78b9b3419aed334a6f813190312ed52d3c2b508612",
+      "sites": []
+    },
+    {
+      "file": "lib/WAM/constants.js",
+      "sha256": "b36c34f0009b5866d05ffd846975a772a40b59bf53753202099b94432f610f73",
+      "sites": []
+    },
+    {
+      "file": "lib/WAM/encode.js",
+      "sha256": "6075ed98f757c3fc8502b06feae4bcd5a47144717d00c806d817abd38983739c",
+      "sites": []
+    },
+    {
+      "file": "lib/WAM/index.js",
+      "sha256": "d07a50e06ab6a0d08bec2400e8f087b37953fac4b2d9985474ae5b1c0e63c123",
+      "sites": []
+    },
+    {
+      "file": "lib/WAUSync/Protocols/USyncContactProtocol.js",
+      "sha256": "edfc8dddc702df416c84008c6fafd33121f5c6b6e6fef694af37718b08473ac7",
+      "sites": []
+    },
+    {
+      "file": "lib/WAUSync/Protocols/USyncDeviceProtocol.js",
+      "sha256": "e9391a95366b1197577176c8dc007506e21d35f2290100e5f70a4143d276fbc4",
+      "sites": []
+    },
+    {
+      "file": "lib/WAUSync/Protocols/USyncDisappearingModeProtocol.js",
+      "sha256": "ce1aa3859196bcda535b14aed2178129a1a8f2616f643fdba075e5872dab7655",
+      "sites": []
+    },
+    {
+      "file": "lib/WAUSync/Protocols/USyncStatusProtocol.js",
+      "sha256": "b100d866606c9bfc617b16ce99400bb9dbadbfdb7ae325eddce6c6f140ee9f28",
+      "sites": []
+    },
+    {
+      "file": "lib/WAUSync/Protocols/USyncUsernameProtocol.js",
+      "sha256": "82eb2119e159c5eabd22fdd8f835ec2de783f38896b8e6ce7dbef05fead5600d",
+      "sites": [
+        {
+          "line": 14,
+          "kind": "void_expression"
+        }
+      ]
+    },
+    {
+      "file": "lib/WAUSync/Protocols/UsyncBotProfileProtocol.js",
+      "sha256": "6a17519539535a4afa955d1645045ecfd58a460437cc5a2ef01c709ed216478d",
+      "sites": []
+    },
+    {
+      "file": "lib/WAUSync/Protocols/UsyncLIDProtocol.js",
+      "sha256": "dca9a10f16f6c745e56641d5287241fc4525e6ce4718d39af2df9476c0b3dd10",
+      "sites": []
+    },
+    {
+      "file": "lib/WAUSync/Protocols/index.js",
+      "sha256": "ac51363c21e0dc5dc7417faf273ad4b2cd041327c9f492a8a27a9ccb875e9f7f",
+      "sites": []
+    },
+    {
+      "file": "lib/WAUSync/USyncQuery.js",
+      "sha256": "3c61a02c2db909434d9e432cb476dfc7de2afe6d9f3d19a57f9d3d9aa922002b",
+      "sites": []
+    },
+    {
+      "file": "lib/WAUSync/USyncUser.js",
+      "sha256": "4f93466c229cfc13fc796ba71762bf651f61dfe3a4d62a791b769c2931730a7c",
+      "sites": []
+    },
+    {
+      "file": "lib/WAUSync/index.js",
+      "sha256": "0243a068c2a6e20a59094707fbd3fb95402557f6f853a723141aee60ac57d733",
+      "sites": []
+    },
+    {
+      "file": "lib/index.js",
+      "sha256": "ae8f926f878243d04ec989c0031a3b1ffdf2810f7ae472b864f7bbca811c774c",
+      "sites": []
+    }
+  ]
+}

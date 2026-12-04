@@ -5,6 +5,8 @@ node_modules/
 
 # Environment Variables - JANGAN PERNAH DI-COMMIT!
 .env
+.secrets/
+gateway-staging-data/
 .env.local
 .env.*.local
 *.env

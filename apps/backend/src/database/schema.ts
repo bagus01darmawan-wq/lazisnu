@@ -397,6 +397,11 @@ export const notifications = pgTable('notifications', {
   sentAt: timestamp('sent_at'),
   errorMessage: text('error_message'),
   waMessageId: varchar('wa_message_id', { length: 100 }),
+  gatewayRequestId: uuid('gateway_request_id').unique(),
+  gatewayBranchId: uuid('gateway_branch_id'),
+  gatewayPayloadHash: varchar('gateway_payload_hash', { length: 64 }),
+  gatewayDeliveryStatus: varchar('gateway_delivery_status', { length: 32 }),
+  gatewayCheckedAt: timestamp('gateway_checked_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });

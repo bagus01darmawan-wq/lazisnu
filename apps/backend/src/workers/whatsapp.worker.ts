@@ -1,9 +1,11 @@
 import { Worker, Job } from 'bullmq';
+import { config } from '../config/env';
 import { redisConnection } from '../config/redis';
-import { sendWhatsAppNotificationSync } from '../services/whatsapp';
+import { gatewayRequestId, prepareGatewayNotification, sendWhatsAppNotificationSync } from '../services/whatsapp';
 import { db } from '../config/database';
 import * as schema from '../database/schema';
 import { logger } from '../config/logger';
+import { eq, sql } from 'drizzle-orm';
 
 /**
  * Worker to process WhatsApp notifications
@@ -18,6 +20,26 @@ export const whatsappWorker = new Worker(
     }
 
     const { phone, ownerName, nominal, officerName, ...options } = job.data;
+
+    if (config.WA_GATEWAY_QUEUE_URL || config.WA_GATEWAY_QUEUE_TOKEN) {
+      if (!config.WA_GATEWAY_QUEUE_URL || !config.WA_GATEWAY_QUEUE_TOKEN || !options.branchId || !job.id) {
+        throw new Error('Gateway queue configuration or branch ID missing');
+      }
+      // A stable UUID and body make BullMQ retries safe if the response is lost.
+      const requestId = gatewayRequestId(job.id);
+      const payload = await prepareGatewayNotification(job.id, job.timestamp, { phone, ownerName, nominal, officerName, ...options });
+      if (payload.expires_at <= Date.now()) throw new Error('Gateway queue request expired');
+      const endpoint = new URL(`/v1/branches/${encodeURIComponent(options.branchId)}/jobs`, config.WA_GATEWAY_QUEUE_URL);
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${config.WA_GATEWAY_QUEUE_TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (response.status !== 202) throw new Error(`Gateway queue rejected request (HTTP ${response.status})`);
+      // Accepted by the gateway is not proof of delivery.
+      return { status: 'QUEUED', request_id: requestId };
+    }
     
     logger.info({ jobId: job.id }, 'Processing WhatsApp job');
     
@@ -57,6 +79,11 @@ whatsappWorker.on('failed', (job, err) => {
  */
 export async function handleJobFailure(job: Job, err?: Error): Promise<void> {
   if (job.attemptsMade >= (job.opts.attempts || 1)) {
+    if (job.name !== 'send-text' && job.id && (config.WA_GATEWAY_QUEUE_URL || config.WA_GATEWAY_QUEUE_TOKEN)) {
+      const id = gatewayRequestId(job.id);
+      const rows = await db.update(schema.notifications).set({ gatewayDeliveryStatus: sql`case when ${schema.notifications.gatewayDeliveryStatus} in ('submitted', 'server', 'delivered', 'read', 'rejected') then ${schema.notifications.gatewayDeliveryStatus} else 'unknown' end`, errorMessage: 'Hasil penyerahan ke gateway belum diketahui', updatedAt: new Date() }).where(eq(schema.notifications.gatewayRequestId, id)).returning({ id: schema.notifications.id }).catch(() => []);
+      if (rows.length) return;
+    }
     // C1-T11: job teks staf — catat ringkas dari body (tanpa nominal koleksi).
     if (job.name === 'send-text') {
       const { phone, body } = job.data as { phone: string; body: string };

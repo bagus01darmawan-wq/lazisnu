@@ -1,11 +1,12 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { db } from '../../config/database';
 import * as schema from '../../database/schema';
-import { eq, desc, ilike, or, and, sql, inArray, gte, lt } from 'drizzle-orm';
+import { eq, desc, ilike, or, and, sql, inArray, gte, lt, isNull } from 'drizzle-orm';
 import { authorize } from '../../middleware/auth';
 import { sendSuccess, sendError, sendInternalError } from '../../utils/response';
 import { getWhatsAppQueue } from '../../services/whatsapp';
 import { getPaginationParams, formatPaginatedResponse } from '../../utils/pagination';
+import { fetchGatewayBranchJobs, type DeliveryStatus } from '../../services/gatewayDeliveryStatus';
 
 export async function getSafeWhatsAppQueueStats(request: FastifyRequest) {
   try {
@@ -45,6 +46,7 @@ export async function waRoutes(fastify: FastifyInstance) {
   fastify.get('/wa/logs', { preHandler: [adminOnly] }, async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const user = request.currentUser!;
+      if (user.role === 'ADMIN_RANTING' && !user.branchId) return sendError(reply, 403, 'FORBIDDEN', 'Ranting akun belum ditetapkan');
       const query = request.query as any;
       const { page, limit, offset } = getPaginationParams(query);
 
@@ -70,6 +72,7 @@ export async function waRoutes(fastify: FastifyInstance) {
           .where(inArray(schema.collections.canId, rantingCanIdsSubquery));
 
         conditions.push(inArray(schema.notifications.collectionId, rantingCollectionIdsSubquery));
+        conditions.push(or(isNull(schema.notifications.gatewayBranchId), eq(schema.notifications.gatewayBranchId, user.branchId)));
       }
 
       const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
@@ -87,11 +90,55 @@ export async function waRoutes(fastify: FastifyInstance) {
           .then(res => Number(res[0].count))
       ]);
 
+      // Only fetch gateway jobs for branches already authorized by the query.
+      const branches = [...new Set(logs.filter((item) => item.gatewayRequestId && item.gatewayBranchId).map((item) => item.gatewayBranchId!))];
+      const gateway = new Map<string, Map<string, DeliveryStatus> | null>();
+      for (let i = 0; i < branches.length; i += 10) {
+        await Promise.all(branches.slice(i, i + 10).map(async (branch) => {
+          try { gateway.set(branch, await fetchGatewayBranchJobs(branch)); } catch { gateway.set(branch, null); }
+        }));
+      }
+      const monitoredLogs = await Promise.all(logs.map(async (item) => {
+        const {
+          gatewayRequestId: _requestId,
+          gatewayBranchId: _branchId,
+          gatewayPayloadHash: _payloadHash,
+          gatewayDeliveryStatus: _storedDeliveryStatus,
+          gatewayCheckedAt: _checkedAt,
+          ...safe
+        } = item;
+        if (!item.gatewayRequestId || !item.gatewayBranchId) return { ...safe, delivery: null };
+        const latest = gateway.get(item.gatewayBranchId)?.get(item.gatewayRequestId);
+        if (!latest) return { ...safe, delivery: { status: item.gatewayDeliveryStatus ?? 'unknown', stale: true, checkedAt: item.gatewayCheckedAt } };
+        const now = new Date();
+        // A delayed snapshot must not replace stronger evidence already saved.
+        const previous = schema.notifications.gatewayDeliveryStatus;
+        const resolvedDelivery = sql<DeliveryStatus>`case
+          when ${previous} = 'read' or ${latest} = 'read' then 'read'
+          when ${previous} = 'delivered' or ${latest} = 'delivered' then 'delivered'
+          when ${previous} = 'rejected' or ${latest} = 'rejected' then 'rejected'
+          when ${previous} = 'server' or ${latest} = 'server' then 'server'
+          when ${previous} = 'submitted' then 'submitted'
+          else ${latest}
+        end`;
+        const updated = await db.update(schema.notifications).set({
+          gatewayDeliveryStatus: resolvedDelivery,
+          status: sql`case
+            when (${resolvedDelivery}) in ('read', 'delivered', 'server', 'submitted') then 'SENT'
+            when (${resolvedDelivery}) in ('rejected', 'expired', 'cancelled', 'blocked') then 'FAILED'
+            else 'PENDING'
+          end`,
+          gatewayCheckedAt: now,
+        }).where(eq(schema.notifications.id, item.id)).returning({ delivery: schema.notifications.gatewayDeliveryStatus, status: schema.notifications.status }).catch(() => []);
+        const status = updated[0]?.delivery ?? latest;
+        return { ...safe, status: updated[0]?.status ?? item.status, delivery: { status, stale: false, checkedAt: now } };
+      }));
+
       // Get safe BullMQ stats for the dashboard header
       const stats = await getSafeWhatsAppQueueStats(request);
 
       return sendSuccess(reply, {
-        ...formatPaginatedResponse(logs, total, page, limit, 'logs'),
+        ...formatPaginatedResponse(monitoredLogs, total, page, limit, 'logs'),
         stats
       });
     } catch (error) {

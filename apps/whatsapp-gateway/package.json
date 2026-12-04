@@ -1,0 +1,25 @@
+{
+  "name": "@lazisnu/whatsapp-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "prebuild": "node scripts/patch-baileys-offline-sync.mjs",
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "prestart": "node scripts/patch-baileys-offline-sync.mjs",
+    "start": "node dist/index.js",
+    "dashboard:init": "node dist/dashboard-init.js",
+    "dashboard:demo": "node dist/dashboard-demo.js"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "7.0.0-rc14",
+    "fastify": "5.12.6",
+    "pino": "9.14.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
+  }
+}
