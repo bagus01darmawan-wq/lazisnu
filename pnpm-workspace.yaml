@@ -17,6 +17,7 @@ onlyBuiltDependencies:
 overrides:
   '@babel/core@7.29.0': 7.29.7 # <=7.29.0 (GHSA-4x5r-pxfx-6jf8) — via mobile; 7.29.7 di tree aman
   '@babel/plugin-transform-modules-systemjs': 7.29.7
+  '@esbuild-kit/core-utils>esbuild': 0.25.12 # GHSA-67mh-4wv8-2f99 — loader TypeScript drizzle-kit
   '@grpc/grpc-js@<1.14.5': 1.14.5 # GHSA-m9gg (high), GHSA-f596 (low) — advisory server-side; 1.9.16 (via @firebase/firestore ~1.9.0, pin ekosistem firebase) tidak pernah dieksekusi di repo ini: web hanya firebase/app+analytics+performance, mobile native-only, backend admin jalur 1.14.5. Pekas 2026-10-06: 1.14.4 masih rentan. Lepas saat firebase JS SDK naikkan pin grpc-js
   '@tootallnate/once@<2.0.1': 2.0.1 # <2.0.1 (GHSA-vpq2-c234-7xj6) — via dev tooling
   '@typescript-eslint/typescript-estree>minimatch': 11.0.8 # GHSA-c859-jr93-m5j4, GHSA-hqmv-qgp3-jx75
@@ -42,6 +43,7 @@ overrides:
   'follow-redirects@>=1.16.0 <1.16.2': 1.16.2 # GHSA-8r9p-f939-6h3c, GHSA-q3jh-wrc6-jgq8, GHSA-mrwp-f3q8-3g9p (rentan >=1.16.0 <=1.16.1) — via axios (web); stripping kredensial header bypass + cross-realm sensitiveHeaders
   'form-data@<2.5.6': 2.5.6 # 2.x <2.5.6 (GHSA-xxxx) — 2.5.5 di tree
   'form-data@>=4.0.0 <4.0.6': 4.0.6 # 4.x <4.0.6 (GHSA-xxxx) — 4.0.5 di tree; 3.x tetap
+  'gaxios@6.7.1>uuid': 11.1.1 # GHSA-w5hq-g745-h8pq — v4 untuk boundary multipart
   'handlebars': 4.7.10 # <=4.7.9 (GHSA-8r5x-fm3f-whwj, GHSA-p8wg-vrv2-v86f, GHSA-xw65-4hp5-5hc7) — via ts-jest (test)
   'joi': 17.13.9 # >=17.13.4 <17.13.6 (GHSA-6w3j-5fw6-r9vr, GHSA-gg4h-3hg2-grpc); >=17.1.1 <17.13.9 (GHSA-4528-x5fx-h6hg) — via RN cli-config (EXP 2026-10-06: 17.13.7 rentan GHSA-wr44, uji patch)
   'js-yaml@3': 3.15.2
