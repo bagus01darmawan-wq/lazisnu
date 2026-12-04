@@ -157,18 +157,18 @@ describe('C1-T11 dispatcher + hook + sapu (DB, fcm/WA mock)', () => {
     const [r1] = await db.insert(schema.branches).values({ districtId: dt11, name: 'Ranting T11', code: 'BT11-R1' }).returning();
     bR1 = r1.id;
 
-    // PPK punya token (jalur push), admin tidak (jalur WA).
+    // PPK dan Keuangan (ranting + MWC) punya token; Admin tanpa token dilewati.
     const uPpk = await mkUser('ppk-t11@test.com', T11_PHONES[0]!, 'PETUGAS', bR1, null, 'fcm-ppk-t11');
     const [off] = await db.insert(schema.officers).values({
       userId: uPpk, districtId: dt11, branchId: bR1, employeeCode: 'EMP-T11-1', fullName: 'Petugas T11', phone: T11_PHONES[0]!,
     }).returning();
     off1 = off.id;
     ppkPhone = T11_PHONES[0]!;
-    const uKeu = await mkUser('keur-t11@test.com', T11_PHONES[1]!, 'STAF_KEUANGAN', bR1, null);
+    const uKeu = await mkUser('keur-t11@test.com', T11_PHONES[1]!, 'STAF_KEUANGAN', bR1, null, 'fcm-keu-t11');
     const uAdm = await mkUser('adminr-t11@test.com', T11_PHONES[2]!, 'ADMIN_RANTING', bR1, null);
     adminPhone = T11_PHONES[2]!;
     await mkUser('staf-t11@test.com', T11_PHONES[3]!, 'STAF_PENGUMPULAN', bR1, null);
-    await mkUser('keumwc-t11@test.com', T11_PHONES[4]!, 'STAF_KEUANGAN', null, dt11);
+    await mkUser('keumwc-t11@test.com', T11_PHONES[4]!, 'STAF_KEUANGAN', null, dt11, 'fcm-mwc-keu-t11');
     await mkUser('adminkec-t11@test.com', T11_PHONES[5]!, 'ADMIN_KECAMATAN', null, dt11);
     adminR1 = { userId: uAdm, role: 'ADMIN_RANTING', branchId: bR1, districtId: dt11 };
     keuR1 = { userId: uKeu, role: 'STAF_KEUANGAN', branchId: bR1, districtId: dt11 };
