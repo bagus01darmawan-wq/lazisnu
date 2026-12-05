@@ -862,11 +862,12 @@ jobs:
             fi
             docker compose version >/dev/null
 
-            # Hanya fast-forward; Git menolak perubahan tracked, untracked,
-            # maupun ignored yang akan tertimpa. Jangan hapus data repo VM.
+            # Repo VM juga dipakai produksi, sehingga riwayatnya bisa divergen.
+            # Pindah ke commit staging tanpa memindahkan ref branch atau menimpa file
+            # tracked, untracked, maupun ignored. Jangan hapus data repo VM.
             git fetch origin
-            if ! git merge --ff-only --no-overwrite-ignore "origin/$GIT_REF"; then
-              echo "❌ Sinkronisasi tidak aman atau bukan fast-forward; deploy dihentikan"
+            if ! git switch --detach --no-overwrite-ignore "origin/$GIT_REF"; then
+              echo "❌ Sinkronisasi tidak aman; deploy dihentikan"
               exit 1
             fi
             echo "✓ Repository synchronized ke origin/$GIT_REF"
