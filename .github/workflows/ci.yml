@@ -854,6 +854,14 @@ jobs:
             set -e
             cd /opt/lazisnu
 
+            # Preflight: jangan diam-diam menimpa perubahan tracked di VM.
+            if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+              echo "❌ Ada perubahan tracked di VM; deploy dihentikan sebelum reset --hard"
+              git status --short --untracked-files=no
+              exit 1
+            fi
+            docker compose version >/dev/null
+
             # Backup .env files — amankan kalau ada sisa conflict merge
             if [ -f apps/backend/.env.staging ]; then
               cp apps/backend/.env.staging /tmp/.env.staging.deploy.bak
@@ -881,6 +889,20 @@ jobs:
             docker pull ghcr.io/$GHCR_REPO/backend:staging
             docker pull ghcr.io/$GHCR_REPO/web:staging
 
+            # Preflight overlay: secret harus ada dan terbaca, tanpa mencetak nilainya.
+            for f in .secrets/wa-gateway-backend.staging.env .secrets/wa-gateway.staging.env; do
+              if ! sudo test -r "$f"; then echo "❌ $f tidak terbaca"; exit 1; fi
+            done
+            if ! sudo test -d gateway-staging-data/sessions || ! sudo test -d gateway-staging-data/accounts; then
+              echo "❌ Direktori sesi/akun gateway belum siap"; exit 1
+            fi
+
+            # Build image gateway dari revisi yang akan dideploy. CI hanya
+            # membangun/menguji image untuk PR dan belum mempublikasikannya.
+            echo "▶ Build image gateway staging dari revisi $GIT_REF ..."
+            docker compose -f docker-compose.staging.yml -f docker-compose.gateway-staging.yml \
+              build whatsapp-gateway-staging
+
             # ─── Migrasi DB staging: skema dulu, kode baru kemudian ─────────
             # Menirukan run_migrations() di scripts/deploy-blue-green.sh
             # (produksi). migrate-cli.js idempotent (drizzle mencatat di
@@ -900,8 +922,27 @@ jobs:
               echo "⏭️ SKIP_DB_MIGRATE=1 — migrasi dilewati (escape hatch)"
             fi
 
-            docker compose -f docker-compose.staging.yml down
-            docker compose -f docker-compose.staging.yml up -d
+            # Terapkan Compose dasar DAN overlay bersama. Menjalankan hanya
+            # file dasar membuat gateway menjadi orphan dan terikat namespace
+            # backend lama. --force-recreate memastikan worker dan gateway
+            # mengikuti namespace backend yang baru bila backend dibuat ulang.
+            docker compose -f docker-compose.staging.yml -f docker-compose.gateway-staging.yml down
+            docker compose -f docker-compose.staging.yml -f docker-compose.gateway-staging.yml up -d --force-recreate
+
+            # Verifikasi terpisah: health gateway, health backend, dan direktori
+            # berautentikasi adalah tiga bukti yang berbeda.
+            verify=$(docker exec lazisnu-whatsapp-gateway-staging-1 node -e '
+              const base="http://127.0.0.1:3100";
+              fetch(base+"/health/live").then(r=>console.log("gateway_health="+r.status)).catch(()=>console.log("gateway_health=error"));
+              fetch("http://127.0.0.1:4001/health/ready").then(r=>console.log("backend_ready="+r.status)).catch(()=>console.log("backend_ready=error"));
+              fetch("http://127.0.0.1:4001/v1/internal/whatsapp-gateway/branches",{headers:{authorization:"Bearer "+process.env.WA_GATEWAY_DIRECTORY_TOKEN}})
+                .then(r=>console.log("gateway_directory="+r.status)).catch(()=>console.log("gateway_directory=error"));
+            ')
+            echo "$verify"
+            echo "$verify" | grep -q 'gateway_health=200' || { echo "❌ Gateway health gagal"; exit 1; }
+            echo "$verify" | grep -q 'backend_ready=200' || { echo "❌ Backend readiness gagal"; exit 1; }
+            echo "$verify" | grep -q 'gateway_directory=200' || { echo "❌ Direktori gateway gagal"; exit 1; }
+            sleep 5
 
             # Reload nginx: container staging baru = IP baru (nginx cache DNS)
             docker exec lazisnu-nginx-1 nginx -s reload || true
@@ -945,7 +986,8 @@ jobs:
                 || { echo "❌ Probe auth GAGAL — fitur autentikasi tidak sehat"; exit 1; }
             fi
 
-            docker image prune -af >/dev/null 2>&1 || true
+            # Jangan `docker image prune -af`: image lama dipertahankan untuk
+            # rollback. Memberi tag saja tidak melindungi dari prune -a.
             docker builder prune -f >/dev/null 2>&1 || true
 
   # ─── Ringkasan status (memudahkan baca hasil di tab Actions) ─────────────

@@ -7,13 +7,20 @@ services:
       - .secrets/wa-gateway-backend.staging.env
     environment:
       WA_GATEWAY_QUEUE_URL: http://127.0.0.1:3100
+    # Gateway must not race the backend directory on a fresh deploy.
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:4001/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 9
+      start_period: 30s
 
   worker-staging:
     networks: !reset []
     network_mode: service:backend-staging
     depends_on:
       backend-staging:
-        condition: service_started
+        condition: service_healthy
     env_file:
       - .secrets/wa-gateway-backend.staging.env
     environment:
@@ -27,7 +34,7 @@ services:
     network_mode: service:backend-staging
     depends_on:
       backend-staging:
-        condition: service_started
+        condition: service_healthy
     env_file:
       - .secrets/wa-gateway.staging.env
     environment:
