@@ -1,0 +1,59 @@
+name: WhatsApp gateway image
+
+on:
+  pull_request:
+    branches: [main, master, staging]
+    paths:
+      - 'apps/whatsapp-gateway/**'
+      - '.dockerignore'
+      - '.github/workflows/whatsapp-gateway-image.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  image-smoke:
+    name: Build and smoke test gateway image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build gateway image without pushing
+        run: docker build -f apps/whatsapp-gateway/Dockerfile -t lazisnu-gateway-pr-smoke .
+      - name: Test lease and health without network
+        run: |
+          docker run --rm -i --network none --entrypoint node lazisnu-gateway-pr-smoke --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { randomBytes } from 'node:crypto';
+          import { mkdtemp, rm } from 'node:fs/promises';
+          import { tmpdir } from 'node:os';
+          import path from 'node:path';
+          import { createApp } from './dist/app.js';
+          import { openSessionStore } from './dist/session-store.js';
+
+          const directory = await mkdtemp(path.join(tmpdir(), 'gateway-image-smoke-'));
+          const key = randomBytes(32);
+          const token = randomBytes(32).toString('base64url');
+          let store;
+          let app;
+          try {
+            store = await openSessionStore(directory, key);
+            await assert.rejects(openSessionStore(directory, key), { code: 'EEXIST' });
+            app = createApp(store, token);
+            const response = await app.inject({ method: 'GET', url: '/health/live' });
+            assert.equal(response.statusCode, 200);
+            assert.deepEqual(response.json(), { status: 'live' });
+            await app.close();
+            app = undefined;
+            store = undefined;
+            store = await openSessionStore(directory, key);
+            await store.close();
+            store = undefined;
+            console.log('Gateway image lease and health smoke test passed');
+          } finally {
+            if (app) await app.close();
+            else if (store) await store.close();
+            key.fill(0);
+            await rm(directory, { recursive: true, force: true });
+          }
+          NODE
