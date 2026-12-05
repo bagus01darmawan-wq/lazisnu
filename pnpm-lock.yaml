@@ -69,6 +69,11 @@ overrides:
   ws@>=8.0.0 <8.23.0: 8.23.1
   yaml@2: 2.9.0
 
+patchedDependencies:
+  glob@14.0.6:
+    hash: 534f0be5e94db3279ce0ca9b56347fe14f6ce6fe982bf643ddd67be358c43480
+    path: patches/glob@14.0.6.patch
+
 importers:
 
   .:
@@ -9876,7 +9881,7 @@ snapshots:
       content-disposition: 2.0.1
       fastify-plugin: 6.0.1
       fastq: 1.20.3
-      glob: 14.0.6
+      glob: 14.0.6(patch_hash=534f0be5e94db3279ce0ca9b56347fe14f6ce6fe982bf643ddd67be358c43480)
 
   '@fastify/swagger-ui@6.1.3':
     dependencies:
@@ -10899,7 +10904,7 @@ snapshots:
       chalk: 4.1.2
       collect-v8-coverage: 1.0.3
       exit: 0.1.2
-      glob: 14.0.6
+      glob: 14.0.6(patch_hash=534f0be5e94db3279ce0ca9b56347fe14f6ce6fe982bf643ddd67be358c43480)
       graceful-fs: 4.2.11
       istanbul-lib-coverage: 3.2.2
       istanbul-lib-instrument: 6.0.3
@@ -10928,7 +10933,7 @@ snapshots:
       chalk: 4.1.2
       collect-v8-coverage: 1.0.3
       exit-x: 0.2.2
-      glob: 14.0.6
+      glob: 14.0.6(patch_hash=534f0be5e94db3279ce0ca9b56347fe14f6ce6fe982bf643ddd67be358c43480)
       graceful-fs: 4.2.11
       istanbul-lib-coverage: 3.2.2
       istanbul-lib-instrument: 6.0.3
@@ -14505,7 +14510,7 @@ snapshots:
     dependencies:
       is-glob: 4.0.3
 
-  glob@14.0.6:
+  glob@14.0.6(patch_hash=534f0be5e94db3279ce0ca9b56347fe14f6ce6fe982bf643ddd67be358c43480):
     dependencies:
       minimatch: 11.0.10
       minipass: 7.1.3
@@ -15098,7 +15103,7 @@ snapshots:
       chalk: 4.1.2
       ci-info: 3.9.0
       deepmerge: 4.3.1
-      glob: 14.0.6
+      glob: 14.0.6(patch_hash=534f0be5e94db3279ce0ca9b56347fe14f6ce6fe982bf643ddd67be358c43480)
       graceful-fs: 4.2.11
       jest-circus: 29.7.0
       jest-environment-node: 29.7.0
@@ -15131,7 +15136,7 @@ snapshots:
       chalk: 4.1.2
       ci-info: 4.4.0
       deepmerge: 4.3.1
-      glob: 14.0.6
+      glob: 14.0.6(patch_hash=534f0be5e94db3279ce0ca9b56347fe14f6ce6fe982bf643ddd67be358c43480)
       graceful-fs: 4.2.11
       jest-circus: 30.5.1
       jest-docblock: 30.5.0
@@ -15448,7 +15453,7 @@ snapshots:
       chalk: 4.1.2
       cjs-module-lexer: 1.4.3
       collect-v8-coverage: 1.0.3
-      glob: 14.0.6
+      glob: 14.0.6(patch_hash=534f0be5e94db3279ce0ca9b56347fe14f6ce6fe982bf643ddd67be358c43480)
       graceful-fs: 4.2.11
       jest-haste-map: 29.7.0
       jest-message-util: 29.7.0
@@ -15476,7 +15481,7 @@ snapshots:
       cjs-module-lexer: 2.2.1
       collect-v8-coverage: 1.0.3
       es-module-lexer: 2.3.2
-      glob: 14.0.6
+      glob: 14.0.6(patch_hash=534f0be5e94db3279ce0ca9b56347fe14f6ce6fe982bf643ddd67be358c43480)
       graceful-fs: 4.2.11
       jest-haste-map: 30.5.1
       jest-message-util: 30.5.1
@@ -17673,7 +17678,7 @@ snapshots:
   test-exclude@7.0.2:
     dependencies:
       '@istanbuljs/schema': 0.1.6
-      glob: 14.0.6
+      glob: 14.0.6(patch_hash=534f0be5e94db3279ce0ca9b56347fe14f6ce6fe982bf643ddd67be358c43480)
       minimatch: 11.0.10
 
   text-table@0.2.0: {}

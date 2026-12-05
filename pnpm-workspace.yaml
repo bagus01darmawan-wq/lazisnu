@@ -1,6 +1,12 @@
 packages:
   - 'apps/*'
   - 'packages/*'
+
+patchedDependencies:
+  # Jest 29 memanggil API lama `glob.sync(...)`; bridge CommonJS ini
+  # diterapkan hanya pada versi yang sudah tertambal.
+  glob@14.0.6: patches/glob@14.0.6.patch
+
 allowBuilds:
   '@firebase/util': true
   '@sentry/cli': true
@@ -41,7 +47,7 @@ overrides:
   'fast-xml-parser@>=5.0.0 <5.12.1': 5.12.1 # GHSA-474x-hrwr-fgx4, GHSA-7cfw-w2rf-f3jc — Firebase Admin dan React Native CLI
   'fast-xml-builder': 1.1.7 # <=1.1.6 (GHSA-xxxx) — 1.1.5 di tree
   'file-entry-cache@6>flat-cache': 4.0.1 # GHSA-c6wh-w8c3-cv3g — hindari rimraf 3/glob 7 pada lint mobile
-  '@jest/reporters@29>glob': 14.0.6 # GHSA-c6wh-w8c3-cv3g — CommonJS glob 14 masih menyediakan .sync untuk Jest 29
+  '@jest/reporters@29>glob': 14.0.6 # GHSA-c6wh-w8c3-cv3g — patch bridge menyediakan .sync untuk Jest 29
   'follow-redirects@>=1.16.0 <1.16.2': 1.16.2 # GHSA-8r9p-f939-6h3c, GHSA-q3jh-wrc6-jgq8, GHSA-mrwp-f3q8-3g9p (rentan >=1.16.0 <=1.16.1) — via axios (web); stripping kredensial header bypass + cross-realm sensitiveHeaders
   'form-data@<2.5.6': 2.5.6 # 2.x <2.5.6 (GHSA-xxxx) — 2.5.5 di tree
   'form-data@>=4.0.0 <4.0.6': 4.0.6 # 4.x <4.0.6 (GHSA-xxxx) — 4.0.5 di tree; 3.x tetap
@@ -54,8 +60,8 @@ overrides:
   'minimatch@>=11.0.0 <11.0.10': 11.0.10 # GHSA-3924-r96c-gp9w — termasuk via glob
   '@google-cloud/firestore': 9.4.1 # Perbarui firestore-api/google-gax; menghilangkan jalur runtime glob@10/minimatch@9 dari Firebase Admin
   'glob@13': 14.0.6 # GHSA-qxr8-q827-836c; Jest 30 memakai API publik glob 14
-  'jest-config@29>glob': 14.0.6 # GHSA-c6wh-w8c3-cv3g — CommonJS glob 14 masih menyediakan .sync untuk Jest 29
-  'jest-runtime@29>glob': 14.0.6 # GHSA-c6wh-w8c3-cv3g — CommonJS glob 14 masih menyediakan .sync untuk Jest 29
+  'jest-config@29>glob': 14.0.6 # GHSA-c6wh-w8c3-cv3g — patch bridge menyediakan .sync untuk Jest 29
+  'jest-runtime@29>glob': 14.0.6 # GHSA-c6wh-w8c3-cv3g — patch bridge menyediakan .sync untuk Jest 29
   'babel-plugin-istanbul@6>test-exclude': 7.0.2 # GHSA-c6wh-w8c3-cv3g; test-exclude 6 tidak kompatibel dengan API glob 14
   'test-exclude@7>glob': 14.0.6 # GHSA-c6wh-w8c3-cv3g; test-exclude 7 memakai API glob 14
   # Transitive rentan — diblokir dependabot (security_update_not_possible):

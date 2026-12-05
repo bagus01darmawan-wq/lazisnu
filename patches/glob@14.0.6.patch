@@ -1,0 +1,73 @@
+diff --git a/index.cjs b/index.cjs
+new file mode 100644
+--- /dev/null
++++ b/index.cjs
+@@ -0,0 +1,38 @@
++'use strict';
++const api = require('./dist/commonjs/index.js');
++
++// Jest 29 packages call `glob.sync(...)` and `glob(...[, callback])`.
++// glob 14 exposes only the named API; this bridge keeps those call sites
++// working while all matching still runs through the patched implementation.
++function legacyGlob(pattern, options, callback) {
++  let result;
++  try {
++    result = api.globSync(pattern, options);
++  } catch (error) {
++    if (callback) {
++      callback(error);
++      return undefined;
++    }
++    throw error;
++  }
++  if (callback) {
++    callback(null, result);
++    return undefined;
++  }
++  return result;
++}
++legacyGlob.glob = api.glob;
++legacyGlob.globSync = api.globSync;
++legacyGlob.sync = api.globSync;
++legacyGlob.stream = api.globStream;
++legacyGlob.streamSync = api.globStreamSync;
++legacyGlob.iterate = api.globIterate;
++legacyGlob.iterateSync = api.globIterateSync;
++legacyGlob.Glob = api.Glob;
++legacyGlob.hasMagic = api.hasMagic;
++legacyGlob.escape = api.escape;
++legacyGlob.unescape = api.unescape;
++legacyGlob.Ignore = api.Ignore;
++
++module.exports = legacyGlob;
++module.exports.default = legacyGlob;
+diff --git a/package.json b/package.json
+--- a/package.json
++++ b/package.json
+@@ -2,7 +2,7 @@
+   "author": "Isaac Z. Schlueter <i@izs.me> (https://blog.izs.me/)",
+   "name": "glob",
+   "description": "the most correct and second fastest glob implementation in JavaScript",
+-  "version": "14.0.6",
++  "version": "14.0.6+compat",
+   "type": "module",
+   "tshy": {
+     "selfLink": false,
+@@ -21,7 +21,7 @@
+       }
+     }
+   },
+-  "main": "./dist/commonjs/index.min.js",
++  "main": "./index.cjs",
+   "module": "./dist/esm/index.min.js",
+   "types": "./dist/commonjs/index.d.ts",
+   "exports": {
+@@ -43,7 +43,7 @@
+       },
+       "require": {
+         "types": "./dist/commonjs/index.d.ts",
+-        "default": "./dist/commonjs/index.min.js"
++        "default": "./index.cjs"
+       }
+     }
+   },
