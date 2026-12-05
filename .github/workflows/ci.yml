@@ -854,32 +854,62 @@ jobs:
             set -e
             cd /opt/lazisnu
 
-            # Backup .env files — amankan kalau ada sisa conflict merge
-            if [ -f apps/backend/.env.staging ]; then
-              cp apps/backend/.env.staging /tmp/.env.staging.deploy.bak
+            # Preflight: jangan diam-diam menimpa perubahan tracked di VM.
+            if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+              echo "❌ Ada perubahan tracked di VM; deploy dihentikan sebelum sinkronisasi"
+              git status --short --untracked-files=no
+              exit 1
             fi
-            if [ -f apps/backend/.env ]; then
-              cp apps/backend/.env /tmp/.env.deploy.bak
-            fi
+            docker compose version >/dev/null
 
-            # Sinkronkan repo ke ref yang di-deploy (branch staging) —
-            # reset --hard tidak sentuh untracked files
+            # Repo VM juga dipakai produksi, sehingga riwayatnya bisa divergen.
+            # Pindah ke commit staging tanpa memindahkan ref branch atau menimpa file
+            # tracked, untracked, maupun ignored. Jangan hapus data repo VM.
             git fetch origin
-            git reset --hard "origin/$GIT_REF"
+            if ! git switch --detach --no-overwrite-ignore "origin/$GIT_REF"; then
+              echo "❌ Sinkronisasi tidak aman; deploy dihentikan"
+              exit 1
+            fi
             echo "✓ Repository synchronized ke origin/$GIT_REF"
 
-            # Restore .env dari backup (safety net)
-            if [ -f /tmp/.env.staging.deploy.bak ]; then
-              mv /tmp/.env.staging.deploy.bak apps/backend/.env.staging
+            # Preflight overlay: secret harus ada dan terbaca, tanpa mencetak nilainya.
+            for f in .secrets/wa-gateway-backend.staging.env .secrets/wa-gateway.staging.env; do
+              if ! test -r "$f"; then echo "❌ $f tidak terbaca oleh user deploy"; exit 1; fi
+            done
+            if ! test -d gateway-staging-data/sessions || ! test -d gateway-staging-data/accounts; then
+              echo "❌ Direktori sesi/akun gateway belum siap"; exit 1
             fi
-            if [ -f /tmp/.env.deploy.bak ]; then
-              mv /tmp/.env.deploy.bak apps/backend/.env
+            # JSON Compose berisi secret: kirim langsung ke validator, jangan
+            # dicetak atau disimpan. Pipeline gagal bila Compose/validator gagal.
+            if ! bash -o pipefail -c 'docker compose -f docker-compose.staging.yml -f docker-compose.gateway-staging.yml config --format json 2>/dev/null | python3 scripts/staging_gateway_config.py'; then
+              echo "❌ Konfigurasi overlay gateway tidak valid"
+              exit 1
             fi
+
+            # Simpan image yang benar-benar dipakai container saat ini sebelum
+            # pull/build mengganti tag. Tidak menghapus image atau data.
+            tag_previous_image() {
+              previous_image=$(docker inspect --format '{{.Image}}' "$1" 2>/dev/null || true)
+              if [ -n "$previous_image" ]; then
+                docker image tag "$previous_image" "$2"
+              else
+                echo "⚠️ Image rollback sebelumnya untuk $1 tidak tersedia"
+              fi
+            }
+            tag_previous_image lazisnu-backend-staging-1 lazisnu-staging-backend:rollback
+            tag_previous_image lazisnu-web-staging-1 lazisnu-staging-web:rollback
+            tag_previous_image lazisnu-whatsapp-gateway-staging-1 lazisnu-staging-gateway:rollback
 
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 
             docker pull ghcr.io/$GHCR_REPO/backend:staging
             docker pull ghcr.io/$GHCR_REPO/web:staging
+
+            # Build image gateway dari revisi yang akan dideploy. CI hanya
+            # membangun/menguji image untuk PR dan belum mempublikasikannya.
+            echo "▶ Build image gateway staging dari revisi $GIT_REF ..."
+            docker compose -f docker-compose.staging.yml -f docker-compose.gateway-staging.yml \
+              build whatsapp-gateway-staging
 
             # ─── Migrasi DB staging: skema dulu, kode baru kemudian ─────────
             # Menirukan run_migrations() di scripts/deploy-blue-green.sh
@@ -900,11 +930,9 @@ jobs:
               echo "⏭️ SKIP_DB_MIGRATE=1 — migrasi dilewati (escape hatch)"
             fi
 
-            docker compose -f docker-compose.staging.yml down
-            docker compose -f docker-compose.staging.yml up -d
-
-            # Reload nginx: container staging baru = IP baru (nginx cache DNS)
-            docker exec lazisnu-nginx-1 nginx -s reload || true
+            # Gunakan kedua Compose, tunggu health, reload nginx, lalu uji
+            # autentikasi gateway dari backend dan worker.
+            bash scripts/activate-staging-gateway.sh
 
             # Smoke test via URL publik + retry (cold start Next.js bisa >10s)
             ok=0
@@ -945,8 +973,7 @@ jobs:
                 || { echo "❌ Probe auth GAGAL — fitur autentikasi tidak sehat"; exit 1; }
             fi
 
-            docker image prune -af >/dev/null 2>&1 || true
-            docker builder prune -f >/dev/null 2>&1 || true
+            # Image rollback dan cache build tidak dibersihkan otomatis.
 
   # ─── Ringkasan status (memudahkan baca hasil di tab Actions) ─────────────
   # Job ini adalah SATU-SATUNYA status yang diwajibkan branch protection

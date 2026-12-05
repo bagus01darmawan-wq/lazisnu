@@ -3,7 +3,7 @@ import { openSessionStore } from './session-store.js';
 import { installDependencyGuard } from './dependency-guard.js';
 import { createBaileysTransportFactory } from './baileys-transport.js';
 import { createConnectionManager } from './connection-manager.js';
-import { recoverEligibleSessions, reconnectMappedSessions } from './recovery.js';
+import { recoverEligibleSessions, superviseMappedReconnect } from './recovery.js';
 import { createBranchDirectory } from './branch-directory.js';
 import { openDashboardAccounts } from './dashboard-accounts.js';
 import { createDashboard } from './dashboard.js';
@@ -59,9 +59,11 @@ async function main() {
   const app = createApp(store, token, manager, branchDirectory, queue);
   const dashboard = dashboardAccounts && dashboardPort ? createDashboard(dashboardAccounts, store, branchDirectory, manager, dashboardPort, queue) : undefined;
   let stopping = false;
+  const startupAbort = new AbortController();
   const stop = () => {
     if (stopping) return;
     stopping = true;
+    startupAbort.abort();
     void (async () => { if (queue) await queue.close(); if (dashboard) await dashboard.close(); await app.close(); })().then(() => {
       guard?.restore();
       key.fill(0);
@@ -88,20 +90,43 @@ async function main() {
     process.stdout.write(experimental === '1'
       ? 'Gateway berjalan pada loopback; koneksi WhatsApp eksperimental.\n'
       : 'Gateway berjalan pada loopback; koneksi WhatsApp dinonaktifkan.\n');
-    if (manager && branchDirectory) {
-      await reconnectMappedSessions(store, manager, branchDirectory).then((result) => {
-        process.stdout.write(`Sambungan nomor ranting: dicoba=${result.candidates} dimulai=${result.started} gagal=${result.failed}.\n`);
-      }).catch(() => { process.stderr.write('Sambungan nomor ranting tidak dapat dimulai.\n'); });
-    }
     if (queue) await queue.start();
-    if (autoRecover === '1' && manager) {
-      void recoverEligibleSessions(store, manager).then((result) => {
+    if (startupAbort.signal.aborted) return;
+    const currentManager = manager;
+    let autoRecoveryStarted = false;
+    const startOptionalRecovery = () => {
+      if (autoRecover !== '1' || !currentManager || autoRecoveryStarted || startupAbort.signal.aborted) return;
+      autoRecoveryStarted = true;
+      void recoverEligibleSessions(store, currentManager, { signal: startupAbort.signal }).then((result) => {
+        if (startupAbort.signal.aborted) return;
         process.stdout.write(`Pemulihan: dicoba=${result.candidates} dimulai=${result.started} gagal=${result.failed} perlu-pemeriksaan=${result.blocked}.\n`);
       }).catch(() => {
-        void manager?.fenceAll();
+        if (startupAbort.signal.aborted) return;
+        void currentManager.fenceAll();
         process.stderr.write('Pemulihan tidak dapat diperiksa; koneksi dihentikan untuk keselamatan.\n');
       });
-    }
+    };
+    if (currentManager && branchDirectory) {
+      void superviseMappedReconnect(store, currentManager, branchDirectory, {
+        waitForDirectory: true,
+        signal: startupAbort.signal,
+        timeoutMs: 90_000,
+        onStatus(status, detail) {
+          process.stdout.write(`Kesiapan direktori: ${status} (percobaan=${detail?.attempts ?? 0}).\n`);
+        },
+        onCycle(result) {
+          if (startupAbort.signal.aborted) return;
+          process.stdout.write(`Sambungan nomor ranting: dicoba=${result.candidates} dimulai=${result.started} gagal=${result.failed} dilewati=${result.skipped ?? 0} status=${result.status ?? 'ready'}.\n`);
+          if (result.status === 'configuration_error') process.stderr.write('Direktori menolak konfigurasi/token; periksa variabel lingkungan sebelum mencoba lagi.\n');
+          if (result.status === 'not_ready') process.stderr.write('Direktori belum siap; koneksi WhatsApp belum dibuktikan dan akan dicoba kembali.\n');
+          startOptionalRecovery();
+        },
+      }).catch(() => {
+        if (startupAbort.signal.aborted) return;
+        process.stderr.write('Sambungan nomor ranting tidak dapat dimulai.\n');
+        startOptionalRecovery();
+      });
+    } else startOptionalRecovery();
   } catch {
     try { if (dashboard) await dashboard.close(); await app.close(); } finally { guard?.restore(); key.fill(0); }
     throw new Error('Unable to start');

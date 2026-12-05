@@ -93,3 +93,18 @@ test('klien menolak URL berisiko, redirect, respons salah atau terlalu besar', a
   server.set({ status: 200, body: 'x'.repeat(300 * 1024) });
   await assert.rejects(directory.list());
 });
+
+test('direktori membedakan gangguan sementara dari konfigurasi dan respons tidak valid', async (t) => {
+  const server = await fakeBackend(t);
+  const directory = createBranchDirectory(server.url, serviceToken);
+  server.set({ status: 503, body: { error: 'offline' } });
+  await assert.rejects(directory.list(), { code: 'DIRECTORY_UNAVAILABLE' });
+  server.set({ status: 503, body: { error: 'not_configured' } });
+  await assert.rejects(directory.list(), { code: 'DIRECTORY_CONFIG' });
+  server.set({ status: 503, body: { error: 'directory_too_large' } });
+  await assert.rejects(directory.list(), { code: 'DIRECTORY_INVALID' });
+  server.set({ status: 403, body: { error: 'forbidden' } });
+  await assert.rejects(directory.list(), { code: 'DIRECTORY_CONFIG' });
+  server.set({ status: 200, body: 'not-json' });
+  await assert.rejects(directory.list(), { code: 'DIRECTORY_INVALID' });
+});

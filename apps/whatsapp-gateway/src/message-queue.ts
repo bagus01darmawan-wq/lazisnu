@@ -176,6 +176,7 @@ export function createMessageQueue(store: Store, manager: Manager, directory: Br
     async start() {
       if (started || stopped) return;
       await store.mutateQueue((jobs) => { for (const job of jobs) if (job.status === 'sending') { const last = job.attempts.at(-1); if (last?.result === 'running') { last.result = 'unknown'; last.finished = Date.now(); } job.status = job.direct ? 'unknown' : 'waiting_retry'; job.nextAt = job.direct ? 0 : Math.max(Date.now(), (last?.started ?? Date.now()) + 60_000); } });
+      if (stopped) return;
       started = true;
       timer = setInterval(() => { void tick().catch(() => {}); }, 1000); timer.unref(); void tick().catch(() => {});
     },
