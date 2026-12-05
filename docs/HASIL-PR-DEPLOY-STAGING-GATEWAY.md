@@ -2,7 +2,8 @@
 
 Tanggal: 5 Desember 2026  
 Rencana: [`RENCANA-PR-DEPLOY-STAGING-GATEWAY.md`](./RENCANA-PR-DEPLOY-STAGING-GATEWAY.md)  
-Basis: `staging` `ffc9597` (sesudah PR #209). Branch kerja: `fix/staging-gateway-deploy`.
+Basis: `staging` `ffc9597` (sesudah PR #209). Branch kerja: `fix/staging-gateway-deploy`.  
+PR: <https://github.com/bagus01darmawan-wq/lazisnu/pull/210> — **open, draft**, `MERGEABLE`, 7 berkas, +323/−20, head `3be3c17`.
 
 ## Perubahan yang dibuat
 
@@ -39,6 +40,7 @@ Lima tes dengan store terenkripsi sementara, direktori/manager dummy, tanpa What
 - `docker compose -f docker-compose.staging.yml -f docker-compose.gateway-staging.yml config --no-env-resolution` pada salinan file dengan env dummy → `CONFIG_EXIT=0`; gabungan menampilkan `condition: service_healthy`, healthcheck backend, `network_mode: service:backend-staging`, dan flag eksperimental `1`.
 - Parsing YAML `ci.yml` di VM → `CI YAML OK`.
 - `git diff --check` → bersih.
+- Push berhasil (`gh auth setup-git` dengan `GH_CONFIG_DIR` ke konfigurasi pemilik), PR #210 dibuat sebagai draft. Checks pada head saat pemeriksaan: `changes`, `Dependency review`, `Deteksi perubahan dependensi` → `success`; `Verify`, `CodeQL`, `Build and smoke test gateway image` masih `in_progress`; `pnpm audit` → `skipped`. Status `skipped` bukan bukti lulus dan belum ada keputusan merge.
 
 ## Batas dan gerbang
 
