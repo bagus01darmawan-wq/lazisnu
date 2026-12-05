@@ -1,18 +1,22 @@
 # Hasil Implementasi PR Deploy Staging Gateway
 
-Tanggal: 5 Desember 2026  
-Rencana: [`RENCANA-PR-DEPLOY-STAGING-GATEWAY.md`](./RENCANA-PR-DEPLOY-STAGING-GATEWAY.md)  
-Basis: `staging` `ffc9597` (sesudah PR #209). Branch kerja: `fix/staging-gateway-deploy`.  
-PR: <https://github.com/bagus01darmawan-wq/lazisnu/pull/210> — **open, draft**, `MERGEABLE`, 7 berkas, +323/−20, head `3be3c17`.
+Tanggal: 5 Desember 2026
+
+Rencana kerja: `docs/RENCANA-PR-DEPLOY-STAGING-GATEWAY.md` di worktree utama;
+file rencana tersebut belum termasuk dalam PR.
+
+Basis: `staging` `ffc9597` (sesudah PR #209).
+Branch kerja: `fix/staging-gateway-deploy`.
+PR: <https://github.com/bagus01darmawan-wq/lazisnu/pull/210> — **open, draft**.
 
 ## Perubahan yang dibuat
 
 ### Deploy staging (`.github/workflows/ci.yml`, job `deploy-staging`)
-- **Preflight sebelum reset:** menolak deploy bila ada perubahan tracked di repo VM (`git status --porcelain --untracked-files=no`); memeriksa versi Compose, keterbacaan `.secrets/wa-gateway-*.env` dan direktori sesi/akun tanpa mencetak isinya.
+- **Preflight sebelum reset:** menolak deploy bila ada perubahan tracked di repo VM (`git status --porcelain --untracked-files=no`); memeriksa versi Compose, keterbacaan `.secrets/wa-gateway-*.env` dan direktori sesi/akun tanpa mencetak isinya. Sebelum pergantian layanan, `scripts/staging_gateway_config.py` juga memvalidasi token, URL, kunci, flag, dan namespace dari konfigurasi Compose yang dialirkan langsung tanpa mencetak nilainya.
 - **Build image gateway di VM** dari revisi yang akan dideploy sebelum mengganti container. Job CI hanya membangun/menguji image gateway untuk PR dan belum mempublikasikannya, sehingga `--no-build` tanpa build bisa menjalankan kode lama.
-- **Compose dasar + overlay dipakai bersamaan** pada `down` dan `up`, dengan `--force-recreate`, sehingga backend, worker, dan gateway mengikuti namespace backend baru. Tidak ada `--remove-orphans`, `down -v`, atau pembersihan volume/data.
-- **Verifikasi terpisah** setelah `up`: `gateway_health`, `backend_ready` (`/health/ready`), dan `gateway_directory` dengan token harus `200`; jika ada yang gagal, deploy berhenti. Status sesi/report receipt tidak dicampurkan dengan health proses.
-- **`docker image prune -af` dihapus dari deploy staging** agar image lama tetap tersedia untuk rollback. `docker builder prune -f` dipertahankan. Deploy produksi tidak diubah.
+- **Compose dasar + overlay dipakai bersamaan** pada `down` dan `up`, dengan `--force-recreate --no-build --wait` serta batas waktu health. Tidak ada `--remove-orphans`, `down -v`, atau pembersihan volume/data. Tes namespace memakai Compose dummy terisolasi; perilaku deploy VM belum diuji oleh revisi perbaikan ini.
+- **Verifikasi terpisah** setelah `up`: health gateway, readiness backend, direktori berautentikasi, dan akses gateway berautentikasi dari backend serta worker. Probe memakai timeout dan retry terbatas; nginx di-reload sebelum probe, dengan percobaan reload juga jika pergantian gagal. Status sesi/receipt tidak dicampurkan dengan health proses.
+- **Rollback:** image yang sedang digunakan backend, web, dan gateway diberi tag rollback lokal sebelum pull/build. Pembersihan otomatis image dan build cache dihapus dari deploy staging. Tag adalah persiapan rollback, bukan bukti rollback telah diuji; pembersihan image di luar workflow staging masih dapat menghapus image tersebut. Workflow deploy produksi tidak diubah.
 
 ### Overlay (`docker-compose.gateway-staging.yml`)
 - Backend staging mendapat healthcheck `GET /health/ready` (DB + Redis) dengan `start_period: 30s`.
@@ -20,31 +24,39 @@ PR: <https://github.com/bagus01darmawan-wq/lazisnu/pull/210> — **open, draft**
 - `WA_GATEWAY_EXPERIMENTAL_SOCKET: '1'` dipertahankan sesuai keputusan pemilik.
 
 ### Gateway (reconnect direktori)
-- `apps/whatsapp-gateway/src/branch-directory.ts`: galat diberi kode — `DIRECTORY_CONFIG` (401/404/503/URL/token/peer tidak sah), `DIRECTORY_INVALID` (respons/format/ukuran), dan `DIRECTORY_UNAVAILABLE` (gangguan sementara). Token/rahasia tidak pernah masuk pesan galat.
-- `apps/whatsapp-gateway/src/recovery.ts`: `reconnectMappedSessions` menerima opsi `waitForDirectory`, `signal`, `timeoutMs` (default 90 detik), `sleep`, dan `onStatus`. Penantian memakai jeda 1, 2, 4, 8, lalu maksimal 30 detik; berhenti saat shutdown; konfigurasi/respons invalid gagal segera tanpa retry agresif; setiap pemetaan dibaca ulang dan manager menolak socket kedua.
-- `apps/whatsapp-gateway/src/index.ts`: startup memakai `AbortController` yang dibatalkan saat shutdown, melaporkan `Kesiapan direktori: <status>` terpisah dari `Sambungan nomor ranting`, serta membedakan `configuration_error`, `not_ready`, dan `cancelled`. Status `connected` tidak diklaim sebagai bukti pengiriman.
+- `apps/whatsapp-gateway/src/branch-directory.ts`: `401/403/404` dan `503 not_configured` dilaporkan sebagai konfigurasi, `503 directory_too_large` sebagai respons tidak valid, dan `503` umum sebagai gangguan sementara. Respons dibatasi dan galat tidak memuat rahasia.
+- `apps/whatsapp-gateway/src/recovery.ts`: satu putaran menunggu hingga 90 detik; supervisor melanjutkan putaran di latar belakang bila gangguan sementara berlanjut. Jeda bertahap dibatasi maksimal 30 detik. Pemetaan dibaca ulang, sesi yang sudah dikelola dilewati, dan pembatalan diperiksa setelah akses direktori serta selama startup socket.
+- `apps/whatsapp-gateway/src/index.ts`: antrean dimulai tanpa menunggu retry direktori selesai. `AbortController` membatalkan pemulihan saat shutdown; kesiapan direktori dan status koneksi dilaporkan terpisah. Status `connected` tidak diklaim sebagai bukti pengiriman.
 
-### Tes baru (`apps/whatsapp-gateway/test/recovery.test.mjs`)
-Lima tes dengan store terenkripsi sementara, direktori/manager dummy, tanpa WhatsApp nyata:
+### Tes baru
+Tes recovery menggunakan store terenkripsi sementara, direktori/manager dummy, tanpa WhatsApp nyata, termasuk:
 1. direktori gagal sementara lalu siap → reconnect sekali, satu socket;
 2. konfigurasi/token ditolak → `configuration_error`, `waits=0`, tanpa retry/pengiriman;
 3. direktori tidak siap sampai batas → `not_ready`, tanpa sambungan;
 4. pemetaan dilepas saat menunggu dan shutdown → `cancelled`/tidak menyambung;
 5. sesi dengan penanda proses sebelumnya → tidak menerima socket kedua.
+6. shutdown selama pembacaan direktori atau factory → tidak memulai ulang sesi;
+7. gangguan melewati batas awal atau terjadi setelah direktori siap → retry
+   berlanjut tanpa menggandakan sesi.
+
+Tes deploy tambahan memakai mock Docker dan konfigurasi dummy untuk memeriksa
+timeout/reload nginx, token tidak cocok, dan probe dari kedua consumer. Workflow
+PR juga menjalankan Compose terisolasi dengan service palsu dan jaringan
+loopback untuk memeriksa recreate dan namespace; bukan staging nyata.
 
 ## Bukti verifikasi lokal
 
-- `tsc -p apps/whatsapp-gateway/tsconfig.json` → `EXIT=0`.
-- `node --test --test-name-pattern='direktori|pemetaan dilepas|sesi dengan penanda' test/recovery.test.mjs` (dengan shim WebCrypto karena Node lingkungan `v18.19.1`) → `tests 12 / pass 6 / fail 0 / skipped 6` — keenam tes baru lulus; tes lama yang tidak cocok pola dilewati.
-- `test/branch-directory.test.mjs` → 1 lulus, 2 gagal karena `ERR_REQUIRE_ESM` (`cookie`/`light-my-request` pada `app.inject` di Node 18), bukan kegagalan logika kode baru.
-- `docker compose -f docker-compose.staging.yml -f docker-compose.gateway-staging.yml config --no-env-resolution` pada salinan file dengan env dummy → `CONFIG_EXIT=0`; gabungan menampilkan `condition: service_healthy`, healthcheck backend, `network_mode: service:backend-staging`, dan flag eksperimental `1`.
-- Parsing YAML `ci.yml` di VM → `CI YAML OK`.
-- `git diff --check` → bersih.
-- Push berhasil (`gh auth setup-git` dengan `GH_CONFIG_DIR` ke konfigurasi pemilik), PR #210 dibuat sebagai draft. Checks pada head saat pemeriksaan: `changes`, `Dependency review`, `Deteksi perubahan dependensi` → `success`; `Verify`, `CodeQL`, `Build and smoke test gateway image` masih `in_progress`; `pnpm audit` → `skipped`. Status `skipped` bukan bukti lulus dan belum ada keputusan merge.
+- Node 24.15.0: build gateway dan enam berkas tes terarah lulus **27/27** dengan data dummy.
+- Tes mock deploy/probe lulus **7/7** dan validasi konfigurasi dummy lulus **5/5**.
+- Suite gateway lengkap pada Node 24.15.0: **122 lulus, 15 gagal dari 137**.
+  Lima belas nama tes yang gagal sama dengan pemeriksaan baseline sebelumnya;
+  penyebab seluruh kegagalan belum dipastikan dan suite belum dinyatakan lulus.
+- Pada revisi awal, Compose config dengan env dummy dan parsing YAML dilaporkan berhasil. Revisi perbaikan belum dijalankan pada VM; hasil Compose terisolasi dan checks GitHub harus mengikuti workflow PR terbaru.
+- Suite gateway lengkap dan hasil CI terbaru dilaporkan terpisah; status `skipped` bukan bukti lulus.
 
 ## Batas dan gerbang
 
 - PR sengaja **draft**. Membuat PR dan menjalankan tes terisolasi **bukan** izin deploy. Merge ke `staging` dapat memicu deploy otomatis dengan recreate, reconnect, dan pemrosesan antrean; itu memerlukan persetujuan operasional eksplisit.
-- Tidak ada migrasi baru, pairing, pengiriman pesan uji, penghapusan data, atau perubahan produksi dalam PR ini. Notifikasi staf tetap push-only; posisi utama/cadangan tidak diubah.
-- Suite gateway lengkap belum dijalankan pada Node 22; hasil lokal Node 18 tidak layak dijadikan gerbang. Audit Security pasca-PR #209 (5 advisory, 3 high) ditangani terpisah, bukan dengan mengubah basis audit.
+- Tidak ada migrasi baru, pairing, pengiriman pesan uji, atau penghapusan data dalam tes PR ini. Notifikasi staf tetap push-only; posisi utama/cadangan tidak diubah. Deploy staging tetap me-reload nginx yang dipakai bersama, termasuk percobaan reload bila pergantian gagal; perubahan ini tidak mengubah workflow deploy produksi.
+- Suite gateway lengkap belum lulus pada Node 24; hasil lokal Node 18 sebelumnya tidak layak dijadikan gerbang. Audit Security pasca-PR #209 (5 advisory, 3 high) ditangani terpisah, bukan dengan mengubah basis audit.
 - Rollback memakai image lama dan kedua file Compose; pelaksanaannya tetap memerlukan persetujuan tersendiri.

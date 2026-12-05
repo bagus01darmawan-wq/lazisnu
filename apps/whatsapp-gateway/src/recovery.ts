@@ -14,8 +14,12 @@ export interface ReconnectOptions {
   timeoutMs?: number;
   /** Injeksi jeda untuk tes; tidak memakai koneksi WhatsApp nyata. */
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  /** Jam untuk tes batas waktu tanpa menunggu. */
+  now?: () => number;
   /** Laporkan status kesiapan secara terpisah dari status koneksi. */
   onStatus?: (status: string, detail?: Record<string, unknown>) => void;
+  /** Laporkan setiap putaran reconnect di latar belakang. */
+  onCycle?: (result: ReconnectResult) => void;
 }
 
 type WaitResult = { ok: boolean; status: string; attempts: number };
@@ -31,27 +35,30 @@ async function sleep(ms: number, signal?: AbortSignal) {
   if (signal?.aborted) return;
   await new Promise<void>((resolve) => {
     const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, ms);
-    function abort() { clearTimeout(timer); resolve(); }
+    function abort() { clearTimeout(timer); signal?.removeEventListener('abort', abort); resolve(); }
     if (signal?.aborted) abort();
     else signal?.addEventListener('abort', abort, { once: true });
   });
 }
 
 async function waitForDirectory(directory: BranchDirectory, options: ReconnectOptions): Promise<WaitResult> {
-  const deadline = Date.now() + (options.timeoutMs ?? 90_000);
+  const now = options.now ?? Date.now;
+  const deadline = now() + (options.timeoutMs ?? 90_000);
   const pause = options.sleep ?? sleep;
   let attempts = 0;
   for (;;) {
     if (options.signal?.aborted) return { ok: false, status: 'cancelled', attempts };
     try {
       await directory.list();
+      if (options.signal?.aborted) return { ok: false, status: 'cancelled', attempts };
       return { ok: true, status: 'ready', attempts };
     } catch (error) {
+      if (options.signal?.aborted) return { ok: false, status: 'cancelled', attempts };
       // Token tidak sah, peer bukan loopback, atau respons rusak tidak akan
       // membaik dengan retry cepat; laporkan sebagai konfigurasi, bukan gangguan.
       if (isPermanent(error)) return { ok: false, status: 'configuration_error', attempts };
       attempts += 1;
-      const remaining = deadline - Date.now();
+      const remaining = deadline - now();
       if (remaining <= 0) return { ok: false, status: 'not_ready', attempts };
       const delay = Math.min(DELAYS[Math.min(attempts - 1, DELAYS.length - 1)], remaining);
       await pause(delay, options.signal);
@@ -59,14 +66,32 @@ async function waitForDirectory(directory: BranchDirectory, options: ReconnectOp
   }
 }
 
+async function startWithCancellation(manager: Manager, id: string, options: Parameters<Manager['start']>[1], signal?: AbortSignal) {
+  const abort = () => { void manager.stop(id).catch(() => {}); };
+  signal?.addEventListener('abort', abort, { once: true });
+  try {
+    if (signal?.aborted) throw new Error('Recovery cancelled');
+    await manager.start(id, options);
+  } finally {
+    signal?.removeEventListener('abort', abort);
+  }
+}
+
 // Explicit opt-in for sessions outside branch mappings.
-export async function recoverEligibleSessions(store: Store, manager: Manager) {
+export async function recoverEligibleSessions(store: Store, manager: Manager, { signal }: { signal?: AbortSignal } = {}) {
   const { candidates, blocked } = await store.listRecovery();
   let started = 0;
   let failed = 0;
   for (const id of candidates) {
-    try { await manager.start(id, { automatic: true, resumeLinked: true }); started += 1; }
-    catch { failed += 1; }
+    if (signal?.aborted) break;
+    try {
+      await startWithCancellation(manager, id, { automatic: true, resumeLinked: true }, signal);
+      if (signal?.aborted) break;
+      started += 1;
+    } catch {
+      if (signal?.aborted) break;
+      failed += 1;
+    }
   }
   return { candidates: candidates.length, started, failed, blocked };
 }
@@ -87,20 +112,51 @@ export async function reconnectMappedSessions(store: Store, manager: Manager, di
   // Re-read mappings on every attempt; entries removed while waiting are gone.
   const candidates = await store.listMappedLinkedSessions();
   let started = 0; let failed = 0; let skipped = 0;
+  let status = wait?.status;
   for (const entry of candidates) {
-    if (options.signal?.aborted) { skipped += 1; continue; }
+    if (options.signal?.aborted) { status = 'cancelled'; skipped += 1; break; }
+    let branch;
     try {
-      if (!await directory.find(entry.branch)) { skipped += 1; continue; }
+      branch = await directory.find(entry.branch);
+    } catch (error) {
+      if (options.signal?.aborted) { status = 'cancelled'; skipped += 1; break; }
+      failed += 1;
+      if (wait) status = isPermanent(error) ? 'configuration_error' : 'not_ready';
+      if (status === 'configuration_error') break;
+      continue;
+    }
+    if (options.signal?.aborted) { status = 'cancelled'; skipped += 1; break; }
+    if (!branch) { skipped += 1; continue; }
+    if (wait && manager.status(entry.id) !== 'disconnected') { skipped += 1; continue; }
+    try {
       // manager.start rechecks eligibility and refuses a second socket for an
       // already connecting/connected session.
-      await manager.start(entry.id, { resumeLinked: true, mapped: { branch: entry.branch, slot: entry.slot } });
+      await startWithCancellation(manager, entry.id, { resumeLinked: true, mapped: { branch: entry.branch, slot: entry.slot } }, options.signal);
+      if (options.signal?.aborted) { status = 'cancelled'; skipped += 1; break; }
       started += 1;
-    } catch { failed += 1; }
+    } catch {
+      if (options.signal?.aborted) { status = 'cancelled'; skipped += 1; break; }
+      failed += 1;
+    }
   }
   return {
     candidates: candidates.length,
     started,
     failed,
-    ...(wait ? { status: wait.status, waits: wait.attempts, skipped } : {}),
+    ...(wait ? { status, waits: wait.attempts, skipped } : {}),
   };
+}
+
+// A bounded startup cycle must not become a permanent outage: retry transient
+// directory failures in the background, with a capped delay and fresh mapping.
+export async function superviseMappedReconnect(store: Store, manager: Manager, directory: BranchDirectory, options: ReconnectOptions = {}): Promise<ReconnectResult> {
+  const pause = options.sleep ?? sleep;
+  let retries = 0;
+  for (;;) {
+    const result = await reconnectMappedSessions(store, manager, directory, { ...options, waitForDirectory: true });
+    options.onCycle?.(result);
+    if (result.status !== 'not_ready' || options.signal?.aborted) return result;
+    await pause(DELAYS[Math.min(retries, DELAYS.length - 1)], options.signal);
+    retries += 1;
+  }
 }

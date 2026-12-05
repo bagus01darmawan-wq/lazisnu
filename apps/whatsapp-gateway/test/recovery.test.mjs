@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { openSessionStore } from '../dist/session-store.js';
 import { createConnectionManager } from '../dist/connection-manager.js';
-import { recoverEligibleSessions, reconnectMappedSessions } from '../dist/recovery.js';
+import { recoverEligibleSessions, reconnectMappedSessions, superviseMappedReconnect } from '../dist/recovery.js';
 import { createApp } from '../dist/app.js';
 
 async function setup(t) {
@@ -20,10 +20,10 @@ async function setup(t) {
     async restart() { await current.close(); current = await openSessionStore(directory, key); }
   };
 }
-async function linked(store) {
+async function linked(store, jid = '10000000001@s.whatsapp.net') {
   const id = await store.create();
   const credentials = await store.loadCredentials(id);
-  Object.assign(credentials, { registered: true, me: { id: '10000000001@s.whatsapp.net' }, account: {} });
+  Object.assign(credentials, { registered: true, me: { id: jid }, account: {} });
   await store.saveCredentials(id, credentials);
   return id;
 }
@@ -192,6 +192,10 @@ test('konfigurasi direktori ditolak: gagal jelas tanpa retry cepat', async (t) =
     waitForDirectory: true, timeoutMs: 5000, sleep: async () => { throw new Error('tidak boleh menunggu'); },
   });
   assert.deepEqual(result, { candidates: 0, started: 0, failed: 0, status: 'configuration_error', waits: 0 });
+  const supervised = await superviseMappedReconnect(f.store, manager, directory, {
+    timeoutMs: 5000, sleep: async () => { throw new Error('tidak boleh menunggu'); },
+  });
+  assert.equal(supervised.status, 'configuration_error');
   assert.equal(launches, 0);
   await manager.close();
 });
@@ -264,5 +268,120 @@ test('sesi dengan penanda sebelumnya tidak menerima socket kedua', async (t) => 
   const second = await reconnectMappedSessions(f.store, manager, directory, options);
   assert.equal(second.started, 0);
   assert.equal(launches, 1);
+  await manager.close();
+});
+
+test('shutdown saat pemeriksaan ranting berlangsung tidak memulai socket', async (t) => {
+  const f = await setup(t); const branch = '90000000-0000-4000-8000-000000000001';
+  const id = await linked(f.store);
+  await f.store.setBranchMapping(branch, { primary: id, backup: null });
+  let launches = 0;
+  const manager = createConnectionManager(f.store, async () => { launches++; return { async close() {} }; });
+  const controller = new AbortController();
+  const directory = {
+    async list() { return [{ id: branch, name: 'Uji', code: 'UJI' }]; },
+    async find() { controller.abort(); return { id: branch }; },
+  };
+  const result = await reconnectMappedSessions(f.store, manager, directory, { waitForDirectory: true, signal: controller.signal });
+  assert.equal(result.status, 'cancelled');
+  assert.equal(result.started, 0);
+  assert.equal(launches, 0);
+  await manager.close();
+});
+
+test('shutdown saat factory berjalan menghentikan percobaan tanpa reconnect lagi', async (t) => {
+  const f = await setup(t); const branch = '90000000-0000-4000-8000-000000000001';
+  const id = await linked(f.store);
+  await f.store.setBranchMapping(branch, { primary: id, backup: null });
+  let entered; let release; let launches = 0; let closed = 0;
+  const ready = new Promise((resolve) => { entered = resolve; });
+  const gate = new Promise((resolve) => { release = resolve; });
+  const manager = createConnectionManager(f.store, async () => {
+    launches++; entered(); await gate;
+    return { async close() { closed++; } };
+  });
+  const controller = new AbortController();
+  const directory = {
+    async list() { return [{ id: branch, name: 'Uji', code: 'UJI' }]; },
+    async find() { return { id: branch }; },
+  };
+  const pending = reconnectMappedSessions(f.store, manager, directory, { waitForDirectory: true, signal: controller.signal });
+  await ready;
+  controller.abort();
+  release();
+  const result = await pending;
+  await manager.close();
+  assert.equal(result.status, 'cancelled');
+  assert.equal(result.started, 0);
+  assert.equal(launches, 1);
+  assert.equal(closed, 1);
+});
+
+test('retry latar belakang melanjutkan setelah batas awal dan direktori kembali', async (t) => {
+  const f = await setup(t); const branch = '90000000-0000-4000-8000-000000000001';
+  const id = await linked(f.store);
+  await f.store.setBranchMapping(branch, { primary: id, backup: null });
+  let now = 0; let launches = 0;
+  const cycles = [];
+  const manager = createConnectionManager(f.store, async () => { launches++; return { async close() {} }; });
+  const directory = {
+    async list() { if (now < 91_000) throw transientDirectory(); return [{ id: branch, name: 'Uji', code: 'UJI' }]; },
+    async find(value) { return value === branch ? { id: value } : undefined; },
+  };
+  const result = await superviseMappedReconnect(f.store, manager, directory, {
+    timeoutMs: 90_000, now: () => now, sleep: async (ms) => { now += ms; },
+    onCycle: (cycle) => cycles.push(cycle.status),
+  });
+  assert.deepEqual(cycles, ['not_ready', 'ready']);
+  assert.ok(now >= 91_000);
+  assert.equal(result.started, 1);
+  assert.equal(launches, 1);
+  await manager.close();
+});
+
+test('direktori terganggu setelah siap dicoba lagi tanpa menggandakan sesi yang sudah dimulai', async (t) => {
+  const f = await setup(t);
+  const firstBranch = '90000000-0000-4000-8000-000000000001';
+  const secondBranch = '90000000-0000-4000-8000-000000000002';
+  const first = await linked(f.store); const second = await linked(f.store, '10000000002@s.whatsapp.net');
+  await f.store.setBranchMapping(firstBranch, { primary: first, backup: null });
+  await f.store.setBranchMapping(secondBranch, { primary: second, backup: null });
+  let secondAttempts = 0; let launches = 0;
+  const manager = createConnectionManager(f.store, async () => { launches++; return { async close() {} }; });
+  const directory = {
+    async list() { return []; },
+    async find(value) {
+      if (value === secondBranch && secondAttempts++ === 0) throw transientDirectory();
+      return { id: value };
+    },
+  };
+  const cycles = [];
+  const result = await superviseMappedReconnect(f.store, manager, directory, {
+    sleep: async () => {}, onCycle: (cycle) => cycles.push(cycle.status),
+  });
+  assert.deepEqual(cycles, ['not_ready', 'ready']);
+  assert.equal(result.started, 1);
+  assert.equal(launches, 2);
+  assert.equal(manager.status(first), 'connecting');
+  assert.equal(manager.status(second), 'connecting');
+  await manager.close();
+});
+
+test('sesi yang dihentikan saat menunggu tidak dicoba lagi', async (t) => {
+  const f = await setup(t); const branch = '90000000-0000-4000-8000-000000000001';
+  const id = await linked(f.store);
+  await f.store.setBranchMapping(branch, { primary: id, backup: null });
+  let lists = 0; let launches = 0;
+  const manager = createConnectionManager(f.store, async () => { launches++; return { async close() {} }; });
+  const directory = {
+    async list() { if (++lists === 1) throw transientDirectory(); return [{ id: branch, name: 'Uji', code: 'UJI' }]; },
+    async find(value) { return { id: value }; },
+  };
+  const result = await superviseMappedReconnect(f.store, manager, directory, {
+    sleep: async () => { await f.store.setRecovery(id, false, { pauseMapped: true }); },
+  });
+  assert.equal(result.status, 'ready');
+  assert.equal(result.started, 0);
+  assert.equal(launches, 0);
   await manager.close();
 });

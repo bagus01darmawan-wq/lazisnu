@@ -884,18 +884,38 @@ jobs:
               mv /tmp/.env.deploy.bak apps/backend/.env
             fi
 
+            # Preflight overlay: secret harus ada dan terbaca, tanpa mencetak nilainya.
+            for f in .secrets/wa-gateway-backend.staging.env .secrets/wa-gateway.staging.env; do
+              if ! test -r "$f"; then echo "❌ $f tidak terbaca oleh user deploy"; exit 1; fi
+            done
+            if ! test -d gateway-staging-data/sessions || ! test -d gateway-staging-data/accounts; then
+              echo "❌ Direktori sesi/akun gateway belum siap"; exit 1
+            fi
+            # JSON Compose berisi secret: kirim langsung ke validator, jangan
+            # dicetak atau disimpan. Pipeline gagal bila Compose/validator gagal.
+            if ! bash -o pipefail -c 'docker compose -f docker-compose.staging.yml -f docker-compose.gateway-staging.yml config --format json 2>/dev/null | python3 scripts/staging_gateway_config.py'; then
+              echo "❌ Konfigurasi overlay gateway tidak valid"
+              exit 1
+            fi
+
+            # Simpan image yang benar-benar dipakai container saat ini sebelum
+            # pull/build mengganti tag. Tidak menghapus image atau data.
+            tag_previous_image() {
+              previous_image=$(docker inspect --format '{{.Image}}' "$1" 2>/dev/null || true)
+              if [ -n "$previous_image" ]; then
+                docker image tag "$previous_image" "$2"
+              else
+                echo "⚠️ Image rollback sebelumnya untuk $1 tidak tersedia"
+              fi
+            }
+            tag_previous_image lazisnu-backend-staging-1 lazisnu-staging-backend:rollback
+            tag_previous_image lazisnu-web-staging-1 lazisnu-staging-web:rollback
+            tag_previous_image lazisnu-whatsapp-gateway-staging-1 lazisnu-staging-gateway:rollback
+
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 
             docker pull ghcr.io/$GHCR_REPO/backend:staging
             docker pull ghcr.io/$GHCR_REPO/web:staging
-
-            # Preflight overlay: secret harus ada dan terbaca, tanpa mencetak nilainya.
-            for f in .secrets/wa-gateway-backend.staging.env .secrets/wa-gateway.staging.env; do
-              if ! sudo test -r "$f"; then echo "❌ $f tidak terbaca"; exit 1; fi
-            done
-            if ! sudo test -d gateway-staging-data/sessions || ! sudo test -d gateway-staging-data/accounts; then
-              echo "❌ Direktori sesi/akun gateway belum siap"; exit 1
-            fi
 
             # Build image gateway dari revisi yang akan dideploy. CI hanya
             # membangun/menguji image untuk PR dan belum mempublikasikannya.
@@ -922,30 +942,9 @@ jobs:
               echo "⏭️ SKIP_DB_MIGRATE=1 — migrasi dilewati (escape hatch)"
             fi
 
-            # Terapkan Compose dasar DAN overlay bersama. Menjalankan hanya
-            # file dasar membuat gateway menjadi orphan dan terikat namespace
-            # backend lama. --force-recreate memastikan worker dan gateway
-            # mengikuti namespace backend yang baru bila backend dibuat ulang.
-            docker compose -f docker-compose.staging.yml -f docker-compose.gateway-staging.yml down
-            docker compose -f docker-compose.staging.yml -f docker-compose.gateway-staging.yml up -d --force-recreate
-
-            # Verifikasi terpisah: health gateway, health backend, dan direktori
-            # berautentikasi adalah tiga bukti yang berbeda.
-            verify=$(docker exec lazisnu-whatsapp-gateway-staging-1 node -e '
-              const base="http://127.0.0.1:3100";
-              fetch(base+"/health/live").then(r=>console.log("gateway_health="+r.status)).catch(()=>console.log("gateway_health=error"));
-              fetch("http://127.0.0.1:4001/health/ready").then(r=>console.log("backend_ready="+r.status)).catch(()=>console.log("backend_ready=error"));
-              fetch("http://127.0.0.1:4001/v1/internal/whatsapp-gateway/branches",{headers:{authorization:"Bearer "+process.env.WA_GATEWAY_DIRECTORY_TOKEN}})
-                .then(r=>console.log("gateway_directory="+r.status)).catch(()=>console.log("gateway_directory=error"));
-            ')
-            echo "$verify"
-            echo "$verify" | grep -q 'gateway_health=200' || { echo "❌ Gateway health gagal"; exit 1; }
-            echo "$verify" | grep -q 'backend_ready=200' || { echo "❌ Backend readiness gagal"; exit 1; }
-            echo "$verify" | grep -q 'gateway_directory=200' || { echo "❌ Direktori gateway gagal"; exit 1; }
-            sleep 5
-
-            # Reload nginx: container staging baru = IP baru (nginx cache DNS)
-            docker exec lazisnu-nginx-1 nginx -s reload || true
+            # Gunakan kedua Compose, tunggu health, reload nginx, lalu uji
+            # autentikasi gateway dari backend dan worker.
+            bash scripts/activate-staging-gateway.sh
 
             # Smoke test via URL publik + retry (cold start Next.js bisa >10s)
             ok=0
@@ -986,9 +985,7 @@ jobs:
                 || { echo "❌ Probe auth GAGAL — fitur autentikasi tidak sehat"; exit 1; }
             fi
 
-            # Jangan `docker image prune -af`: image lama dipertahankan untuk
-            # rollback. Memberi tag saja tidak melindungi dari prune -a.
-            docker builder prune -f >/dev/null 2>&1 || true
+            # Image rollback dan cache build tidak dibersihkan otomatis.
 
   # ─── Ringkasan status (memudahkan baca hasil di tab Actions) ─────────────
   # Job ini adalah SATU-SATUNYA status yang diwajibkan branch protection

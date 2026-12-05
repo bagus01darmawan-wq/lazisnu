@@ -6,12 +6,50 @@ on:
     paths:
       - 'apps/whatsapp-gateway/**'
       - '.dockerignore'
+      - 'docker-compose.staging.yml'
+      - 'docker-compose.gateway-staging.yml'
+      - 'scripts/activate-staging-gateway.sh'
+      - 'scripts/probe-staging-gateway.mjs'
+      - 'scripts/staging_gateway_config.py'
+      - 'scripts/test-activate-staging-gateway.mjs'
+      - 'scripts/test-probe-staging-gateway.mjs'
+      - 'scripts/test-staging-compose-config.sh'
+      - 'scripts/test-staging-compose-smoke.sh'
+      - 'scripts/test_staging_gateway_config.py'
+      - 'scripts/fixtures/staging-gateway-*'
+      - '.github/workflows/ci.yml'
       - '.github/workflows/whatsapp-gateway-image.yml'
 
 permissions:
   contents: read
 
 jobs:
+  regression:
+    name: Gateway recovery and staging deploy regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Test deploy preflight and probes with dummy data
+        run: |
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p test_staging_gateway_config.py -v
+          node --test scripts/test-activate-staging-gateway.mjs scripts/test-probe-staging-gateway.mjs
+      - name: Install gateway dependencies
+        working-directory: apps/whatsapp-gateway
+        run: npm ci --ignore-scripts --legacy-peer-deps --omit=optional --no-audit --no-fund
+      - name: Build gateway and test recovery
+        working-directory: apps/whatsapp-gateway
+        run: |
+          npm run build
+          node --test test/recovery.test.mjs test/branch-directory.test.mjs test/ownership.test.mjs test/queue-api.test.mjs test/queue-shutdown.test.mjs test/startup-readiness.test.mjs
+      - name: Test isolated Compose recreate and health
+        run: |
+          bash scripts/test-staging-compose-config.sh
+          bash scripts/test-staging-compose-smoke.sh
+
   image-smoke:
     name: Build and smoke test gateway image
     runs-on: ubuntu-latest
