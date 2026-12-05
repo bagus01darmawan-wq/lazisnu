@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,4 +59,41 @@ test('autentikasi worker gagal tidak melaporkan deploy berhasil', async (t) => {
   assert.equal(result.status, 1);
   assert.equal(calls.filter((line) => line.startsWith('exec -i lazisnu-worker-staging-1 ')).length, 6);
   assert.match(result.stdout, /Probe gateway staging gagal/);
+});
+
+test('sinkronisasi Git menolak benturan untracked dan ignored tanpa membuang data', async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'staging-git-sync-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const git = (...args) => spawnSync('git', ['-C', root, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args], { encoding: 'utf8' });
+  const ok = (...args) => {
+    const result = git(...args);
+    assert.equal(result.status, 0, `git ${args[0]} failed`);
+    return result.stdout.trim();
+  };
+  ok('init', '-q');
+  await writeFile(path.join(root, '.gitignore'), '.ignored-test\n');
+  ok('add', '.gitignore');
+  ok('commit', '-qm', 'base');
+  const base = ok('rev-parse', 'HEAD');
+  ok('switch', '-qc', 'target');
+  await writeFile(path.join(root, 'new.txt'), 'tracked target\n');
+  await writeFile(path.join(root, '.ignored-test'), 'tracked target\n');
+  ok('add', '-f', 'new.txt', '.ignored-test');
+  ok('commit', '-qm', 'target');
+  ok('switch', '-q', '--detach', base);
+  await writeFile(path.join(root, 'new.txt'), 'untracked data\n');
+  await writeFile(path.join(root, '.ignored-test'), 'ignored data\n');
+  assert.notEqual(git('merge', '--ff-only', '--no-overwrite-ignore', 'target').status, 0);
+  assert.equal(await readFile(path.join(root, 'new.txt'), 'utf8'), 'untracked data\n');
+  await unlink(path.join(root, 'new.txt'));
+  assert.notEqual(git('merge', '--ff-only', '--no-overwrite-ignore', 'target').status, 0);
+  assert.equal(await readFile(path.join(root, '.ignored-test'), 'utf8'), 'ignored data\n');
+  await unlink(path.join(root, '.ignored-test'));
+  await writeFile(path.join(root, 'untouched.txt'), 'unrelated data\n');
+  ok('merge', '--ff-only', '--no-overwrite-ignore', 'target');
+  assert.equal(await readFile(path.join(root, 'untouched.txt'), 'utf8'), 'unrelated data\n');
+  const workflow = await readFile(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const staging = workflow.slice(workflow.indexOf('  deploy-staging:'), workflow.indexOf('  ci-status:'));
+  assert.match(staging, /git merge --ff-only --no-overwrite-ignore/);
+  assert.doesNotMatch(staging, /git reset --hard/);
 });

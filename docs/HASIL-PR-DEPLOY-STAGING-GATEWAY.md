@@ -12,7 +12,7 @@ PR: <https://github.com/bagus01darmawan-wq/lazisnu/pull/210> — **open, draft**
 ## Perubahan yang dibuat
 
 ### Deploy staging (`.github/workflows/ci.yml`, job `deploy-staging`)
-- **Preflight sebelum reset:** menolak deploy bila ada perubahan tracked di repo VM (`git status --porcelain --untracked-files=no`); memeriksa versi Compose, keterbacaan `.secrets/wa-gateway-*.env` dan direktori sesi/akun tanpa mencetak isinya. Sebelum pergantian layanan, `scripts/staging_gateway_config.py` juga memvalidasi token, URL, kunci, flag, dan namespace dari konfigurasi Compose yang dialirkan langsung tanpa mencetak nilainya.
+- **Sinkronisasi aman:** menolak perubahan tracked, dan memakai fast-forward tanpa menimpa file untracked maupun ignored; jika tidak aman, deploy berhenti. Versi Compose, keterbacaan `.secrets/wa-gateway-*.env`, dan direktori sesi/akun diperiksa tanpa mencetak isinya. Sebelum pergantian layanan, `scripts/staging_gateway_config.py` juga memvalidasi token, URL, kunci, flag, dan namespace dari konfigurasi Compose yang dialirkan langsung tanpa mencetak nilainya.
 - **Build image gateway di VM** dari revisi yang akan dideploy sebelum mengganti container. Job CI hanya membangun/menguji image gateway untuk PR dan belum mempublikasikannya, sehingga `--no-build` tanpa build bisa menjalankan kode lama.
 - **Compose dasar + overlay dipakai bersamaan** pada `down` dan `up`, dengan `--force-recreate --no-build --wait` serta batas waktu health. Tidak ada `--remove-orphans`, `down -v`, atau pembersihan volume/data. Tes namespace memakai Compose dummy terisolasi; perilaku deploy VM belum diuji oleh revisi perbaikan ini.
 - **Verifikasi terpisah** setelah `up`: health gateway, readiness backend, direktori berautentikasi, dan akses gateway berautentikasi dari backend serta worker. Probe memakai timeout dan retry terbatas; nginx di-reload sebelum probe, dengan percobaan reload juga jika pergantian gagal. Status sesi/receipt tidak dicampurkan dengan health proses.
@@ -47,7 +47,7 @@ loopback untuk memeriksa recreate dan namespace; bukan staging nyata.
 ## Bukti verifikasi lokal
 
 - Node 24.15.0: build gateway dan enam berkas tes terarah lulus **27/27** dengan data dummy.
-- Tes mock deploy/probe lulus **7/7** dan validasi konfigurasi dummy lulus **5/5**.
+- Tes mock deploy/probe dan sinkronisasi Git lulus **8/8**; validasi konfigurasi dummy lulus **5/5**.
 - Suite gateway lengkap pada Node 24.15.0: **122 lulus, 15 gagal dari 137**.
   Lima belas nama tes yang gagal sama dengan pemeriksaan baseline sebelumnya;
   penyebab seluruh kegagalan belum dipastikan dan suite belum dinyatakan lulus.

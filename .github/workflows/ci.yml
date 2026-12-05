@@ -856,33 +856,20 @@ jobs:
 
             # Preflight: jangan diam-diam menimpa perubahan tracked di VM.
             if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
-              echo "❌ Ada perubahan tracked di VM; deploy dihentikan sebelum reset --hard"
+              echo "❌ Ada perubahan tracked di VM; deploy dihentikan sebelum sinkronisasi"
               git status --short --untracked-files=no
               exit 1
             fi
             docker compose version >/dev/null
 
-            # Backup .env files — amankan kalau ada sisa conflict merge
-            if [ -f apps/backend/.env.staging ]; then
-              cp apps/backend/.env.staging /tmp/.env.staging.deploy.bak
-            fi
-            if [ -f apps/backend/.env ]; then
-              cp apps/backend/.env /tmp/.env.deploy.bak
-            fi
-
-            # Sinkronkan repo ke ref yang di-deploy (branch staging) —
-            # reset --hard tidak sentuh untracked files
+            # Hanya fast-forward; Git menolak perubahan tracked, untracked,
+            # maupun ignored yang akan tertimpa. Jangan hapus data repo VM.
             git fetch origin
-            git reset --hard "origin/$GIT_REF"
+            if ! git merge --ff-only --no-overwrite-ignore "origin/$GIT_REF"; then
+              echo "❌ Sinkronisasi tidak aman atau bukan fast-forward; deploy dihentikan"
+              exit 1
+            fi
             echo "✓ Repository synchronized ke origin/$GIT_REF"
-
-            # Restore .env dari backup (safety net)
-            if [ -f /tmp/.env.staging.deploy.bak ]; then
-              mv /tmp/.env.staging.deploy.bak apps/backend/.env.staging
-            fi
-            if [ -f /tmp/.env.deploy.bak ]; then
-              mv /tmp/.env.deploy.bak apps/backend/.env
-            fi
 
             # Preflight overlay: secret harus ada dan terbaca, tanpa mencetak nilainya.
             for f in .secrets/wa-gateway-backend.staging.env .secrets/wa-gateway.staging.env; do
