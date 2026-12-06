@@ -101,3 +101,7 @@ Nilai ambang tidak ditetapkan oleh satu pesan uji; sepakati dengan operator sebe
 - Satu uji staging yang disetujui dapat menyelesaikan alur request → kirim → verifikasi tanpa mengirim ulang otomatis.
 
 Kedua jalur dapat dinyatakan selesai secara terpisah. Kelulusan kapasitas pesan koleksi tidak otomatis meluluskan OTP, dan kelulusan satu OTP tidak membuktikan kapasitas 15–20 ranting.
+
+## Status kalibrasi — 5 Desember 2026
+
+Tahap 6 **belum dimulai**. Belum ada uji cohort 15–20 ranting, metrik kapasitas, keputusan retensi antrean, threat model OTP, uji TTL/resend, atau satu uji OTP staging. Dukungan `kind: 'otp'` pada gateway tidak membuktikan integrasi OTP siap. Rincian: [STATUS-KALIBRASI-2026-12-05.md](./STATUS-KALIBRASI-2026-12-05.md).

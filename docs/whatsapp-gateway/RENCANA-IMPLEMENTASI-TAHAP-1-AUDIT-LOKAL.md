@@ -49,3 +49,7 @@ Tahap ini selesai bila tersedia:
 - Dokumentasi yang konsisten dan memisahkan uji receipt gateway langsung dari uji end-to-end yang berasal dari backend.
 
 Tidak ada deployment atau pesan uji sebagai keluaran tahap ini. Setelah hasil audit ditinjau, tahap berikutnya dapat menutup gap lokal yang disepakati dan menyiapkan konfigurasi staging secara terisolasi.
+
+## Status kalibrasi — 5 Desember 2026
+
+Bagian di atas tetap merupakan hasil audit historis. Audit Tahap 1 **selesai sebagai pemetaan dan matriks bukti**, tetapi tidak semua gapnya tertutup: 15 tes gateway masih gagal, status individual migrasi `0025` belum diverifikasi, dan alur backend → receipt → WA Monitor belum dibuktikan. Penelusuran lanjutan menutup lima advisory `pnpm audit` dan menjelaskan kelompok kegagalan tes, bukan memperbaiki semuanya. Rincian: [STATUS-KALIBRASI-2026-12-05.md](./STATUS-KALIBRASI-2026-12-05.md).
