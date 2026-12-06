@@ -13,7 +13,7 @@ penjemputan online/offline
 → receipt gateway ditampilkan di WA Monitor
 ```
 
-Backend, worker, dan gateway harus memakai nilai token antrean yang sama dengan token administrasi gateway (`WA_GATEWAY_TOKEN`); lihat bagian Konfigurasi layanan. Token direktori ranting adalah kredensial terpisah dan hanya memberi akses baca. Rincian respons `GET /admin/wa/logs` ada di [`docs/API_DOCUMENTATION.md`](../../docs/API_DOCUMENTATION.md).
+Backend dan gateway harus memakai token antrean yang sama. Token direktori ranting adalah kredensial terpisah dan hanya memberi akses baca. Rincian respons `GET /admin/wa/logs` ada di [`docs/API_DOCUMENTATION.md`](../../docs/API_DOCUMENTATION.md).
 
 `202` berarti gateway menerima job, bukan bukti pesan terkirim. `submitted` berarti permintaan kirim selesai; hanya `server`, `delivered`, dan `read` yang merupakan receipt WhatsApp. Hasil yang belum dapat dipastikan ditandai `unknown`, bukan dianggap berhasil. Request ID dan isi payload harus tetap sama saat retry.
 
@@ -35,7 +35,7 @@ Build memverifikasi atau menerapkan patch Baileys yang dipatok. Tes otomatis mem
 
 ## Konfigurasi layanan
 
-Gateway membutuhkan `WA_SESSION_DIR`, `WA_SESSION_KEY`, dan `WA_GATEWAY_TOKEN`. Untuk direktori ranting, set `WA_GATEWAY_DIRECTORY_URL` dan `WA_GATEWAY_DIRECTORY_TOKEN` bersama-sama. Backend dan worker membutuhkan `WA_GATEWAY_QUEUE_URL` dan `WA_GATEWAY_QUEUE_TOKEN` bersama-sama. Nilai `WA_GATEWAY_QUEUE_TOKEN` harus sama dengan `WA_GATEWAY_TOKEN` pada gateway — nama variabelnya berbeda, rahasianya sama — karena gateway memeriksa semua endpoint `/v1` dengan satu token administrasi. Token direktori (`WA_GATEWAY_DIRECTORY_TOKEN`) adalah rahasia terpisah dan tidak boleh sama dengan token administrasi; gateway menolak konfigurasi yang melanggarnya. Pemisahan token antrean menjadi kredensial tersendiri dengan cakupan endpoint jobs adalah hardening terjadwal sebelum produksi, bukan perilaku saat ini.
+Gateway membutuhkan `WA_SESSION_DIR`, `WA_SESSION_KEY`, dan `WA_GATEWAY_TOKEN`. Untuk direktori ranting, set `WA_GATEWAY_DIRECTORY_URL` dan `WA_GATEWAY_DIRECTORY_TOKEN` bersama-sama. Backend membutuhkan `WA_GATEWAY_QUEUE_URL` dan `WA_GATEWAY_QUEUE_TOKEN` bersama-sama; token ini berbeda dari token direktori dan token administrasi gateway.
 
 `WA_GATEWAY_EXPERIMENTAL_SOCKET` tetap nonaktif secara default. Overlay
 `docker-compose.gateway-staging.yml` secara eksplisit mengaktifkan socket ini;
