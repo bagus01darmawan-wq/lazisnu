@@ -34,6 +34,44 @@ export async function getSafeWhatsAppQueueStats(request: FastifyRequest) {
   }
 }
 
+export type WaAccessScope =
+  | { kind: 'branch'; branchId: string }
+  | { kind: 'district'; districtId: string; branchId?: string };
+
+export type WaAccessScopeResult =
+  | { ok: true; scope: WaAccessScope }
+  | { ok: false; message: string };
+
+/**
+ * GW-02: satu keputusan cakupan untuk /wa/logs dan /wa/summary.
+ * Fail-closed — akun tanpa penetapan branch/district, atau branch_id di luar
+ * cakupan akunnya, ditolak; tidak pernah jatuh ke "tanpa syarat = semua".
+ * `requestedBranchInDistrict` hanya relevan untuk ADMIN_KECAMATAN dengan
+ * parameter branch_id; pemanggil memverifikasinya ke tabel branches.
+ */
+export function resolveWaAccessScope(
+  user: { role: string; branchId?: string; districtId?: string },
+  requestedBranchId?: string,
+  requestedBranchInDistrict = false,
+): WaAccessScopeResult {
+  if (user.role === 'ADMIN_RANTING') {
+    if (!user.branchId) return { ok: false, message: 'Ranting akun belum ditetapkan' };
+    if (requestedBranchId && requestedBranchId !== user.branchId) {
+      return { ok: false, message: 'Ranting di luar akun Anda' };
+    }
+    return { ok: true, scope: { kind: 'branch', branchId: user.branchId } };
+  }
+  if (user.role === 'ADMIN_KECAMATAN') {
+    if (!user.districtId) return { ok: false, message: 'Kecamatan akun belum ditetapkan' };
+    if (requestedBranchId) {
+      if (!requestedBranchInDistrict) return { ok: false, message: 'Ranting bukan bagian kecamatan akun Anda' };
+      return { ok: true, scope: { kind: 'district', districtId: user.districtId, branchId: requestedBranchId } };
+    }
+    return { ok: true, scope: { kind: 'district', districtId: user.districtId } };
+  }
+  return { ok: false, message: 'Anda tidak memiliki akses ke resource ini' };
+}
+
 export async function waRoutes(fastify: FastifyInstance) {
   const adminOnly = authorize('ADMIN_KECAMATAN', 'ADMIN_RANTING');
   // DLQ WhatsApp = fitur infrastruktur MWC. Antrean BullMQ bersifat GLOBAL
@@ -42,12 +80,53 @@ export async function waRoutes(fastify: FastifyInstance) {
   // yang menyembunyikan panel DLQ dari role lain.
   const kecamatanOnly = authorize('ADMIN_KECAMATAN');
 
+  async function resolveScopeForRequest(
+    user: { role: string; branchId?: string; districtId?: string },
+    requestedBranchId?: string,
+  ): Promise<WaAccessScopeResult> {
+    let requestedBranchInDistrict = false;
+    if (user.role === 'ADMIN_KECAMATAN' && user.districtId && requestedBranchId) {
+      const branch = await db.query.branches.findFirst({
+        where: eq(schema.branches.id, requestedBranchId),
+        columns: { districtId: true },
+      });
+      requestedBranchInDistrict = branch?.districtId === user.districtId;
+    }
+    return resolveWaAccessScope(user, requestedBranchId, requestedBranchInDistrict);
+  }
+
+  function districtBranchIdsSubquery(districtId: string) {
+    return db
+      .select({ id: schema.branches.id })
+      .from(schema.branches)
+      .where(eq(schema.branches.districtId, districtId));
+  }
+
+  function scopedCollectionIdsSubquery(scope: WaAccessScope) {
+    const scopedCanIdsSubquery = scope.kind === 'branch' || scope.branchId
+      ? db.select({ canId: schema.cans.id }).from(schema.cans).where(eq(schema.cans.branchId, scope.branchId!))
+      : db.select({ canId: schema.cans.id }).from(schema.cans).where(inArray(schema.cans.branchId, districtBranchIdsSubquery(scope.districtId)));
+    return db
+      .select({ colId: schema.collections.id })
+      .from(schema.collections)
+      .where(inArray(schema.collections.canId, scopedCanIdsSubquery));
+  }
+
+  function scopedGatewayBranchCondition(scope: WaAccessScope) {
+    if (scope.kind === 'branch' || scope.branchId) {
+      return or(isNull(schema.notifications.gatewayBranchId), eq(schema.notifications.gatewayBranchId, scope.branchId!));
+    }
+    return or(isNull(schema.notifications.gatewayBranchId), inArray(schema.notifications.gatewayBranchId, districtBranchIdsSubquery(scope.districtId)));
+  }
+
   // GET /admin/wa/logs - Real Notification Logs from DB
   fastify.get('/wa/logs', { preHandler: [adminOnly] }, async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const user = request.currentUser!;
-      if (user.role === 'ADMIN_RANTING' && !user.branchId) return sendError(reply, 403, 'FORBIDDEN', 'Ranting akun belum ditetapkan');
       const query = request.query as any;
+      const scopeResult = await resolveScopeForRequest(user, query.branch_id);
+      if (!scopeResult.ok) return sendError(reply, 403, 'FORBIDDEN', scopeResult.message);
+      const scope = scopeResult.scope;
       const { page, limit, offset } = getPaginationParams(query);
 
       const conditions: any[] = [];
@@ -59,21 +138,10 @@ export async function waRoutes(fastify: FastifyInstance) {
         ));
       }
 
-      // Scope ADMIN_RANTING: only notifications for cans in their branch
-      if (user.role === 'ADMIN_RANTING' && user.branchId) {
-        const rantingCanIdsSubquery = db
-          .select({ canId: schema.cans.id })
-          .from(schema.cans)
-          .where(eq(schema.cans.branchId, user.branchId));
-
-        const rantingCollectionIdsSubquery = db
-          .select({ colId: schema.collections.id })
-          .from(schema.collections)
-          .where(inArray(schema.collections.canId, rantingCanIdsSubquery));
-
-        conditions.push(inArray(schema.notifications.collectionId, rantingCollectionIdsSubquery));
-        conditions.push(or(isNull(schema.notifications.gatewayBranchId), eq(schema.notifications.gatewayBranchId, user.branchId)));
-      }
+      // Scope bersama logs & summary (GW-02): ranting hanya branchnya,
+      // kecamatan hanya distriknya (atau satu branch di dalamnya).
+      conditions.push(inArray(schema.notifications.collectionId, scopedCollectionIdsSubquery(scope)));
+      conditions.push(scopedGatewayBranchCondition(scope));
 
       const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
@@ -224,52 +292,14 @@ export async function waRoutes(fastify: FastifyInstance) {
       const query = request.query as { period?: string; year?: string; month?: string; branch_id?: string };
       const now = new Date();
 
-      // Build scope conditions based on role
-      const scopeConditions: any[] = [];
-      if (user.role === 'ADMIN_RANTING' && user.branchId) {
-        const rantingCanIdsSubquery = db
-          .select({ canId: schema.cans.id })
-          .from(schema.cans)
-          .where(eq(schema.cans.branchId, user.branchId));
-
-        const rantingCollectionIdsSubquery = db
-          .select({ colId: schema.collections.id })
-          .from(schema.collections)
-          .where(inArray(schema.collections.canId, rantingCanIdsSubquery));
-
-        scopeConditions.push(inArray(schema.notifications.collectionId, rantingCollectionIdsSubquery));
-      } else if (user.role === 'ADMIN_KECAMATAN' && user.districtId && query.branch_id) {
-        // Allow filtering by specific branch for kecamatan
-        const branchCanIdsSubquery = db
-          .select({ canId: schema.cans.id })
-          .from(schema.cans)
-          .where(eq(schema.cans.branchId, query.branch_id));
-
-        const branchCollectionIdsSubquery = db
-          .select({ colId: schema.collections.id })
-          .from(schema.collections)
-          .where(inArray(schema.collections.canId, branchCanIdsSubquery));
-
-        scopeConditions.push(inArray(schema.notifications.collectionId, branchCollectionIdsSubquery));
-      } else if (user.role === 'ADMIN_KECAMATAN' && user.districtId) {
-        // All branches in district
-        const districtBranchIdsSubquery = db
-          .select({ id: schema.branches.id })
-          .from(schema.branches)
-          .where(eq(schema.branches.districtId, user.districtId));
-
-        const districtCanIdsSubquery = db
-          .select({ canId: schema.cans.id })
-          .from(schema.cans)
-          .where(inArray(schema.cans.branchId, districtBranchIdsSubquery));
-
-        const districtCollectionIdsSubquery = db
-          .select({ colId: schema.collections.id })
-          .from(schema.collections)
-          .where(inArray(schema.collections.canId, districtCanIdsSubquery));
-
-        scopeConditions.push(inArray(schema.notifications.collectionId, districtCollectionIdsSubquery));
-      }
+      // Scope bersama logs & summary (GW-02), fail-closed: akun tanpa
+      // penetapan branch/district atau branch_id di luar cakupannya ditolak,
+      // tidak pernah jatuh ke ringkasan global.
+      const scopeResult = await resolveScopeForRequest(user, query.branch_id);
+      if (!scopeResult.ok) return sendError(reply, 403, 'FORBIDDEN', scopeResult.message);
+      const scopeConditions: any[] = [
+        inArray(schema.notifications.collectionId, scopedCollectionIdsSubquery(scopeResult.scope)),
+      ];
 
       // Build date conditions based on period
       const dateConditions: any[] = [];
@@ -298,8 +328,12 @@ export async function waRoutes(fastify: FastifyInstance) {
       const allConditions = [...scopeConditions, ...dateConditions];
       const whereClause = allConditions.length > 0 ? and(...allConditions) : undefined;
 
-      // Overall counts by status
-      const [sentCount, failedCount, pendingCount, totalCount] = await Promise.all([
+      // Overall counts by status. `total_sent` adalah status DB SENT
+      // ("Pengiriman sudah diproses" di UI) — termasuk gateway `submitted`,
+      // jadi bukan bukti sampai. Bukti sampai dihitung terpisah dari
+      // gatewayDeliveryStatus tersimpan (diperbarui saat /wa/logs dibaca),
+      // karena itu label UI-nya "per pemeriksaan terakhir".
+      const [sentCount, failedCount, pendingCount, totalCount, arrivedCount, readCount] = await Promise.all([
         db.select({ count: sql<number>`count(*)` })
           .from(schema.notifications)
           .where(and(whereClause, eq(schema.notifications.status, 'SENT')))
@@ -316,11 +350,22 @@ export async function waRoutes(fastify: FastifyInstance) {
           .from(schema.notifications)
           .where(whereClause)
           .then(res => Number(res[0].count)),
+        db.select({ count: sql<number>`count(*)` })
+          .from(schema.notifications)
+          .where(and(whereClause, inArray(schema.notifications.gatewayDeliveryStatus, ['delivered', 'read'])))
+          .then(res => Number(res[0].count)),
+        db.select({ count: sql<number>`count(*)` })
+          .from(schema.notifications)
+          .where(and(whereClause, eq(schema.notifications.gatewayDeliveryStatus, 'read')))
+          .then(res => Number(res[0].count)),
       ]);
 
-      // Success rate
+      // Success rate lama (SENT dari yang selesai) dipertahankan sebagai
+      // `success_rate`; `delivery_success_rate` memakai bukti sampai.
       const completedTotal = sentCount + failedCount;
       const successRate = completedTotal > 0 ? Math.round((sentCount / completedTotal) * 100) : 0;
+      const arrivedTotal = arrivedCount + failedCount;
+      const deliverySuccessRate = arrivedTotal > 0 ? Math.round((arrivedCount / arrivedTotal) * 100) : 0;
 
       // Daily trend for last 7 days
       const weekStart = new Date(now);
@@ -420,7 +465,10 @@ export async function waRoutes(fastify: FastifyInstance) {
           total_failed: failedCount,
           total_pending: pendingCount,
           total: totalCount,
+          total_delivered: arrivedCount,
+          total_read: readCount,
           success_rate: successRate,
+          delivery_success_rate: deliverySuccessRate,
         },
         daily_trends: dailyTrends,
         by_branch: byBranch,
