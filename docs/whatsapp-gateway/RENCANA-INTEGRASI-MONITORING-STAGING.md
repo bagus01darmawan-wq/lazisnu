@@ -84,3 +84,14 @@ Satu pesan uji yang benar-benar berasal dari backend staging dapat ditelusuri ke
 - Overlay sudah diperiksa dengan `docker compose config --no-env-resolution` menggunakan Compose VM: susunan namespace sesuai rancangan dan worker tidak lagi membawa jaringan terpisah pada hasil gabungan. Ini pemeriksaan konfigurasi saja; container, DNS, endpoint, volume, dan pasangan nomor belum dijalankan atau dibuktikan.
 - Di kode lokal, log gateway dihubungkan dengan ID tugas stabil sebelum diserahkan; isi dicocokkan lewat hash agar ID yang sama tidak diam-diam digunakan untuk isi lain. Pembacaan log melakukan pembaruan status berdasarkan ranting/ID yang telah lolos cakupan akses; halaman menyisipkan chip antara Penerima dan Pesan dan memperbaruinya saat terlihat. Data lama tidak dinyatakan sudah diterima.
 - Rollback rancangan: hentikan penerimaan tugas baru melalui konfigurasi gateway pada backend/worker staging, catat dan tahan tugas yang masih berjalan/menunggu, lalu kembalikan backend/worker ke konfigurasi staging sebelumnya dan hentikan container gateway tanpa menghapus volume. Jangan kirim ulang tugas yang hasilnya belum pasti sebelum diperiksa karena mungkin sudah diterima; tugas yang sudah diterima gateway tidak otomatis kembali ke Redis backend. Urutan ini masih perlu dibuktikan dalam lingkungan terisolasi sebelum digunakan.
+
+## Pembaruan status setelah PR #212 — 5 Desember 2026
+
+Bagian “Pembaruan status setelah PR #207” di atas tetap historis. Setelah PR #209–#212 masuk `staging`:
+
+- [CI push `34ae138`](https://github.com/bagus01darmawan-wq/lazisnu/actions/runs/47486163487) dan [Security push `34ae138`](https://github.com/bagus01darmawan-wq/lazisnu/actions/runs/47486163427) lulus; build image dan Deploy staging berhasil.
+- Overlay final dengan `WA_GATEWAY_EXPERIMENTAL_SOCKET=1` dipertahankan. Log deploy memvalidasi konfigurasi, health, direktori, dan autentikasi antrean dari backend serta worker.
+- Lima advisory `pnpm audit` tertutup tanpa mengubah basis audit; patch `glob` untuk Jest 29 disalin ke konteks Docker.
+- Praktik saat ini berada di Tahap 3 secara konfigurasi/deploy. Tahap 4–6 belum terbukti, dan 15 tes gateway masih gagal.
+
+Ringkasan per tahap dan buktinya: [STATUS-KALIBRASI-2026-12-05.md](./STATUS-KALIBRASI-2026-12-05.md).

@@ -79,3 +79,11 @@ Untuk hasil yang belum pasti, hentikan worker baru agar tidak mencoba provider l
 - Semua job selesai atau diklasifikasikan; tidak ada pengiriman ulang akibat hasil yang belum pasti.
 
 Satu uji ini hanya membuktikan jalur staging untuk satu pesan. Uji tersebut tidak membuktikan kapasitas 15–20 ranting, failover seluruh kondisi, OTP, atau kesiapan produksi.
+
+## Status kalibrasi — 5 Desember 2026
+
+Tahap 4 **belum dijalankan**. Tidak ada bukti satu peristiwa penjemputan backend yang menghasilkan satu job BullMQ, satu `request_id` gateway, satu baris `notifications`, receipt nyata, dan indikator WA Monitor. Probe pada log deploy hanya membuktikan kesehatan dan autentikasi layanan; tidak membuktikan pesan diterima penerima. Gerbang Tahap 4 tetap memerlukan persetujuan pengiriman terpisah. Rincian: [STATUS-KALIBRASI-2026-12-05.md](./STATUS-KALIBRASI-2026-12-05.md).
+
+### Pembaruan pencocokan — 7 Desember 2026
+
+Catatan di atas tertinggal terhadap laporan uji staging praktis 4–5 Desember 2026: satu penjemputan melalui service backend dengan pemanggilan notifikasi terpisah berhasil ditelusuri ke satu job, satu baris log, receipt `delivered` pada gateway/API WA Monitor, dan konfirmasi penerima. Status Tahap 4 dengan demikian **sebagian** (service-level), bukan belum sama sekali dan bukan lulus penuh — alur normal aplikasi dan pemeriksaan visual UI belum terbukti. Rincian dan batasnya: [STATUS-KALIBRASI-2026-12-05.md](./STATUS-KALIBRASI-2026-12-05.md) bagian pembaruan 7 Desember 2026. Jangan mengulang pesan yang sama hanya untuk menyamakan catatan; gerbang pengiriman apa pun tetap memerlukan persetujuan terpisah.

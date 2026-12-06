@@ -98,3 +98,7 @@ Cutover selesai bila:
 - Gateway dan backend terisolasi dari produksi, nomor uji tetap pada pemetaan yang disetujui, dan volume persisten.
 - Tidak ada pesan yang dikirim sebagai bagian cutover; pengiriman end-to-end menunggu persetujuan tahap uji berikutnya.
 - Runbook rollback sudah dapat dijalankan tanpa menghapus antrean/sesi atau mengirim ulang hasil yang belum pasti.
+
+## Status kalibrasi — 5 Desember 2026
+
+Deploy staging #210 dan #212 menjalankan overlay final, backend serta worker memakai pasangan URL/token gateway, dan probe deploy melaporkan `gateway_queue=ok` dari kedua consumer. Jadi **cutover secara konfigurasi sudah berjalan**. Yang belum ada adalah bukti tertulis inventaris BullMQ/gateway sebelum cutover, klasifikasi backlog, dan serah-terima ke Tahap 4. Kriteria “tidak ada job tak dikenal” belum dapat dinyatakan terpenuhi hanya dari log deploy. Rincian: [STATUS-KALIBRASI-2026-12-05.md](./STATUS-KALIBRASI-2026-12-05.md).

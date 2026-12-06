@@ -85,3 +85,7 @@ Tahap persiapan selesai bila tersedia:
   masih perlu diverifikasi.
 
 Setelah hasil tahap ini ditinjau, perubahan jaringan atau aktivasi socket hanya dilakukan dengan persetujuan terpisah. Pengalihan worker, penerapan migrasi, dan uji notifikasi yang benar-benar berasal dari backend termasuk tahap selanjutnya, bukan keluaran dokumen ini.
+
+## Status kalibrasi — 5 Desember 2026
+
+Infrastruktur staging sudah banyak disiapkan dan diverifikasi: overlay Compose, namespace loopback, token terpisah, validasi konfigurasi tanpa rahasia, build image, tes recreate Compose dummy, serta health dan direktori pada deploy. Pemilik secara eksplisit memilih `WA_GATEWAY_EXPERIMENTAL_SOCKET=1` untuk overlay final, dan nilai itu dipertahankan saat deploy. Rencana awal juga membedakan preflight sementara dengan socket `0`; preflight terpisah itu tidak dilakukan. Hal tersebut **bukan** berarti pilihan final `1` belum jelas atau harus diubah. Jika preflight tanpa socket masih dianggap perlu, putuskan sebagai pemeriksaan terpisah—jangan menyimpulkannya sebagai kewajiban atau menjalankannya tanpa persetujuan. Status Tahap 2 tetap **sebagian** karena jalur akses admin dashboard dan inventaris antrean awal belum terdokumentasi. Rincian: [STATUS-KALIBRASI-2026-12-05.md](./STATUS-KALIBRASI-2026-12-05.md).

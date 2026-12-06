@@ -101,3 +101,7 @@ Kasus yang dikecualikan tersebut memerlukan rencana, isolasi, dan persetujuan te
 - Batas otorisasi ranting tetap berlaku.
 - Rollback rehearsal menjaga migrasi, antrean, log, dan volume; tidak mengalihkan job tak pasti ke provider lama.
 - Temuan, waktu gangguan/pemulihan, versi artefak, dan keterbatasan dicatat tanpa data rahasia.
+
+## Status kalibrasi — 5 Desember 2026
+
+Tahap 5 **belum dijalankan**. Workflow staging kini memberi tag image rollback sebelum pull/build, tetapi rehearsal rollback, uji gateway tidak tersedia, pemulihan status stale, dan jaminan tidak ada pengiriman ulang belum dibuktikan. Tahap ini juga bergantung pada Tahap 4 yang belum selesai. Rincian: [STATUS-KALIBRASI-2026-12-05.md](./STATUS-KALIBRASI-2026-12-05.md).
