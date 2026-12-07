@@ -201,7 +201,8 @@ export async function getResubmitTrackerList(params: {
     .select({
       id: schema.collections.id,
       collectedAt: schema.collections.collectedAt,
-      correctedAt: schema.collections.submittedAt,
+      correctedAt: schema.collections.correctedAt,
+      submittedAt: schema.collections.submittedAt,
       submitSequence: schema.collections.submitSequence,
       originalNominal: previousCollection.nominal,
       correctedNominal: schema.collections.nominal,
@@ -234,7 +235,7 @@ export async function getResubmitTrackerList(params: {
   const items = rows.map((row) => ({
     id: row.id,
     collected_at: row.collectedAt,
-    corrected_at: row.correctedAt,
+    corrected_at: row.correctedAt ?? row.submittedAt,
     submit_sequence: row.submitSequence,
     original_nominal: Number(row.originalNominal),
     corrected_nominal: Number(row.correctedNominal),

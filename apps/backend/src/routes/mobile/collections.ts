@@ -3,7 +3,8 @@ import { db } from '../../config/database';
 import * as schema from '../../database/schema';
 import { eq, and, desc } from 'drizzle-orm';
 import { z } from 'zod';
-import { sendWhatsAppNotification } from '../../services/whatsapp';
+import { gatewayRequestId, sendWhatsAppNotification } from '../../services/whatsapp';
+import { cancelGatewayBranchJob } from '../../services/gatewayDeliveryStatus';
 import { sendSuccess, sendError, sendInternalError } from '../../utils/response';
 import { collectionSchema, resubmitSchema } from './schemas';
 import { AppError, isAppError } from '../../utils/AppError';
@@ -354,6 +355,7 @@ export async function collectionsRoutes(fastify: FastifyInstance) {
           alasanResubmit: body.alasan_resubmit,
           operationId: body.operation_id,
           requiredOfficerId: officerId,
+          correctedAt: body.corrected_at ? new Date(body.corrected_at) : undefined,
         },
         {
           userId: user.userId,
@@ -369,18 +371,32 @@ export async function collectionsRoutes(fastify: FastifyInstance) {
       };
 
       let whatsappStatus = 'SKIPPED';
-      // Koreksi ke nominal Rp 0 juga tidak memicu WA — cukup dicatat sistem.
+      // Koreksi ke nominal Rp 0 sengaja tidak memicu WA (keputusan pemilik,
+      // dikecualikan dari GW-05) — cukup dicatat sistem.
       if (!replayed && oldCollection.can?.ownerWhatsapp && body.nominal > 0) {
         try {
           const officer = await db.query.officers.findFirst({ where: eq(schema.officers.id, officerId) });
+          // GW-05: hentikan dulu tugas nominal lama yang belum berjalan di
+          // gateway (best effort — gagal/terminal tidak menghalangi koreksi).
+          if (oldCollection.can.branchId) {
+            try {
+              await cancelGatewayBranchJob(
+                oldCollection.can.branchId,
+                gatewayRequestId(`collection-${oldCollection.id}`),
+              );
+            } catch (cancelError) {
+              fastify.log.warn({ err: cancelError, collectionId: oldCollection.id }, 'Pembatalan WA nominal lama gagal; pengiriman koreksi tetap dilanjutkan');
+            }
+          }
           await sendWhatsAppNotification(
             oldCollection.can.ownerWhatsapp,
             oldCollection.can.ownerName,
             body.nominal,
             officer?.fullName || 'Petugas Lazisnu',
-            { 
-              collectionId: newCollection.id, 
-              collectedAt: oldCollection.collectedAt.toISOString(), 
+            {
+              collectionId: newCollection.id,
+              collectedAt: oldCollection.collectedAt.toISOString(),
+              correctedAt: newCollection.correctedAt?.toISOString() ?? body.corrected_at,
               isResubmit: true,
               branchId: oldCollection.can.branchId,
               branchName: oldCollection.can.branch?.name

@@ -541,6 +541,10 @@ export const useCollectionsStore = create<CollectionsHistoryState>((set, get) =>
     }
 
     const operationId = generateOfflineId();
+    // GW-05: satu waktu koreksi per panggilan — dipakai payload online
+    // maupun antrean offline, agar penilaian 24 jam berpangkal pada
+    // saat koreksi benar-benar dicatat petugas.
+    const correctedAt = new Date().toISOString();
 
     // Offline (atau koneksi putus di tengah request): simpan niat koreksi di
     // antrean MMKV — UI sudah menampilkan nominal optimistis via merge overlay,
@@ -556,6 +560,7 @@ export const useCollectionsStore = create<CollectionsHistoryState>((set, get) =>
       }
       const result = correctionQueue.enqueue({
         correction_id: operationId,
+        created_at: correctedAt,
         delivery_started: deliveryStarted,
         collection_id: id,
         nominal_lama: nominalLama,
@@ -591,6 +596,7 @@ export const useCollectionsStore = create<CollectionsHistoryState>((set, get) =>
         nominal: payload.nominal,
         alasan_resubmit: payload.alasan_resubmit.trim(),
         operation_id: operationId,
+        corrected_at: correctedAt,
       });
 
       if (response.success) {

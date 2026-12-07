@@ -25,6 +25,8 @@ export interface CorrectionInput {
   requiredOfficerId?: string;
   requiredBranchId?: string;
   operationId?: string;
+  /** GW-05: waktu koreksi dicatat di HP; kosong = waktu penerimaan server. */
+  correctedAt?: Date;
 }
 
 export interface CorrectionContext {
@@ -57,6 +59,7 @@ export async function correctCollection(
       requiredOfficerId: input.requiredOfficerId,
       requiredBranchId: input.requiredBranchId,
       operationId: input.operationId,
+      correctedAt: input.correctedAt,
     });
 
     return { oldCollection, newCollection, replayed };
