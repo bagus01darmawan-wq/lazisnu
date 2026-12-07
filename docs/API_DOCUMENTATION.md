@@ -1062,6 +1062,16 @@ Backend memeriksa gateway hanya untuk ranting pada log yang sudah lolos
 pembatasan akses. Dokumen audit dan runbook operasional diajukan terpisah;
 endpoint dan migrasi ini belum diuji dengan database/gateway staging.
 
+`GET /admin/wa/summary` memakai cakupan yang sama dengan logs (GW-02):
+admin ranting wajib memiliki `branchId` dan admin kecamatan wajib memiliki
+`districtId`; parameter `branch_id` untuk kecamatan harus berada di dalam
+distrik akunnya, selain itu respons `403 FORBIDDEN`. Ringkasannya
+menambahkan `total_delivered` (jumlah `gatewayDeliveryStatus` tersimpan
+`delivered`/`read`), `total_read`, dan `delivery_success_rate`. Field lama
+tetap ada: `total_sent` adalah hitungan status DB `SENT` — termasuk
+`submitted`, ditampilkan UI sebagai “Pengiriman sudah diproses” — dan
+`success_rate` tetap rasio `SENT` dari yang selesai.
+
 ### 4.19 Tutup Siklus + Rollout (C1-T12)
 
 Atribusi uang = periode assignment (§2.2, lihat catatan §5.2). Cron: robot

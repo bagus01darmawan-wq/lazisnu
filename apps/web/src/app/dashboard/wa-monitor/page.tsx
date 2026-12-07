@@ -17,6 +17,7 @@ import {
   Trash2,
   AlertCircle,
   CheckCircle2,
+  BadgeCheck,
   User,
   TrendingUp,
 } from 'lucide-react';
@@ -77,7 +78,10 @@ interface WaSummaryStats {
   totalFailed: number;
   totalPending: number;
   total: number;
+  totalDelivered?: number;
+  totalRead?: number;
   successRate: number;
+  deliverySuccessRate?: number;
 }
 
 interface WaDailyTrend {
@@ -178,7 +182,7 @@ function DailyTrendsChart({ data }: { data: WaDailyTrend[] }) {
               }}
               formatter={(value, name) => [
                 (value as number ?? 0).toLocaleString('id-ID'),
-                name === 'sent' ? 'Terkirim' : name === 'failed' ? 'Gagal' : 'Pending'
+                name === 'sent' ? 'Pengiriman sudah diproses' : name === 'failed' ? 'Gagal' : 'Pending'
               ]}
             />
             <Legend />
@@ -189,7 +193,7 @@ function DailyTrendsChart({ data }: { data: WaDailyTrend[] }) {
               strokeWidth={3}
               fillOpacity={1}
               fill="url(#colorSent)"
-              name="Terkirim"
+              name="Pengiriman sudah diproses"
               isAnimationActive={false}
             />
             <Area
@@ -562,7 +566,7 @@ export default function WAMonitorPage() {
             </Card>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
             <Card variant="glass" className="relative overflow-hidden group border-white/5">
               <div className="p-6">
                 <div className="flex items-center gap-4">
@@ -570,11 +574,28 @@ export default function WAMonitorPage() {
                     <CheckCircle2 size={24} />
                   </div>
                   <div>
-                    <p className="text-[10px] font-bold text-[#F4F1EA]/50 uppercase tracking-widest">Total Terkirim</p>
+                    <p className="text-[10px] font-bold text-[#F4F1EA]/50 uppercase tracking-widest">Pengiriman sudah diproses</p>
                     <h3 className="text-xl md:text-2xl font-black text-[#F4F1EA] mt-0.5 tracking-tight break-words">
                       {dbStats?.totalSent?.toLocaleString('id-ID') ?? (dbLoading ? '...' : '0')}
                     </h3>
                     <p className="text-[9px] text-[#F4F1EA]/40">Database historis</p>
+                  </div>
+                </div>
+              </div>
+            </Card>
+
+            <Card variant="glass" className="relative overflow-hidden group border-white/5">
+              <div className="p-6">
+                <div className="flex items-center gap-4">
+                  <div className="p-3 bg-[#2A9D8F]/10 text-[#2A9D8F] rounded-2xl group-hover:bg-[#2A9D8F]/20 text-[#2A9D8F] transition-all duration-500 shadow-lg">
+                    <BadgeCheck size={24} />
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-bold text-[#F4F1EA]/50 uppercase tracking-widest">Terbukti sampai di HP</p>
+                    <h3 className="text-xl md:text-2xl font-black text-[#F4F1EA] mt-0.5 tracking-tight break-words">
+                      {dbStats?.totalDelivered?.toLocaleString('id-ID') ?? (dbLoading ? '...' : '0')}
+                    </h3>
+                    <p className="text-[9px] text-[#F4F1EA]/40">Per pemeriksaan terakhir</p>
                   </div>
                 </div>
               </div>
@@ -604,11 +625,11 @@ export default function WAMonitorPage() {
                     <TrendingUp size={24} />
                   </div>
                   <div>
-                    <p className="text-[10px] font-bold text-[#F4F1EA]/50 uppercase tracking-widest">Success Rate</p>
+                    <p className="text-[10px] font-bold text-[#F4F1EA]/50 uppercase tracking-widest">Rasio Terbukti Sampai</p>
                     <h3 className="text-xl md:text-2xl font-black text-[#F4F1EA] mt-0.5 tracking-tight break-words">
-                      {dbStats ? `${dbStats.successRate}%` : (dbLoading ? '...' : '0%')}
+                      {dbStats ? `${dbStats.deliverySuccessRate ?? dbStats.successRate}%` : (dbLoading ? '...' : '0%')}
                     </h3>
-                    <p className="text-[9px] text-[#F4F1EA]/40">Terkirim / (Terkirim + Gagal)</p>
+                    <p className="text-[9px] text-[#F4F1EA]/40">Terbukti sampai / (Terbukti sampai + Gagal)</p>
                   </div>
                 </div>
               </div>
@@ -625,7 +646,7 @@ export default function WAMonitorPage() {
                     <h3 className="text-xl md:text-2xl font-black text-[#F4F1EA] mt-0.5 tracking-tight break-words">
                       {dbStats?.totalPending?.toLocaleString('id-ID') ?? (dbLoading ? '...' : '0')}
                     </h3>
-                    <p className="text-[9px] text-[#F4F1EA]/40">Masih menunggu antrean</p>
+                    <p className="text-[9px] text-[#F4F1EA]/40">Belum terkonfirmasi / tertunda</p>
                   </div>
                 </div>
               </div>
