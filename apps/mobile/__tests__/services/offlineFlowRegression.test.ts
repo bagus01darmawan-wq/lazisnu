@@ -155,6 +155,7 @@ describe('offline collection regression', () => {
       nominal: 7,
       alasan_resubmit: 'salah nominal',
       operation_id: expect.any(String),
+      corrected_at: expect.any(String),
     });
     expect(correctionQueue.getQueueCount()).toBe(0);
     expect(correctionQueue.getFailedPermanentCount()).toBe(0);
