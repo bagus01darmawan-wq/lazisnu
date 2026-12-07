@@ -1,7 +1,9 @@
 describe('identitas notifikasi gateway', () => {
   let savedNotification: Record<string, unknown> | undefined;
+  let savedUpdate: Record<string, unknown> | undefined;
   let mockDb: {
     insert: jest.Mock;
+    update: jest.Mock;
     query: { notifications: { findFirst: jest.Mock } };
   };
   let gateway: typeof import('../whatsapp');
@@ -9,6 +11,7 @@ describe('identitas notifikasi gateway', () => {
   beforeEach(() => {
     jest.resetModules();
     savedNotification = undefined;
+    savedUpdate = undefined;
 
     const values = jest.fn((candidate: Record<string, unknown>) => ({
       onConflictDoNothing: jest.fn(async () => {
@@ -17,6 +20,12 @@ describe('identitas notifikasi gateway', () => {
     }));
     mockDb = {
       insert: jest.fn(() => ({ values })),
+      update: jest.fn(() => ({
+        set: jest.fn((candidate: Record<string, unknown>) => {
+          savedUpdate = candidate;
+          return { where: jest.fn(async () => []) };
+        }),
+      })),
       query: {
         notifications: {
           findFirst: jest.fn(async () => savedNotification),
@@ -40,6 +49,7 @@ describe('identitas notifikasi gateway', () => {
   });
 
   afterEach(() => {
+    jest.restoreAllMocks();
     jest.dontMock('../../config/database');
     jest.dontMock('../../config/env');
     jest.dontMock('../../config/logger');
@@ -93,5 +103,78 @@ describe('identitas notifikasi gateway', () => {
       }),
     ).rejects.toThrow('Gateway notification branch missing');
     expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
+  it('GW-03: deadline pesan normal dihitung dari collectedAt, bukan waktu sinkronisasi job', async () => {
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-04T21:00:00.000Z'));
+    const jobTimestamp = Date.parse('2026-12-04T20:00:00.000Z');
+
+    const payload = await gateway.prepareGatewayNotification('collection-job-1', jobTimestamp, data);
+
+    expect(payload.expires_at).toBe(Date.parse('2026-12-05T08:00:00.000Z'));
+    expect(savedNotification?.status).toBe('PENDING');
+    expect(savedNotification?.gatewayDeliveryStatus).toBe('waiting');
+    nowSpy.mockRestore();
+  });
+
+  it('GW-03: penjemputan offline yang sudah lewat 24 jam ditandai expired dan payload retry tetap stabil', async () => {
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-05T20:00:00.000Z'));
+    const jobTimestamp = Date.parse('2026-12-05T20:00:00.000Z');
+
+    const first = await gateway.prepareGatewayNotification('collection-job-1', jobTimestamp, data);
+    const retry = await gateway.prepareGatewayNotification('collection-job-1', jobTimestamp, data);
+
+    expect(first).toEqual(retry);
+    expect(first.expires_at).toBe(Date.parse('2026-12-05T08:00:00.000Z'));
+    expect(savedNotification?.status).toBe('FAILED');
+    expect(savedNotification?.gatewayDeliveryStatus).toBe('expired');
+    nowSpy.mockRestore();
+  });
+
+  it('GW-03: baris waiting berpindah ke expired bila persiapan ulang melewati deadline', async () => {
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-04T21:00:00.000Z'));
+    const jobTimestamp = Date.parse('2026-12-04T20:00:00.000Z');
+    await gateway.prepareGatewayNotification('collection-job-1', jobTimestamp, data);
+    expect(savedNotification?.gatewayDeliveryStatus).toBe('waiting');
+
+    nowSpy.mockReturnValue(Date.parse('2026-12-05T09:00:00.000Z'));
+    await gateway.prepareGatewayNotification('collection-job-1', jobTimestamp, data);
+
+    expect(savedUpdate).toMatchObject({
+      status: 'FAILED',
+      gatewayDeliveryStatus: 'expired',
+      gatewayCheckedAt: new Date('2026-12-05T09:00:00.000Z'),
+    });
+    nowSpy.mockRestore();
+  });
+
+  it('GW-03: deadline resubmit dihitung dari waktu koreksi (timestamp job), bukan collectedAt lama', async () => {
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-04T09:00:00.000Z'));
+    const correctionTimestamp = Date.parse('2026-12-04T08:00:00.000Z');
+
+    const payload = await gateway.prepareGatewayNotification('collection-job-1', correctionTimestamp, {
+      ...data,
+      collectedAt: '2026-12-01T08:00:00.000Z',
+      isResubmit: true,
+    });
+
+    expect(payload.expires_at).toBe(Date.parse('2026-12-05T08:00:00.000Z'));
+    expect(savedNotification?.status).toBe('PENDING');
+    expect(savedNotification?.gatewayDeliveryStatus).toBe('waiting');
+    nowSpy.mockRestore();
+  });
+
+  it('GW-03: tanpa collectedAt, deadline memakai timestamp job sebagai fallback', async () => {
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-04T09:00:00.000Z'));
+    const jobTimestamp = Date.parse('2026-12-04T08:00:00.000Z');
+
+    const payload = await gateway.prepareGatewayNotification('collection-job-1', jobTimestamp, {
+      ...data,
+      collectedAt: undefined,
+    });
+
+    expect(payload.expires_at).toBe(jobTimestamp + 86_400_000);
+    expect(savedNotification?.status).toBe('PENDING');
+    nowSpy.mockRestore();
   });
 });

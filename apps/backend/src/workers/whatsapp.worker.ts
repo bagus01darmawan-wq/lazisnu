@@ -28,7 +28,10 @@ export const whatsappWorker = new Worker(
       // A stable UUID and body make BullMQ retries safe if the response is lost.
       const requestId = gatewayRequestId(job.id);
       const payload = await prepareGatewayNotification(job.id, job.timestamp, { phone, ownerName, nominal, officerName, ...options });
-      if (payload.expires_at <= Date.now()) throw new Error('Gateway queue request expired');
+      // GW-03: deadline sudah lewat bukan kegagalan untuk diulang BullMQ.
+      // prepareGatewayNotification menandai barisnya expired/FAILED;
+      // selesaikan job tanpa mengirim dan tanpa retry.
+      if (payload.expires_at <= Date.now()) return { status: 'EXPIRED', request_id: requestId };
       const endpoint = new URL(`/v1/branches/${encodeURIComponent(options.branchId)}/jobs`, config.WA_GATEWAY_QUEUE_URL);
       const response = await fetch(endpoint, {
         method: 'POST',
