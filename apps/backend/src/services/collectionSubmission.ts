@@ -148,6 +148,7 @@ export async function assertSubmissionOpen(
   year: number,
   month: number,
   now: Date = new Date(),
+  correctedAt?: Date,
 ): Promise<void> {
   // Syarat review-T4 #2: kunci baris submission (SELECT … FOR UPDATE) agar
   // submit yang commit tepat setelah FINAL commit tidak lolos di READ
@@ -160,12 +161,19 @@ export async function assertSubmissionOpen(
       eq(schema.ppkSubmissions.periodYear, year),
       eq(schema.ppkSubmissions.periodMonth, month),
     ),
-    columns: { status: true, reopenedUntil: true },
+    columns: { status: true, reopenedUntil: true, finalizedAt: true, updatedAt: true },
   });
   if (sub?.status === 'FINAL') {
-    throw Errors.QR_ALREADY_SUBMITTED(
-      `Setoran periode ${periodKey(year, month)} sudah FINAL — hubungi Admin Ranting bila perlu reopen.`,
-    );
+    // GW-05 (keputusan pemilik 7 Des 2026): koreksi yang dicatat sebelum
+    // FINAL tetap diterima walau sinkronisasinya tiba setelah FINAL.
+    // Kelayakan 24 jam sejak penjemputan diperiksa pemanggil; di sini
+    // correctedAt hanya dibandingkan dengan momen FINAL.
+    const finalAt = sub.finalizedAt ?? sub.updatedAt;
+    if (!correctedAt || !finalAt || correctedAt.getTime() > finalAt.getTime()) {
+      throw Errors.QR_ALREADY_SUBMITTED(
+        `Setoran periode ${periodKey(year, month)} sudah FINAL — hubungi Admin Ranting bila perlu reopen.`,
+      );
+    }
   }
   if (sub) assertReopenWindowOpen(sub, now);
 }
@@ -186,6 +194,9 @@ type ResubmitCollectionInput = {
   requiredOfficerId?: string;
   requiredBranchId?: string;
   operationId?: string;
+  /** GW-05: waktu koreksi dicatat di HP. Biaya kompatibilitas: bila
+   * tidak diberikan (aplikasi lama), waktu penerimaan server dipakai. */
+  correctedAt?: Date;
 };
 
 /**
@@ -549,6 +560,32 @@ export async function resubmitCollection(
     }
   }
 
+  // GW-05: kelayakan koreksi dinilai dari waktu koreksi dicatat di HP
+  // (correctedAt), bukan waktu sinkronisasi. Penegakan jendela 24 jam
+  // berlaku bila correctedAt dikirim klien; tanpa field itu (aplikasi
+  // lama/pemanggil internal) tidak ada penolakan berbasis jendela dan
+  // waktu penerimaan server dipakai sebagai correctedAt tersimpan —
+  // transisi sampai field ini wajib di versi aplikasi berikutnya.
+  if (input.correctedAt && !Number.isFinite(input.correctedAt.getTime())) {
+    throw Errors.VALIDATION_ERROR('Waktu koreksi tidak valid.', { reason: 'CORRECTION_TIME_INVALID' });
+  }
+  const correctedAt = input.correctedAt ?? now;
+  if (input.correctedAt) {
+    if (correctedAt.getTime() < oldCollection.collectedAt.getTime()) {
+      throw Errors.VALIDATION_ERROR('Waktu koreksi sebelum penjemputan dicatat.', { reason: 'CORRECTION_BEFORE_COLLECTION' });
+    }
+    if (correctedAt.getTime() > oldCollection.collectedAt.getTime() + 86_400_000) {
+      throw Errors.CORRECTION_WINDOW_EXPIRED(undefined, {
+        reason: 'CORRECTION_WINDOW_EXPIRED',
+        collected_at: oldCollection.collectedAt.toISOString(),
+        corrected_at: correctedAt.toISOString(),
+      });
+    }
+    if (correctedAt.getTime() > now.getTime() + CLOCK_SKEW_MINUTES * 60_000) {
+      throw Errors.VALIDATION_ERROR('Waktu koreksi berada di masa depan.', { reason: 'CORRECTION_TIME_FUTURE' });
+    }
+  }
+
   const [latestRecord] = await tx.select({ maxSeq: sql<number>`max(${schema.collections.submitSequence})` })
     .from(schema.collections)
     .where(and(
@@ -568,7 +605,7 @@ export async function resubmitCollection(
     columns: { periodYear: true, periodMonth: true },
   });
   if (resubmitTarget) {
-    await assertSubmissionOpen(tx, oldCollection.officerId, resubmitTarget.periodYear, resubmitTarget.periodMonth, now);
+    await assertSubmissionOpen(tx, oldCollection.officerId, resubmitTarget.periodYear, resubmitTarget.periodMonth, now, correctedAt);
   }
 
   const nextSequence = latestSequence + 1;
@@ -587,6 +624,7 @@ export async function resubmitCollection(
     alasanResubmit: input.alasanResubmit,
     correctionOperationId: input.operationId ?? null,
     correctionSourceId: input.operationId ? oldCollection.id : null,
+    correctedAt,
     deviceInfo: oldCollection.deviceInfo,
     latitude: oldCollection.latitude,
     longitude: oldCollection.longitude,

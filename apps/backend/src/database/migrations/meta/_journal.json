@@ -183,6 +183,13 @@
       "when": 1796263000000,
       "tag": "0025_whatsapp_gateway_receipts",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796678803495,
+      "tag": "0026_gw05_corrected_at",
+      "breakpoints": true
     }
   ]
 }

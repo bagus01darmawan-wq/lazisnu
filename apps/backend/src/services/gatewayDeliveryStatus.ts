@@ -38,3 +38,27 @@ export async function fetchGatewayBranchJobs(branchId: string): Promise<Map<stri
   }
   return result;
 }
+
+/**
+ * GW-05: minta gateway membatalkan satu job yang belum terminal (nominal
+ * lama yang sudah dikoreksi). Mengembalikan true hanya bila gateway
+ * melaporkan status akhir `cancelled`. Job yang sudah submitted/unknown
+ * terminal dibalas gateway apa adanya (false) — tidak diklaim batal.
+ * 404 (job tidak pernah dibuat) juga false, bukan error.
+ */
+export async function cancelGatewayBranchJob(branchId: string, jobId: string): Promise<boolean> {
+  if (!config.WA_GATEWAY_QUEUE_URL || !config.WA_GATEWAY_QUEUE_TOKEN) throw new Error('Gateway unavailable');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(branchId)) throw new Error('Invalid branch');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(jobId)) throw new Error('Invalid job');
+  const url = new URL(`/v1/branches/${branchId}/jobs/${jobId}/cancel`, config.WA_GATEWAY_QUEUE_URL);
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${config.WA_GATEWAY_QUEUE_TOKEN}`, accept: 'application/json' },
+    redirect: 'error',
+    signal: AbortSignal.timeout(4000),
+  });
+  if (response.status === 404) return false;
+  if (!response.ok) throw new Error('Gateway unavailable');
+  const data = await response.json().catch(() => null) as { status?: unknown } | null;
+  return data?.status === 'cancelled';
+}

@@ -75,18 +75,21 @@ export function gatewayRequestId(jobId: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-export async function prepareGatewayNotification(jobId: string, timestamp: number, data: { phone: string; ownerName: string; nominal: string | number | bigint; officerName: string; branchId?: string; collectionId?: string; collectedAt?: string; isResubmit?: boolean; branchName?: string }) {
+export async function prepareGatewayNotification(jobId: string, timestamp: number, data: { phone: string; ownerName: string; nominal: string | number | bigint; officerName: string; branchId?: string; collectionId?: string; collectedAt?: string; correctedAt?: string; isResubmit?: boolean; branchName?: string }) {
   if (!data.branchId) throw new Error('Gateway notification branch missing');
   const requestId = gatewayRequestId(jobId);
-  // GW-03: batas ucapan normal dihitung dari waktu penjemputan di HP
+  // GW-03/GW-05: batas ucapan normal dihitung dari waktu penjemputan di HP
   // (collectedAt), bukan dari waktu job dibuat — termasuk sinkronisasi
-  // offline yang terlambat. Pesan koreksi/resubmit memakai timestamp job
-  // (waktu koreksi masuk sistem) sebagai dasarnya, sesuai GW-05.
+  // offline yang terlambat. Pesan koreksi/resubmit memakai waktu koreksi
+  // dicatat di HP (correctedAt) — bukan waktu sinkronisasi — dengan
+  // fallback timestamp job untuk data lama yang belum membawanya.
   // `timestamp` adalah waktu pembuatan job BullMQ dan tidak berubah pada
   // retry, jadi payload — termasuk expires_at — stabil antar-percobaan.
   const collectedMs = data.collectedAt ? Date.parse(data.collectedAt) : NaN;
+  const correctedMs = data.correctedAt ? Date.parse(data.correctedAt) : NaN;
   const eventMs = Number.isFinite(collectedMs) ? collectedMs : timestamp;
-  const expiresAt = (data.isResubmit ? timestamp : eventMs) + 86_400_000;
+  const resubmitBaseMs = Number.isFinite(correctedMs) ? correctedMs : timestamp;
+  const expiresAt = (data.isResubmit ? resubmitBaseMs : eventMs) + 86_400_000;
   const now = Date.now();
   const alreadyExpired = expiresAt <= now;
   const payload = { request_id: requestId, phone: normalizePhoneTo62(data.phone), text: buildCollectionMessage(data.ownerName, BigInt(data.nominal), data.officerName, data.collectedAt || new Date(timestamp).toISOString(), data.isResubmit, data.branchName), kind: 'text', expires_at: expiresAt };
@@ -116,6 +119,7 @@ export async function sendWhatsAppNotification(
   options?: {
     collectionId?: string;
     collectedAt?: string;
+    correctedAt?: string;
     isResubmit?: boolean;
     branchName?: string;
     branchId?: string;

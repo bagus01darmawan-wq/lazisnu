@@ -304,6 +304,7 @@ describe('flush koreksi (sync.ts)', () => {
       nominal: 75000,
       alasan_resubmit: 'salah input nominal sebelumnya',
       operation_id: 'corr-server-1',
+      corrected_at: '2026-08-24T02:00:00.000Z',
     });
     expect(result.corrections_synced).toBe(1);
     expect(correctionQueue.getQueueCount()).toBe(0);
@@ -409,10 +410,14 @@ describe('integrasi koreksi offline dengan store riwayat', () => {
     });
     expect(result.queued).toBe(true);
     const sentId = resubmit.mock.calls[0]?.[1].operation_id;
+    const sentCorrectedAt = resubmit.mock.calls[0]?.[1].corrected_at;
     expect(sentId).toBeTruthy();
+    expect(sentCorrectedAt).toBeTruthy();
     expect(first(correctionQueue.getQueue()).correction_id).toBe(sentId);
+    expect(first(correctionQueue.getQueue()).created_at).toBe(sentCorrectedAt);
     await syncService.autoSync();
     expect(resubmit.mock.calls[1]?.[1].operation_id).toBe(sentId);
+    expect(resubmit.mock.calls[1]?.[1].corrected_at).toBe(sentCorrectedAt);
     expect(correctionQueue.getQueueCount()).toBe(0);
   });
 

@@ -73,6 +73,8 @@ const PERMANENT_CORRECTION_ERROR_CODES = new Set([
   'ASSIGNMENT_INVALID',
   'FORBIDDEN',
   'VALIDATION_ERROR',
+  'CORRECTION_WINDOW_EXPIRED',
+  'QR_ALREADY_SUBMITTED',
 ]);
 
 // Penolakan nyata memerlukan pemeriksaan petugas/admin. Tidak ada kode penolakan
@@ -120,6 +122,7 @@ const flushCorrectionsInternal = async (): Promise<{synced: number; failed: numb
         nominal: item.nominal_baru,
         alasan_resubmit: item.alasan_resubmit,
         operation_id: item.correction_id,
+        corrected_at: item.created_at,
       });
 
       if (response.success) {

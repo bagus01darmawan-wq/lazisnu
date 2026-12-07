@@ -262,6 +262,7 @@ export const collections = pgTable('collections', {
   alasanResubmit: text('alasan_resubmit'),
   correctionOperationId: varchar('correction_operation_id', { length: 100 }),
   correctionSourceId: uuid('correction_source_id'),
+  correctedAt: timestamp('corrected_at'),
   offlinePayloadHash: varchar('offline_payload_hash', { length: 64 }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),

@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, sql } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { db } from '../config/database';
 import * as schema from '../database/schema';
 import { logger } from '../config/logger';
@@ -17,11 +17,14 @@ import { sendWhatsAppNotification } from './whatsapp';
  *
  * Kandidat dibatasi ketat agar pemindai tidak menghidupkan pesan lama:
  * - hanya urutan penjemputan terbaru per assignment+kaleng (getLatest…),
- *   dan hanya urutan pertama — kandidat hasil koreksi (sequence > 1)
- *   ditunda ke GW-05;
- * - nominal > 0 (penjemputan awal Rp0 memang tidak memicu WA);
- * - deadline ucapan `collectedAt + 24 jam` masih di masa depan (GW-03),
- *   sehingga riwayat lama tidak pernah terkirim ulang;
+ *   termasuk hasil koreksi (sequence > 1, GW-05) — nominal lama yang sudah
+ *   digantikan tidak pernah dikirim ulang;
+ * - nominal > 0 (penjemputan awal Rp0 tidak memicu WA; koreksi Rp0 juga
+ *   sengaja tidak memicu WA sesuai keputusan pemilik pada GW-05);
+ * - deadline pesan masih di masa depan: `collectedAt + 24 jam` untuk
+ *   urutan pertama (GW-03), `correctedAt + 24 jam` untuk hasil koreksi
+ *   (GW-05, fallback submittedAt untuk baris lama), sehingga riwayat lama
+ *   tidak pernah terkirim ulang;
  * - belum ada baris notifikasi `collection_receipt` untuk penjemputan itu.
  *
  * Pembuatan tugas memakai ID deterministik yang sudah ada
@@ -48,6 +51,8 @@ export interface ReconcileWhatsappResult {
 interface CandidateRow {
   collectionId: string;
   collectedAt: Date;
+  correctedAt: Date | null;
+  submittedAt: Date | null;
   nominal: bigint | number | string;
   ownerWhatsapp: string | null;
   ownerName: string | null;
@@ -65,9 +70,12 @@ export function isValidReconcilerPhone(phone: string | null | undefined): boolea
 
 /** Pemeriksaan kedua di memori di luar filter SQL — pertahanan berlapis. */
 export function isEligibleCandidate(row: CandidateRow, now: Date): boolean {
-  if (row.submitSequence !== 1) return false;
+  if (row.submitSequence < 1) return false;
   if (!(Number(row.nominal) > 0)) return false;
-  if (row.collectedAt.getTime() + 86_400_000 <= now.getTime()) return false;
+  const deadlineBase = row.submitSequence > 1
+    ? (row.correctedAt ?? row.submittedAt ?? row.collectedAt)
+    : row.collectedAt;
+  if (deadlineBase.getTime() + 86_400_000 <= now.getTime()) return false;
   return isValidReconcilerPhone(row.ownerWhatsapp);
 }
 
@@ -90,6 +98,8 @@ export async function reconcileMissingWhatsappNotifications(
     .select({
       collectionId: schema.collections.id,
       collectedAt: schema.collections.collectedAt,
+      correctedAt: schema.collections.correctedAt,
+      submittedAt: schema.collections.submittedAt,
       nominal: schema.collections.nominal,
       ownerWhatsapp: schema.cans.ownerWhatsapp,
       ownerName: schema.cans.ownerName,
@@ -104,36 +114,24 @@ export async function reconcileMissingWhatsappNotifications(
     .leftJoin(schema.branches, eq(schema.cans.branchId, schema.branches.id))
     .where(and(
       getLatestCollectionCondition(),
-      eq(schema.collections.submitSequence, 1),
       eq(schema.collections.syncStatus, 'COMPLETED'),
       sql`${schema.collections.nominal} > 0`,
-      gt(schema.collections.collectedAt, deadlineCutoff),
+      // Deadline pesan di masa depan: collectedAt+24 jam untuk urutan
+      // pertama; correctedAt (fallback submittedAt) + 24 jam untuk koreksi.
+      sql`coalesce(case when ${schema.collections.submitSequence} > 1 then ${schema.collections.correctedAt} else ${schema.collections.collectedAt} end, ${schema.collections.submittedAt}, ${schema.collections.collectedAt}) > ${deadlineCutoff}`,
       NO_NOTIFICATION_SQL,
     ))
     .orderBy(asc(schema.collections.collectedAt))
     .limit(limit);
-
-  // Kandidat hasil koreksi yang belum memiliki notifikasi: hanya dihitung
-  // dan dilaporkan pada tahap ini; pengirimannya menunggu kontrak
-  // `corrected_at` pada GW-05.
-  const deferredRows = await db.query.collections.findMany({
-    where: and(
-      getLatestCollectionCondition(),
-      sql`${schema.collections.submitSequence} > 1`,
-      eq(schema.collections.syncStatus, 'COMPLETED'),
-      sql`${schema.collections.nominal} > 0`,
-      gt(schema.collections.collectedAt, deadlineCutoff),
-      NO_NOTIFICATION_SQL,
-    ),
-    columns: { id: true },
-  });
 
   const result: ReconcileWhatsappResult = {
     candidates: 0,
     enqueued: 0,
     failed: 0,
     skippedInvalidPhone: 0,
-    deferredCorrections: deferredRows.length,
+    // Dipertahankan untuk kompatibilitas respons endpoint; sejak GW-05
+    // kandidat koreksi ikut dipulihkan, tidak lagi ditunda.
+    deferredCorrections: 0,
     dryRun,
   };
 
@@ -149,6 +147,8 @@ export async function reconcileMissingWhatsappNotifications(
       await sendNotification(row.ownerWhatsapp!, row.ownerName ?? '', BigInt(row.nominal), row.officerName || 'Petugas Lazisnu', {
         collectionId: row.collectionId,
         collectedAt: row.collectedAt.toISOString(),
+        correctedAt: row.submitSequence > 1 ? (row.correctedAt ?? row.submittedAt)?.toISOString() : undefined,
+        isResubmit: row.submitSequence > 1,
         branchId: row.branchId ?? undefined,
         branchName: row.branchName ?? undefined,
       });

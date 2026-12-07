@@ -6,6 +6,8 @@ function candidateRow(overrides: Record<string, unknown> = {}) {
   return {
     collectionId: '11111111-1111-4111-8111-111111111111',
     collectedAt: new Date('2026-12-07T06:00:00.000Z'),
+    correctedAt: null,
+    submittedAt: new Date('2026-12-07T06:00:00.000Z'),
     nominal: 50000n,
     ownerWhatsapp: '081234567890',
     ownerName: 'Pemilik Uji',
@@ -65,7 +67,7 @@ describe('rekonsiliasi WA hilang (GW-04)', () => {
     jest.dontMock('../collectionSubmission');
   });
 
-  it('mengirim kandidat normal yang belum memiliki tugas dan menghitung koreksi tertunda', async () => {
+  it('mengirim kandidat normal yang belum memiliki tugas', async () => {
     deferredRows = [{ id: 'deferred-1' }, { id: 'deferred-2' }];
     const sender = jest.fn(async () => ({ id: 'job-1' })) as any;
 
@@ -79,7 +81,7 @@ describe('rekonsiliasi WA hilang (GW-04)', () => {
       enqueued: 1,
       failed: 0,
       skippedInvalidPhone: 0,
-      deferredCorrections: 2,
+      deferredCorrections: 0,
       dryRun: false,
     });
     expect(sender).toHaveBeenCalledWith(
@@ -151,9 +153,45 @@ describe('rekonsiliasi WA hilang (GW-04)', () => {
     expect(result.enqueued).toBe(1);
   });
 
-  it('isEligibleCandidate menolak sequence koreksi, deadline lewat, dan nominal nol', () => {
+  it('GW-05: kandidat koreksi dikirim sebagai resubmit dengan correctedAt tersimpan', async () => {
+    candidateRows = [candidateRow({
+      collectionId: '44444444-4444-4444-8444-444444444444',
+      submitSequence: 2,
+      correctedAt: new Date('2026-12-07T10:00:00.000Z'),
+      submittedAt: new Date('2026-12-07T11:00:00.000Z'),
+    })];
+    const sender = jest.fn(async () => ({ id: 'job-correction' })) as any;
+
+    const result = await service.reconcileMissingWhatsappNotifications({
+      now: NOW,
+      sendNotification: sender,
+    });
+
+    expect(result.enqueued).toBe(1);
+    expect(sender).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        collectionId: '44444444-4444-4444-8444-444444444444',
+        isResubmit: true,
+        correctedAt: '2026-12-07T10:00:00.000Z',
+      }),
+    );
+  });
+
+  it('isEligibleCandidate: deadline koreksi dari correctedAt, deadline lewat dan nominal nol ditolak', () => {
     expect(service.isEligibleCandidate(candidateRow() as any, NOW)).toBe(true);
-    expect(service.isEligibleCandidate(candidateRow({ submitSequence: 2 }) as any, NOW)).toBe(false);
+    expect(service.isEligibleCandidate(candidateRow({
+      submitSequence: 2,
+      correctedAt: new Date('2026-12-07T10:00:00.000Z'),
+    }) as any, NOW)).toBe(true);
+    expect(service.isEligibleCandidate(candidateRow({
+      submitSequence: 2,
+      correctedAt: new Date('2026-12-06T10:00:00.000Z'),
+      submittedAt: new Date('2026-12-06T10:00:00.000Z'),
+    }) as any, NOW)).toBe(false);
     expect(service.isEligibleCandidate(candidateRow({ nominal: 0n }) as any, NOW)).toBe(false);
     expect(service.isEligibleCandidate(
       candidateRow({ collectedAt: new Date('2026-12-06T11:00:00.000Z') }) as any,

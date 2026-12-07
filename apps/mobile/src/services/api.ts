@@ -715,7 +715,7 @@ export const collectionService = {
 
   resubmitCollection: async (
     id: string,
-    data: {nominal: number; alasan_resubmit: string; operation_id?: string},
+    data: {nominal: number; alasan_resubmit: string; operation_id?: string; corrected_at?: string},
   ): Promise<
     ApiResponse<{id: string; submit_sequence: number; whatsapp_status: string; message: string}>
   > => {

@@ -164,6 +164,36 @@ describe('identitas notifikasi gateway', () => {
     nowSpy.mockRestore();
   });
 
+  it('GW-05: deadline resubmit memakai correctedAt, bukan timestamp job/sinkron', async () => {
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-04T09:00:00.000Z'));
+    const jobTimestamp = Date.parse('2026-12-04T08:00:00.000Z');
+
+    const payload = await gateway.prepareGatewayNotification('collection-job-1', jobTimestamp, {
+      ...data,
+      collectedAt: '2026-12-01T08:00:00.000Z',
+      correctedAt: '2026-12-04T07:00:00.000Z',
+      isResubmit: true,
+    });
+
+    expect(payload.expires_at).toBe(Date.parse('2026-12-05T07:00:00.000Z'));
+    expect(savedNotification?.status).toBe('PENDING');
+    nowSpy.mockRestore();
+  });
+
+  it('GW-05: resubmit tanpa correctedAt memakai timestamp job sebagai fallback', async () => {
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-04T09:00:00.000Z'));
+    const jobTimestamp = Date.parse('2026-12-04T08:00:00.000Z');
+
+    const payload = await gateway.prepareGatewayNotification('collection-job-1', jobTimestamp, {
+      ...data,
+      collectedAt: '2026-12-01T08:00:00.000Z',
+      isResubmit: true,
+    });
+
+    expect(payload.expires_at).toBe(jobTimestamp + 86_400_000);
+    nowSpy.mockRestore();
+  });
+
   it('GW-03: tanpa collectedAt, deadline memakai timestamp job sebagai fallback', async () => {
     const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-04T09:00:00.000Z'));
     const jobTimestamp = Date.parse('2026-12-04T08:00:00.000Z');

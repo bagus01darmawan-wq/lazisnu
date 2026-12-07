@@ -142,6 +142,9 @@ export const resubmitSchema = z.object({
   nominal: z.number().min(0),
   alasan_resubmit: z.string().min(5, "Alasan resubmit minimal 5 karakter"),
   operation_id: z.string().min(1).max(100).optional(),
+  // GW-05: waktu koreksi dicatat di HP. Opsional untuk kompatibilitas
+  // aplikasi lama; bila tidak ada, server memakai waktu penerimaan.
+  corrected_at: z.string().datetime().optional(),
 }).strict();
 
 export const skipAssignmentSchema = z.object({
