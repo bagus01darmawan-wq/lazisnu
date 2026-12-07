@@ -78,11 +78,30 @@ export function gatewayRequestId(jobId: string): string {
 export async function prepareGatewayNotification(jobId: string, timestamp: number, data: { phone: string; ownerName: string; nominal: string | number | bigint; officerName: string; branchId?: string; collectionId?: string; collectedAt?: string; isResubmit?: boolean; branchName?: string }) {
   if (!data.branchId) throw new Error('Gateway notification branch missing');
   const requestId = gatewayRequestId(jobId);
-  const payload = { request_id: requestId, phone: normalizePhoneTo62(data.phone), text: buildCollectionMessage(data.ownerName, BigInt(data.nominal), data.officerName, data.collectedAt || new Date(timestamp).toISOString(), data.isResubmit, data.branchName), kind: 'text', expires_at: timestamp + 86_400_000 };
+  // GW-03: batas ucapan normal dihitung dari waktu penjemputan di HP
+  // (collectedAt), bukan dari waktu job dibuat — termasuk sinkronisasi
+  // offline yang terlambat. Pesan koreksi/resubmit memakai timestamp job
+  // (waktu koreksi masuk sistem) sebagai dasarnya, sesuai GW-05.
+  // `timestamp` adalah waktu pembuatan job BullMQ dan tidak berubah pada
+  // retry, jadi payload — termasuk expires_at — stabil antar-percobaan.
+  const collectedMs = data.collectedAt ? Date.parse(data.collectedAt) : NaN;
+  const eventMs = Number.isFinite(collectedMs) ? collectedMs : timestamp;
+  const expiresAt = (data.isResubmit ? timestamp : eventMs) + 86_400_000;
+  const now = Date.now();
+  const alreadyExpired = expiresAt <= now;
+  const payload = { request_id: requestId, phone: normalizePhoneTo62(data.phone), text: buildCollectionMessage(data.ownerName, BigInt(data.nominal), data.officerName, data.collectedAt || new Date(timestamp).toISOString(), data.isResubmit, data.branchName), kind: 'text', expires_at: expiresAt };
   const payloadHash = createHash('sha256').update(JSON.stringify([data.branchId, payload])).digest('hex');
-  await db.insert(schema.notifications).values({ collectionId: data.collectionId ?? null, recipientPhone: payload.phone, recipientName: data.ownerName, messageTemplate: 'collection_receipt', messageContent: payload.text, status: 'PENDING', gatewayRequestId: requestId, gatewayBranchId: data.branchId, gatewayPayloadHash: payloadHash, gatewayDeliveryStatus: 'waiting' }).onConflictDoNothing({ target: schema.notifications.gatewayRequestId });
-  const existing = await db.query.notifications.findFirst({ where: eq(schema.notifications.gatewayRequestId, requestId), columns: { gatewayPayloadHash: true } });
+  await db.insert(schema.notifications).values({ collectionId: data.collectionId ?? null, recipientPhone: payload.phone, recipientName: data.ownerName, messageTemplate: 'collection_receipt', messageContent: payload.text, status: alreadyExpired ? 'FAILED' : 'PENDING', gatewayRequestId: requestId, gatewayBranchId: data.branchId, gatewayPayloadHash: payloadHash, gatewayDeliveryStatus: alreadyExpired ? 'expired' : 'waiting', gatewayCheckedAt: alreadyExpired ? new Date(now) : null }).onConflictDoNothing({ target: schema.notifications.gatewayRequestId });
+  const existing = await db.query.notifications.findFirst({ where: eq(schema.notifications.gatewayRequestId, requestId), columns: { gatewayPayloadHash: true, gatewayDeliveryStatus: true } });
   if (existing?.gatewayPayloadHash !== payloadHash) throw new Error('Gateway request identity conflicts with existing notification');
+  // Baris yang dibuat sebelum deadline (atau oleh versi lama) ditandai
+  // kedaluwarsa saat persiapan ulang melewati batas — kecuali gateway
+  // sudah memberi bukti lebih kuat dari 'waiting'.
+  if (alreadyExpired && (!existing.gatewayDeliveryStatus || existing.gatewayDeliveryStatus === 'waiting')) {
+    await db.update(schema.notifications)
+      .set({ status: 'FAILED', gatewayDeliveryStatus: 'expired', gatewayCheckedAt: new Date(now) })
+      .where(eq(schema.notifications.gatewayRequestId, requestId));
+  }
   return payload;
 }
 

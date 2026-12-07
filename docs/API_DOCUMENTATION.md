@@ -1072,6 +1072,14 @@ tetap ada: `total_sent` adalah hitungan status DB `SENT` — termasuk
 `submitted`, ditampilkan UI sebagai “Pengiriman sudah diproses” — dan
 `success_rate` tetap rasio `SENT` dari yang selesai.
 
+Batas kirim ucapan normal adalah `collected_at + 24 jam` (GW-03) —
+waktu penjemputan di HP, bukan waktu sinkronisasi/job — dan dikirim ke
+gateway sebagai `expires_at` absolut yang sama pada setiap retry. Bila
+batas itu sudah lewat saat notifikasi disiapkan, barisnya ditandai
+`expired`/`FAILED` dan tidak dikirim; transaksi koleksi tetap tersimpan.
+Pesan koreksi/resubmit memakai waktu koreksi masuk sistem sebagai dasar
+batasnya (GW-05).
+
 ### 4.19 Tutup Siklus + Rollout (C1-T12)
 
 Atribusi uang = periode assignment (§2.2, lihat catatan §5.2). Cron: robot
