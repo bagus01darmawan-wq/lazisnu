@@ -12,6 +12,7 @@ import { periodKey } from '../services/periodCalendar';
 import { preparePeriodDraft } from '../services/periodDrafts';
 import { sweepNotifs } from '../services/notifications';
 import { sweepQrPdfs, DEFAULT_QR_RETENTION_DAYS } from '../services/r2Cleanup';
+import { reconcileMissingWhatsappNotifications } from '../services/whatsappReconciliation';
 import { sendSuccess, sendError, sendInternalError } from '../utils/response';
 import { insertActivityLog } from '../services/auditLogService';
 import { isAppError } from '../utils/AppError';
@@ -26,6 +27,13 @@ const cleanupQrPdfsSchema = z.object({
   retention_days: z.number().int().min(1).max(365).optional(),
   /** true = hanya laporkan, jangan hapus. Berguna untuk uji coba pertama. */
   dry_run: z.boolean().optional(),
+});
+
+const reconcileWhatsappSchema = z.object({
+  /** true = hanya hitung kandidat, jangan membuat tugas WA. */
+  dry_run: z.boolean().optional(),
+  /** Batas kandidat per jalan (service menjepit ke 1–500). */
+  limit: z.number().int().min(1).max(500).optional(),
 });
 
 export async function schedulerRoutes(fastify: FastifyInstance) {
@@ -419,6 +427,62 @@ export async function schedulerRoutes(fastify: FastifyInstance) {
         capped: result.capped,
         dry_run: result.dry_run,
         default_retention_days: DEFAULT_QR_RETENTION_DAYS,
+      });
+    } catch (error: unknown) {
+      if (error instanceof z.ZodError) {
+        return sendError(reply, 400, 'VALIDATION_ERROR', 'Input tidak valid', error.issues);
+      }
+      return sendInternalError(reply, error, fastify.log);
+    }
+  });
+
+  // POST /scheduler/rekonsiliasi-whatsapp (GW-04)
+  // Memindai transaksi penjemputan tersimpan yang belum memiliki tugas WA
+  // (antara lain karena pembuatan job gagal sesudah transaksi commit) dan
+  // membuat tugasnya lewat jalur pengiriman yang sama. Hanya urutan pertama
+  // yang dikirim pada tahap ini; kandidat hasil koreksi dihitung terpisah
+  // (deferred_corrections) menunggu kontrak corrected_at GW-05.
+  //
+  // JADWAL CRON (zona WIB) — setiap 5 menit:
+  //   */5 * * * * /opt/lazisnu/scripts/rekonsiliasi-whatsapp.sh
+  // Uji coba pertama (tidak membuat tugas):
+  //   bash scripts/rekonsiliasi-whatsapp.sh dry
+  fastify.post('/rekonsiliasi-whatsapp', async (request, reply) => {
+    try {
+      const body = reconcileWhatsappSchema.parse(request.body ?? {});
+      const result = await reconcileMissingWhatsappNotifications({
+        dryRun: body.dry_run ?? false,
+        limit: body.limit,
+      });
+
+      if (!result.dryRun && (result.enqueued > 0 || result.failed > 0)) {
+        try {
+          await insertActivityLog({
+            userId: null,
+            officerId: null,
+            actionType: 'SCHEDULER_WHATSAPP_RECONCILIATION',
+            entityType: 'system',
+            entityId: null,
+            oldData: null,
+            newData: { ...result },
+            ipAddress: request.ip,
+            userAgent: request.headers['user-agent'] || null,
+          });
+        } catch (err) {
+          request.log.error({ err }, 'SCHEDULER_WHATSAPP_RECONCILIATION audit log failed');
+        }
+      }
+      if (result.failed > 0) {
+        request.log.warn({ result }, 'Rekonsiliasi WA: sebagian kandidat gagal dibuat tugasnya dan akan dicoba pada jalan berikut');
+      }
+
+      return sendSuccess(reply, {
+        candidates: result.candidates,
+        enqueued: result.enqueued,
+        failed: result.failed,
+        skipped_invalid_phone: result.skippedInvalidPhone,
+        deferred_corrections: result.deferredCorrections,
+        dry_run: result.dryRun,
       });
     } catch (error: unknown) {
       if (error instanceof z.ZodError) {

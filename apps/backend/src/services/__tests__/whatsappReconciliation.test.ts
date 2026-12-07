@@ -1,0 +1,172 @@
+import { sql } from 'drizzle-orm';
+
+const NOW = new Date('2026-12-07T12:00:00.000Z');
+
+function candidateRow(overrides: Record<string, unknown> = {}) {
+  return {
+    collectionId: '11111111-1111-4111-8111-111111111111',
+    collectedAt: new Date('2026-12-07T06:00:00.000Z'),
+    nominal: 50000n,
+    ownerWhatsapp: '081234567890',
+    ownerName: 'Pemilik Uji',
+    branchId: '22222222-2222-4222-8222-222222222222',
+    branchName: 'Ranting Uji',
+    officerName: 'Petugas Uji',
+    submitSequence: 1,
+    ...overrides,
+  };
+}
+
+describe('rekonsiliasi WA hilang (GW-04)', () => {
+  let candidateRows: ReturnType<typeof candidateRow>[];
+  let deferredRows: Array<{ id: string }>;
+  let mockDb: {
+    select: jest.Mock;
+    query: { collections: { findMany: jest.Mock } };
+  };
+  let service: typeof import('../whatsappReconciliation');
+
+  beforeEach(() => {
+    jest.resetModules();
+    candidateRows = [candidateRow()];
+    deferredRows = [];
+
+    const builder: Record<string, jest.Mock> = {};
+    for (const method of ['from', 'innerJoin', 'leftJoin', 'where', 'orderBy']) {
+      builder[method] = jest.fn(() => builder);
+    }
+    builder.limit = jest.fn(async () => candidateRows);
+
+    mockDb = {
+      select: jest.fn(() => builder),
+      query: {
+        collections: {
+          findMany: jest.fn(async () => deferredRows),
+        },
+      },
+    };
+
+    jest.doMock('../../config/database', () => ({ db: mockDb }));
+    jest.doMock('../../config/logger', () => ({
+      logger: { warn: jest.fn(), info: jest.fn(), error: jest.fn(), debug: jest.fn() },
+    }));
+    jest.doMock('../whatsapp', () => ({ sendWhatsAppNotification: jest.fn() }));
+    jest.doMock('../collectionSubmission', () => ({
+      getLatestCollectionCondition: jest.fn(() => sql`true`),
+    }));
+
+    service = require('../whatsappReconciliation') as typeof import('../whatsappReconciliation');
+  });
+
+  afterEach(() => {
+    jest.dontMock('../../config/database');
+    jest.dontMock('../../config/logger');
+    jest.dontMock('../whatsapp');
+    jest.dontMock('../collectionSubmission');
+  });
+
+  it('mengirim kandidat normal yang belum memiliki tugas dan menghitung koreksi tertunda', async () => {
+    deferredRows = [{ id: 'deferred-1' }, { id: 'deferred-2' }];
+    const sender = jest.fn(async () => ({ id: 'job-1' })) as any;
+
+    const result = await service.reconcileMissingWhatsappNotifications({
+      now: NOW,
+      sendNotification: sender,
+    });
+
+    expect(result).toEqual({
+      candidates: 1,
+      enqueued: 1,
+      failed: 0,
+      skippedInvalidPhone: 0,
+      deferredCorrections: 2,
+      dryRun: false,
+    });
+    expect(sender).toHaveBeenCalledWith(
+      '081234567890',
+      'Pemilik Uji',
+      50000n,
+      'Petugas Uji',
+      expect.objectContaining({
+        collectionId: '11111111-1111-4111-8111-111111111111',
+        collectedAt: '2026-12-07T06:00:00.000Z',
+        branchId: '22222222-2222-4222-8222-222222222222',
+        branchName: 'Ranting Uji',
+      }),
+    );
+  });
+
+  it('dry_run tidak membuat tugas apa pun', async () => {
+    const sender = jest.fn(async () => ({ id: 'job-1' })) as any;
+
+    const result = await service.reconcileMissingWhatsappNotifications({
+      now: NOW,
+      dryRun: true,
+      sendNotification: sender,
+    });
+
+    expect(result.candidates).toBe(1);
+    expect(result.enqueued).toBe(0);
+    expect(result.dryRun).toBe(true);
+    expect(sender).not.toHaveBeenCalled();
+  });
+
+  it('nomor tidak valid dilewati dan dihitung, petugas lain tetap diproses', async () => {
+    candidateRows = [
+      candidateRow({ ownerWhatsapp: '123' }),
+      candidateRow({
+        collectionId: '33333333-3333-4333-8333-333333333333',
+        ownerWhatsapp: '+62 812-3456-7890',
+      }),
+    ];
+    const sender = jest.fn(async () => ({ id: 'job-1' })) as any;
+
+    const result = await service.reconcileMissingWhatsappNotifications({
+      now: NOW,
+      sendNotification: sender,
+    });
+
+    expect(result.skippedInvalidPhone).toBe(1);
+    expect(result.candidates).toBe(1);
+    expect(result.enqueued).toBe(1);
+    expect(sender).toHaveBeenCalledTimes(1);
+  });
+
+  it('kegagalan satu kandidat tidak menghentikan kandidat berikutnya', async () => {
+    candidateRows = [
+      candidateRow({ collectionId: '11111111-1111-4111-8111-111111111111' }),
+      candidateRow({ collectionId: '33333333-3333-4333-8333-333333333333' }),
+    ];
+    const sender = jest.fn()
+      .mockRejectedValueOnce(new Error('Redis tidak tersedia'))
+      .mockResolvedValueOnce({ id: 'job-2' }) as any;
+
+    const result = await service.reconcileMissingWhatsappNotifications({
+      now: NOW,
+      sendNotification: sender,
+    });
+
+    expect(result.candidates).toBe(2);
+    expect(result.failed).toBe(1);
+    expect(result.enqueued).toBe(1);
+  });
+
+  it('isEligibleCandidate menolak sequence koreksi, deadline lewat, dan nominal nol', () => {
+    expect(service.isEligibleCandidate(candidateRow() as any, NOW)).toBe(true);
+    expect(service.isEligibleCandidate(candidateRow({ submitSequence: 2 }) as any, NOW)).toBe(false);
+    expect(service.isEligibleCandidate(candidateRow({ nominal: 0n }) as any, NOW)).toBe(false);
+    expect(service.isEligibleCandidate(
+      candidateRow({ collectedAt: new Date('2026-12-06T11:00:00.000Z') }) as any,
+      NOW,
+    )).toBe(false);
+  });
+
+  it('isValidReconcilerPhone menerima format lokal dan internasional yang masuk akal', () => {
+    expect(service.isValidReconcilerPhone('081234567890')).toBe(true);
+    expect(service.isValidReconcilerPhone('+62 812-3456-7890')).toBe(true);
+    expect(service.isValidReconcilerPhone('6281234567890')).toBe(true);
+    expect(service.isValidReconcilerPhone('')).toBe(false);
+    expect(service.isValidReconcilerPhone(null)).toBe(false);
+    expect(service.isValidReconcilerPhone('123')).toBe(false);
+  });
+});
