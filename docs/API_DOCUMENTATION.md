@@ -1077,8 +1077,17 @@ waktu penjemputan di HP, bukan waktu sinkronisasi/job — dan dikirim ke
 gateway sebagai `expires_at` absolut yang sama pada setiap retry. Bila
 batas itu sudah lewat saat notifikasi disiapkan, barisnya ditandai
 `expired`/`FAILED` dan tidak dikirim; transaksi koleksi tetap tersimpan.
-Pesan koreksi/resubmit memakai waktu koreksi masuk sistem sebagai dasar
-batasnya (GW-05).
+Pesan koreksi/resubmit memakai waktu koreksi dicatat di HP
+(`corrected_at`) sebagai dasar batasnya (GW-05).
+
+Tujuan pesan dibekukan sebagai snapshot penerima pada baris
+penjemputan/koreksi saat transaksi dibuat (GW-06,
+`recipient_phone_snapshot`/`recipient_name_snapshot`): pengirim pertama
+dan rekonsiliasi memakai snapshot itu — bukan profil kaleng terkini —
+sedangkan baris koreksi membekukan profil terkini pada saat koreksi
+dibuat. Snapshot kosong berarti pesan peristiwa itu sengaja tidak
+dikirim dan tidak dihidupkan kembali oleh perbaikan profil kemudian
+hari.
 
 ### 4.19 Tutup Siklus + Rollout (C1-T12)
 

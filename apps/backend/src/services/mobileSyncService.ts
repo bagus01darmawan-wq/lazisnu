@@ -372,10 +372,14 @@ async function processSyncItem(
   ]);
 
   // Nominal Rp 0 tidak memicu WA ke pemilik — cukup dicatat sistem.
-  if (can?.ownerWhatsapp && item.nominal > 0) {
+  // GW-06: tujuan memakai snapshot penerima dari transaksi penjemputan,
+  // bukan profil terkini; fallback profil hanya untuk baris lama.
+  const recipientPhone = collection.recipientPhoneSnapshot ?? can?.ownerWhatsapp;
+  const recipientName = collection.recipientNameSnapshot ?? can?.ownerName ?? '';
+  if (can && recipientPhone && item.nominal > 0) {
     try {
-      await sendWhatsAppNotification(can.ownerWhatsapp, can.ownerName, item.nominal, officer?.fullName || 'Petugas Lazisnu', {
-        collectionId: collection.id, 
+      await sendWhatsAppNotification(recipientPhone, recipientName, item.nominal, officer?.fullName || 'Petugas Lazisnu', {
+        collectionId: collection.id,
         collectedAt: item.collected_at,
         branchId: can.branchId,
         branchName: can.branch?.name

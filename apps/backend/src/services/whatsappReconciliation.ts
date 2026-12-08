@@ -26,6 +26,10 @@ import { sendWhatsAppNotification } from './whatsapp';
  *   (GW-05, fallback submittedAt untuk baris lama), sehingga riwayat lama
  *   tidak pernah terkirim ulang;
  * - belum ada baris notifikasi `collection_receipt` untuk penjemputan itu.
+ * - GW-06: tujuan dibaca dari snapshot penerima pada baris penjemputan,
+ *   bukan profil kaleng terkini — nomor kosong saat penjemputan tetap
+ *   dilewati walau profilnya kemudian diperbaiki, dan perubahan profil
+ *   sesudah penjemputan tidak mengalihkan pemulihan ke nomor baru.
  *
  * Pembuatan tugas memakai ID deterministik yang sudah ada
  * (jobId `collection-{collectionId}` dan gatewayRequestId turunannya),
@@ -53,6 +57,8 @@ interface CandidateRow {
   collectedAt: Date;
   correctedAt: Date | null;
   submittedAt: Date | null;
+  recipientPhoneSnapshot: string | null;
+  recipientNameSnapshot: string | null;
   nominal: bigint | number | string;
   ownerWhatsapp: string | null;
   ownerName: string | null;
@@ -68,6 +74,15 @@ export function isValidReconcilerPhone(phone: string | null | undefined): boolea
   return /^[1-9]\d{7,14}$/.test(normalizePhoneTo62(phone));
 }
 
+/** Penerima efektif: snapshot baris penjemputan; profil terkini hanya
+ * fallback untuk baris lama sebelum kolom snapshot terisi (null). */
+export function effectiveRecipient(row: CandidateRow): { phone: string; name: string } {
+  return {
+    phone: row.recipientPhoneSnapshot ?? row.ownerWhatsapp ?? '',
+    name: row.recipientNameSnapshot ?? row.ownerName ?? '',
+  };
+}
+
 /** Pemeriksaan kedua di memori di luar filter SQL — pertahanan berlapis. */
 export function isEligibleCandidate(row: CandidateRow, now: Date): boolean {
   if (row.submitSequence < 1) return false;
@@ -76,7 +91,7 @@ export function isEligibleCandidate(row: CandidateRow, now: Date): boolean {
     ? (row.correctedAt ?? row.submittedAt ?? row.collectedAt)
     : row.collectedAt;
   if (deadlineBase.getTime() + 86_400_000 <= now.getTime()) return false;
-  return isValidReconcilerPhone(row.ownerWhatsapp);
+  return isValidReconcilerPhone(effectiveRecipient(row).phone);
 }
 
 const NO_NOTIFICATION_SQL = sql`not exists (
@@ -100,6 +115,8 @@ export async function reconcileMissingWhatsappNotifications(
       collectedAt: schema.collections.collectedAt,
       correctedAt: schema.collections.correctedAt,
       submittedAt: schema.collections.submittedAt,
+      recipientPhoneSnapshot: schema.collections.recipientPhoneSnapshot,
+      recipientNameSnapshot: schema.collections.recipientNameSnapshot,
       nominal: schema.collections.nominal,
       ownerWhatsapp: schema.cans.ownerWhatsapp,
       ownerName: schema.cans.ownerName,
@@ -136,7 +153,8 @@ export async function reconcileMissingWhatsappNotifications(
   };
 
   for (const row of candidateRows as CandidateRow[]) {
-    if (!isValidReconcilerPhone(row.ownerWhatsapp)) {
+    const recipient = effectiveRecipient(row);
+    if (!isValidReconcilerPhone(recipient.phone)) {
       result.skippedInvalidPhone += 1;
       continue;
     }
@@ -144,7 +162,7 @@ export async function reconcileMissingWhatsappNotifications(
     result.candidates += 1;
     if (dryRun) continue;
     try {
-      await sendNotification(row.ownerWhatsapp!, row.ownerName ?? '', BigInt(row.nominal), row.officerName || 'Petugas Lazisnu', {
+      await sendNotification(recipient.phone, recipient.name, BigInt(row.nominal), row.officerName || 'Petugas Lazisnu', {
         collectionId: row.collectionId,
         collectedAt: row.collectedAt.toISOString(),
         correctedAt: row.submitSequence > 1 ? (row.correctedAt ?? row.submittedAt)?.toISOString() : undefined,
