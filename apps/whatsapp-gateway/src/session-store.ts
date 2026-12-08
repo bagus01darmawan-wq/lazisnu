@@ -14,6 +14,10 @@ type MappingAudit = { time: number; actor: string; branch: string; before: Assig
 type MappingState = { mappings: Mappings; ownership: Record<string, string>; revision: number; audit: MappingAudit[] };
 const MAX_AUDIT = 2000;
 const MAX_BYTES = 8 * 1024 * 1024;
+// GW-07: plafon antrean khusus, terpisah dari plafon file sesi di atas.
+export const QUEUE_MAX_JOBS = 10_000;
+export const QUEUE_MAX_BYTES = 32 * 1024 * 1024;
+const QUEUE_CAPACITY_WARNING_BYTES = Math.floor(QUEUE_MAX_BYTES * 0.7);
 type Recovery = { enabled: boolean; dirty: boolean; retired?: boolean; paused?: boolean };
 type DashboardPair = { actor: string; branch: string; slot: 'primary' | 'backup' };
 type Session = { credentials: ReturnType<typeof initAuthCreds>; keys: Record<string, Record<string, unknown>>; recovery?: Recovery; dashboardPair?: DashboardPair };
@@ -166,29 +170,39 @@ export async function openSessionStore(directory: string, encryptionKey: Buffer)
     }
   }
   const queuePath = path.join(root, '.gateway-queue');
+  let queueCapacityWarningSent = false;
   async function readQueue(): Promise<QueueJob[]> {
     let handle;
     try { handle = await open(queuePath, constants.O_RDONLY | constants.O_NOFOLLOW); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error; }
     try {
-      const info = await handle.stat(); if (!info.isFile() || info.size > MAX_BYTES || (info.mode & 0o077) !== 0) throw new Error('Invalid queue store');
+      const info = await handle.stat(); if (!info.isFile() || info.size > QUEUE_MAX_BYTES || (info.mode & 0o077) !== 0) throw new Error('Invalid queue store');
       const envelope = JSON.parse(await handle.readFile('utf8')) as { v: unknown; iv: string; tag: string; data: string };
       if (envelope.v !== 1 || typeof envelope.iv !== 'string' || typeof envelope.tag !== 'string' || typeof envelope.data !== 'string') throw new Error('Invalid queue store');
       const iv = Buffer.from(envelope.iv, 'base64'); const tag = Buffer.from(envelope.tag, 'base64');
       if (iv.length !== 12 || tag.length !== 16) throw new Error('Invalid queue store');
       const decipher = createDecipheriv('aes-256-gcm', key, iv); decipher.setAAD(Buffer.from('lazisnu-wa-queue:v1')); decipher.setAuthTag(tag);
       const plaintext = Buffer.concat([decipher.update(Buffer.from(envelope.data, 'base64')), decipher.final()]);
-      try { const data = JSON.parse(plaintext.toString('utf8')) as { jobs?: unknown }; if (!Array.isArray(data.jobs) || data.jobs.length > 1000) throw new Error('Invalid queue'); return data.jobs as QueueJob[]; }
+      try { const data = JSON.parse(plaintext.toString('utf8')) as { jobs?: unknown }; if (!Array.isArray(data.jobs) || data.jobs.length > QUEUE_MAX_JOBS) throw new Error('Invalid queue'); return data.jobs as QueueJob[]; }
       finally { plaintext.fill(0); }
     } finally { await handle.close(); }
   }
   async function saveQueue(jobs: QueueJob[]) {
-    if (jobs.length > 1000) throw new Error('Queue full');
+    if (jobs.length > QUEUE_MAX_JOBS) throw new Error('Queue full');
     const plaintext = Buffer.from(JSON.stringify({ jobs })); const iv = randomBytes(12); const cipher = createCipheriv('aes-256-gcm', key, iv);
     cipher.setAAD(Buffer.from('lazisnu-wa-queue:v1')); let encrypted: Buffer;
     try { encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]); } finally { plaintext.fill(0); }
     const data = JSON.stringify({ v: 1, iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: encrypted.toString('base64') });
-    if (Buffer.byteLength(data) > MAX_BYTES) throw new Error('Queue full');
+    const dataBytes = Buffer.byteLength(data);
+    if (dataBytes > QUEUE_MAX_BYTES) throw new Error('Queue full');
+    if (dataBytes >= QUEUE_CAPACITY_WARNING_BYTES) {
+      if (!queueCapacityWarningSent) {
+        queueCapacityWarningSent = true;
+        try { process.stderr.write(`Peringatan kapasitas file antrean gateway: bytes=${dataBytes} ambang=${QUEUE_CAPACITY_WARNING_BYTES} plafon=${QUEUE_MAX_BYTES}.\n`); } catch { /* diagnostik saja */ }
+      }
+    } else {
+      queueCapacityWarningSent = false;
+    }
     const temp = path.join(root, `.write-${randomUUID()}`); const handle = await open(temp, 'wx', 0o600);
     try { await handle.writeFile(data); await handle.sync(); await handle.close(); await rename(temp, queuePath); await syncDirectory(); }
     catch (error) { await handle.close().catch(() => {}); await unlink(temp).catch(() => {}); throw error; }

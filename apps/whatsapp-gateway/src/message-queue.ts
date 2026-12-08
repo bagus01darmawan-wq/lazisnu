@@ -14,6 +14,27 @@ type Manager = ReturnType<typeof createConnectionManager>;
 type Submission = { request_id: string; phone: string; text: string; kind: 'otp' | 'text'; expires_at: number };
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const terminal = (job: QueueJob) => ['submitted', 'unknown', 'expired', 'cancelled'].includes(job.status);
+// GW-07: retensi job terminal dihitung dari expires_at job itu sendiri.
+// Job teks dipertahankan 60 hari sesudah kedaluwarsa; payload OTP hanya
+// 5 detik sesudah kedaluwarsa karena memuat kode rahasia.
+export const TEXT_QUEUE_RETENTION_MS = 60 * 24 * 60 * 60_000;
+export const OTP_QUEUE_RETENTION_MS = 5_000;
+export const QUEUE_CAPACITY_WARNING_JOBS = 7_000;
+const PRUNE_BATCH_SIZE = 100;
+
+export function isPrunableQueueJob(job: QueueJob, now = Date.now()): boolean {
+  if (!terminal(job)) return false;
+  const retentionMs = job.kind === 'otp' ? OTP_QUEUE_RETENTION_MS : TEXT_QUEUE_RETENTION_MS;
+  return job.expires + retentionMs <= now;
+}
+
+/** Job layak hapus, paling tua lebih dulu; batas batch menjaga penghapusan bertahap. */
+export function selectPrunableQueueJobs(jobs: QueueJob[], now = Date.now(), limit = PRUNE_BATCH_SIZE): QueueJob[] {
+  return jobs
+    .filter((job) => isPrunableQueueJob(job, now))
+    .sort((a, b) => a.expires - b.expires || a.created - b.created || a.id.localeCompare(b.id))
+    .slice(0, Math.max(0, limit));
+}
 const visible = (job: QueueJob) => ({ id: job.id, kind: job.kind, status: job.status, created: job.created, expires: job.expires, recipient_masked: `••••${job.phone.slice(-4)}`,
   receipt: jobReceipt(job), receipt_tracking: job.attempts.some((item) => !!item.messageId),
   next_at: job.nextAt, event_seen: job.eventSeen, unknown: job.attempts.some((attempt) => attempt.result === 'unknown'),
@@ -26,7 +47,7 @@ function relevantChange(before: string, after: string) {
 }
 
 export function createMessageQueue(store: Store, manager: Manager, directory: BranchDirectory) {
-  const busy = new Set<string>(); const operations = new Set<Promise<void>>(); let stopped = false; let started = false; let timer: ReturnType<typeof setInterval> | undefined; let ticking = false;
+  const busy = new Set<string>(); const operations = new Set<Promise<void>>(); let stopped = false; let started = false; let timer: ReturnType<typeof setInterval> | undefined; let ticking = false; let capacityWarningSent = false;
   const receiptOperations = new Set<Promise<void>>();
   const unsubscribeObservation = manager.onReceiptObservation((sessionId, messageId, kind, traceId) => {
     if (stopped) {
@@ -56,6 +77,29 @@ export function createMessageQueue(store: Store, manager: Manager, directory: Br
   async function update(id: string, change: (job: QueueJob) => void) {
     return store.mutateQueue((jobs) => { const job = jobs.find((entry) => entry.id === id); if (job) change(job); });
   }
+  async function pruneOldJobs(now = Date.now(), snapshot?: QueueJob[]): Promise<number> {
+    const knownJobs = snapshot ?? await store.getQueue();
+    if (knownJobs.length >= QUEUE_CAPACITY_WARNING_JOBS) {
+      if (!capacityWarningSent) {
+        capacityWarningSent = true;
+        try { globalThis.process.stderr.write(`Peringatan kapasitas antrean gateway: jumlah=${knownJobs.length} ambang=${QUEUE_CAPACITY_WARNING_JOBS} plafon=10000.\n`); } catch { /* diagnostik saja */ }
+      }
+    } else {
+      capacityWarningSent = false;
+    }
+    if (!selectPrunableQueueJobs(knownJobs, now, 1).length) return 0;
+    let removed = 0;
+    await store.mutateQueue((jobs) => {
+      const prunable = selectPrunableQueueJobs(jobs, now);
+      if (!prunable.length) return 0;
+      const ids = new Set(prunable.map((job) => job.id));
+      jobs.splice(0, jobs.length, ...jobs.filter((job) => !ids.has(job.id)));
+      removed = prunable.length;
+      return removed;
+    });
+    return removed;
+  }
+
   async function late(id: string, attemptId: string, result: 'submitted' | 'unknown') {
     await update(id, (job) => {
       const attempt = job.attempts.find((item) => item.id === attemptId); if (!attempt) return;
@@ -153,7 +197,12 @@ export function createMessageQueue(store: Store, manager: Manager, directory: Br
   async function tick() {
     if (stopped || !started || ticking) return; ticking = true;
     try {
-      const now = Date.now(); const jobs = (await store.getQueue()).filter((job) => !terminal(job)).sort((a, b) => Number(b.kind === 'otp') - Number(a.kind === 'otp') || a.created - b.created);
+      const now = Date.now(); const allJobs = await store.getQueue();
+      // GW-07: bersihkan job terminal melewati retensinya, tertua lebih dulu
+      // dan hanya satu batch per tick. Kegagalan pemangkasan tidak boleh
+      // menghentikan pemrosesan job aktif.
+      await pruneOldJobs(now, allJobs).catch(() => {});
+      const jobs = allJobs.filter((job) => !terminal(job)).sort((a, b) => Number(b.kind === 'otp') - Number(a.kind === 'otp') || a.created - b.created);
       for (const job of jobs) {
         if (stopped) return;
         if (job.expires <= now) { await update(job.id, (current) => { if (!terminal(current)) current.status = 'expired'; }); continue; }
@@ -176,6 +225,8 @@ export function createMessageQueue(store: Store, manager: Manager, directory: Br
     async start() {
       if (started || stopped) return;
       await store.mutateQueue((jobs) => { for (const job of jobs) if (job.status === 'sending') { const last = job.attempts.at(-1); if (last?.result === 'running') { last.result = 'unknown'; last.finished = Date.now(); } job.status = job.direct ? 'unknown' : 'waiting_retry'; job.nextAt = job.direct ? 0 : Math.max(Date.now(), (last?.started ?? Date.now()) + 60_000); } });
+      if (stopped) return;
+      await pruneOldJobs().catch(() => {});
       if (stopped) return;
       started = true;
       timer = setInterval(() => { void tick().catch(() => {}); }, 1000); timer.unref(); void tick().catch(() => {});
