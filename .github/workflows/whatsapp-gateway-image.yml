@@ -44,7 +44,7 @@ jobs:
         working-directory: apps/whatsapp-gateway
         run: |
           npm run build
-          node --test test/recovery.test.mjs test/branch-directory.test.mjs test/ownership.test.mjs test/queue-api.test.mjs test/queue-shutdown.test.mjs test/startup-readiness.test.mjs
+          node --test test/recovery.test.mjs test/branch-directory.test.mjs test/ownership.test.mjs test/queue-api.test.mjs test/queue-retention.test.mjs test/queue-shutdown.test.mjs test/startup-readiness.test.mjs
       - name: Test isolated Compose recreate and health
         run: |
           bash scripts/test-staging-compose-config.sh

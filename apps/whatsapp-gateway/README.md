@@ -17,9 +17,10 @@ Backend dan gateway harus memakai token antrean yang sama. Token direktori ranti
 
 `202` berarti gateway menerima job, bukan bukti pesan terkirim. `submitted` berarti permintaan kirim selesai; hanya `server`, `delivered`, dan `read` yang merupakan receipt WhatsApp. Hasil yang belum dapat dipastikan ditandai `unknown`, bukan dianggap berhasil. Request ID dan isi payload harus tetap sama saat retry.
 
-Antrean gateway tersimpan terenkripsi, dibatasi 1.000 job dan 8 MiB, serta
-belum memiliki retensi/penghapusan otomatis; tinjau pengelolaan riwayat sebelum
-penggunaan produksi.
+Antrean gateway tersimpan terenkripsi, dibatasi 10.000 job dan 32 MiB.
+Job terminal dipangkas bertahap dari yang tertua: job teks 60 hari
+sesudah `expires_at`, job OTP 5 detik sesudah kedaluwarsa. Job aktif
+tidak pernah dipangkas oleh retensi ini.
 
 ## Build dan tes
 
