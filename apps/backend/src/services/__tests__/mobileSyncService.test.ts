@@ -99,7 +99,11 @@ describe('mobileSyncService syncCollectionsBatch', () => {
     (db.query.officers.findFirst as jest.Mock).mockResolvedValue({ fullName: 'Petugas Uji' });
     (db.transaction as jest.Mock).mockImplementation(async (cb) => cb());
     (validateAssignmentForSubmit as jest.Mock).mockResolvedValue({ periodYear: 2026, periodMonth: 5 });
-    (submitCollection as jest.Mock).mockResolvedValue({ id: 'srv-wa-1' });
+    (submitCollection as jest.Mock).mockResolvedValue({
+      id: 'srv-wa-1',
+      recipientPhoneSnapshot: '628111111111',
+      recipientNameSnapshot: 'Nama Beku',
+    });
 
     const { sendWhatsAppNotification } = jest.requireMock('../whatsapp') as {
       sendWhatsAppNotification: jest.Mock;
@@ -109,9 +113,10 @@ describe('mobileSyncService syncCollectionsBatch', () => {
 
     expect(result.succeeded).toBe(1);
     expect(sendWhatsAppNotification).toHaveBeenCalledTimes(1);
+    // GW-06: snapshot transaksi menang atas profil terkini yang berubah.
     expect(sendWhatsAppNotification).toHaveBeenCalledWith(
-      '6281234567890',
-      'Bpk Tes',
+      '628111111111',
+      'Nama Beku',
       50000,
       'Petugas Uji',
       expect.objectContaining({

@@ -190,6 +190,13 @@
       "when": 1796678803495,
       "tag": "0026_gw05_corrected_at",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796732975855,
+      "tag": "0027_gw06_recipient_snapshot",
+      "breakpoints": true
     }
   ]
 }

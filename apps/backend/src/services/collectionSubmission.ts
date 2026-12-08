@@ -436,6 +436,10 @@ export async function submitCollection(
     offlineId: data.offlineId,
     offlinePayloadHash: data.offlinePayloadHash,
     submitSequence: 1,
+    // GW-06: bekukan penerima dari baris kaleng yang sudah terkunci dalam
+    // transaksi ini — perubahan profil sesudah commit tidak mengubahnya.
+    recipientPhoneSnapshot: lockedCan.ownerWhatsapp,
+    recipientNameSnapshot: lockedCan.ownerName,
   }).returning();
 
   await tx.update(schema.assignments)
@@ -543,7 +547,7 @@ export async function resubmitCollection(
   if (input.operationId) {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${input.operationId}, 0))`);
   }
-  await lockCanRow(tx, oldCollection.canId);
+  const lockedCan = await lockCanRow(tx, oldCollection.canId);
 
   if (input.operationId) {
     const previous = await tx.query.collections.findFirst({
@@ -625,6 +629,10 @@ export async function resubmitCollection(
     correctionOperationId: input.operationId ?? null,
     correctionSourceId: input.operationId ? oldCollection.id : null,
     correctedAt,
+    // GW-06: baris koreksi membekukan profil terkini saat koreksi dibuat
+    // (dari baris yang terkunci), sesuai aturan pesan koreksi.
+    recipientPhoneSnapshot: lockedCan.ownerWhatsapp,
+    recipientNameSnapshot: lockedCan.ownerName,
     deviceInfo: oldCollection.deviceInfo,
     latitude: oldCollection.latitude,
     longitude: oldCollection.longitude,

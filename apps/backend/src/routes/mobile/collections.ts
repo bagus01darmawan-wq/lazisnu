@@ -224,15 +224,19 @@ export async function collectionsRoutes(fastify: FastifyInstance) {
 
       let whatsappStatus = 'SKIPPED';
       // Nominal Rp 0 tidak memicu WA ke pemilik — cukup dicatat sistem.
-      if (insertedCan?.ownerWhatsapp && body.nominal > 0) {
+      // GW-06: tujuan dari snapshot transaksi penjemputan (fallback profil
+      // terkini hanya untuk baris lama tanpa snapshot).
+      const recipientPhone = result.recipientPhoneSnapshot ?? insertedCan?.ownerWhatsapp;
+      const recipientName = result.recipientNameSnapshot ?? insertedCan?.ownerName ?? '';
+      if (insertedCan && recipientPhone && body.nominal > 0) {
         try {
           await sendWhatsAppNotification(
-            insertedCan.ownerWhatsapp,
-            insertedCan.ownerName,
+            recipientPhone,
+            recipientName,
             body.nominal,
             officer?.fullName || 'Petugas Lazisnu',
-            { 
-              collectionId: result.id, 
+            {
+              collectionId: result.id,
               collectedAt: body.collected_at,
               branchId: insertedCan.branchId,
               branchName: insertedCan.branch?.name
@@ -373,7 +377,11 @@ export async function collectionsRoutes(fastify: FastifyInstance) {
       let whatsappStatus = 'SKIPPED';
       // Koreksi ke nominal Rp 0 sengaja tidak memicu WA (keputusan pemilik,
       // dikecualikan dari GW-05) — cukup dicatat sistem.
-      if (!replayed && oldCollection.can?.ownerWhatsapp && body.nominal > 0) {
+      // GW-06: pesan koreksi memakai bekuan baris koreksi sendiri (profil
+      // terkini saat koreksi dibuat); fallback ke profil lama hanya legacy.
+      const recipientPhone = newCollection.recipientPhoneSnapshot ?? oldCollection.can?.ownerWhatsapp;
+      const recipientName = newCollection.recipientNameSnapshot ?? oldCollection.can?.ownerName ?? '';
+      if (!replayed && oldCollection.can && recipientPhone && body.nominal > 0) {
         try {
           const officer = await db.query.officers.findFirst({ where: eq(schema.officers.id, officerId) });
           // GW-05: hentikan dulu tugas nominal lama yang belum berjalan di
@@ -389,8 +397,8 @@ export async function collectionsRoutes(fastify: FastifyInstance) {
             }
           }
           await sendWhatsAppNotification(
-            oldCollection.can.ownerWhatsapp,
-            oldCollection.can.ownerName,
+            recipientPhone,
+            recipientName,
             body.nominal,
             officer?.fullName || 'Petugas Lazisnu',
             {

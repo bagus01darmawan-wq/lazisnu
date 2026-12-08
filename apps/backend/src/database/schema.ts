@@ -263,6 +263,10 @@ export const collections = pgTable('collections', {
   correctionOperationId: varchar('correction_operation_id', { length: 100 }),
   correctionSourceId: uuid('correction_source_id'),
   correctedAt: timestamp('corrected_at'),
+  // GW-06: penerima pesan dibekukan dari profil kaleng dalam transaksi
+  // pencatatan ini; null pada baris lama berarti belum ter-backfill.
+  recipientPhoneSnapshot: varchar('recipient_phone_snapshot', { length: 20 }),
+  recipientNameSnapshot: varchar('recipient_name_snapshot', { length: 100 }),
   offlinePayloadHash: varchar('offline_payload_hash', { length: 64 }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),

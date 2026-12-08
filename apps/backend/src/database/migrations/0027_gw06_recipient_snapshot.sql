@@ -1,0 +1,3 @@
+ALTER TABLE "collections" ADD COLUMN "recipient_phone_snapshot" varchar(20);--> statement-breakpoint
+ALTER TABLE "collections" ADD COLUMN "recipient_name_snapshot" varchar(100);--> statement-breakpoint
+UPDATE "collections" c SET "recipient_phone_snapshot" = cans."owner_whatsapp", "recipient_name_snapshot" = cans."owner_name" FROM "cans" WHERE cans."id" = c."can_id" AND (c."recipient_phone_snapshot" IS NULL OR c."recipient_name_snapshot" IS NULL);

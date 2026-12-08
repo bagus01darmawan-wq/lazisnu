@@ -279,4 +279,43 @@ describe('Collection Submission Integration Test', () => {
       })
     ).rejects.toMatchObject({ code: ErrorCode.NOT_LATEST });
   });
+
+  it('GW-06: snapshot penerima dibekukan saat pencatatan dan tidak berubah oleh edit profil', async () => {
+    const seq1 = await db.query.collections.findFirst({
+      where: and(
+        eq(schema.collections.canId, canId),
+        eq(schema.collections.submitSequence, 1),
+      ),
+    });
+    expect(seq1?.recipientPhoneSnapshot).toBe('081234567890');
+
+    const rows = await db.query.collections.findMany({
+      where: eq(schema.collections.canId, canId),
+    });
+    const latest = rows.sort((a, b) => b.submitSequence - a.submitSequence)[0];
+    expect(latest).toBeDefined();
+
+    await db.update(schema.cans)
+      .set({ ownerWhatsapp: '089999999999', ownerName: 'Nama Baru' })
+      .where(eq(schema.cans.id, canId));
+
+    const { newCollection } = await db.transaction(tx => resubmitCollection(tx as any, {
+      collectionId: latest!.id,
+      nominal: 79000,
+      alasanResubmit: 'Uji snapshot penerima GW-06',
+      requiredOfficerId: officerId,
+      correctedAt: new Date(),
+    }));
+    // Baris koreksi membekukan profil terkini saat koreksi dibuat.
+    expect(newCollection.recipientPhoneSnapshot).toBe('089999999999');
+    expect(newCollection.recipientNameSnapshot).toBe('Nama Baru');
+
+    const seq1After = await db.query.collections.findFirst({
+      where: and(
+        eq(schema.collections.canId, canId),
+        eq(schema.collections.submitSequence, 1),
+      ),
+    });
+    expect(seq1After?.recipientPhoneSnapshot).toBe('081234567890');
+  });
 });

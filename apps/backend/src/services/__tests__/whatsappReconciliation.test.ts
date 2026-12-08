@@ -8,6 +8,8 @@ function candidateRow(overrides: Record<string, unknown> = {}) {
     collectedAt: new Date('2026-12-07T06:00:00.000Z'),
     correctedAt: null,
     submittedAt: new Date('2026-12-07T06:00:00.000Z'),
+    recipientPhoneSnapshot: '081234567890',
+    recipientNameSnapshot: 'Pemilik Uji',
     nominal: 50000n,
     ownerWhatsapp: '081234567890',
     ownerName: 'Pemilik Uji',
@@ -115,10 +117,11 @@ describe('rekonsiliasi WA hilang (GW-04)', () => {
 
   it('nomor tidak valid dilewati dan dihitung, petugas lain tetap diproses', async () => {
     candidateRows = [
-      candidateRow({ ownerWhatsapp: '123' }),
+      candidateRow({ ownerWhatsapp: '123', recipientPhoneSnapshot: '123' }),
       candidateRow({
         collectionId: '33333333-3333-4333-8333-333333333333',
         ownerWhatsapp: '+62 812-3456-7890',
+        recipientPhoneSnapshot: '+62 812-3456-7890',
       }),
     ];
     const sender = jest.fn(async () => ({ id: 'job-1' })) as any;
@@ -178,6 +181,70 @@ describe('rekonsiliasi WA hilang (GW-04)', () => {
         isResubmit: true,
         correctedAt: '2026-12-07T10:00:00.000Z',
       }),
+    );
+  });
+
+  it('GW-06: snapshot kosong tetap dilewati walau profil terkini sudah diperbaiki', async () => {
+    candidateRows = [candidateRow({
+      recipientPhoneSnapshot: '',
+      recipientNameSnapshot: 'Pemilik Uji',
+      ownerWhatsapp: '081234567890',
+    })];
+    const sender = jest.fn(async () => ({ id: 'job-1' })) as any;
+
+    const result = await service.reconcileMissingWhatsappNotifications({
+      now: NOW,
+      sendNotification: sender,
+    });
+
+    expect(result.skippedInvalidPhone).toBe(1);
+    expect(result.candidates).toBe(0);
+    expect(sender).not.toHaveBeenCalled();
+  });
+
+  it('GW-06: pemulihan memakai nomor dan nama snapshot, bukan profil terkini', async () => {
+    candidateRows = [candidateRow({
+      recipientPhoneSnapshot: '081111111111',
+      recipientNameSnapshot: 'Nama Beku',
+      ownerWhatsapp: '089999999999',
+      ownerName: 'Nama Terkini',
+    })];
+    const sender = jest.fn(async () => ({ id: 'job-1' })) as any;
+
+    const result = await service.reconcileMissingWhatsappNotifications({
+      now: NOW,
+      sendNotification: sender,
+    });
+
+    expect(result.enqueued).toBe(1);
+    expect(sender).toHaveBeenCalledWith(
+      '081111111111',
+      'Nama Beku',
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it('GW-06: baris lama tanpa snapshot memakai profil terkini sebagai fallback', async () => {
+    candidateRows = [candidateRow({
+      recipientPhoneSnapshot: null,
+      recipientNameSnapshot: null,
+    })];
+    const sender = jest.fn(async () => ({ id: 'job-1' })) as any;
+
+    const result = await service.reconcileMissingWhatsappNotifications({
+      now: NOW,
+      sendNotification: sender,
+    });
+
+    expect(result.enqueued).toBe(1);
+    expect(sender).toHaveBeenCalledWith(
+      '081234567890',
+      'Pemilik Uji',
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
     );
   });
 
