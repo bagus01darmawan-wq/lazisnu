@@ -135,7 +135,10 @@ export async function reconcileMissingWhatsappNotifications(
       sql`${schema.collections.nominal} > 0`,
       // Deadline pesan di masa depan: collectedAt+24 jam untuk urutan
       // pertama; correctedAt (fallback submittedAt) + 24 jam untuk koreksi.
-      sql`coalesce(case when ${schema.collections.submitSequence} > 1 then ${schema.collections.correctedAt} else ${schema.collections.collectedAt} end, ${schema.collections.submittedAt}, ${schema.collections.collectedAt}) > ${deadlineCutoff}`,
+      // Parameter tanggal untuk fragmen SQL mentah harus string ISO:
+      // driver postgres.js menolak objek Date untuk parameter bertipe
+      // tak-diketahui pada ekspresi coalesce/case ini.
+      sql`coalesce(case when ${schema.collections.submitSequence} > 1 then ${schema.collections.correctedAt} else ${schema.collections.collectedAt} end, ${schema.collections.submittedAt}, ${schema.collections.collectedAt}) > ${deadlineCutoff.toISOString()}`,
       NO_NOTIFICATION_SQL,
     ))
     .orderBy(asc(schema.collections.collectedAt))
