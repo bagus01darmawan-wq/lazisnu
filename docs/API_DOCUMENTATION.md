@@ -1089,6 +1089,41 @@ dibuat. Snapshot kosong berarti pesan peristiwa itu sengaja tidak
 dikirim dan tidak dihidupkan kembali oleh perbaikan profil kemudian
 hari.
 
+**GW-11 — kirim ulang manual dinonaktifkan:** `POST /admin/wa/retry/:id`
+tetap dikenali untuk klien lama, tetapi bagi `ADMIN_KECAMATAN` selalu membalas
+`410 WA_MANUAL_RETRY_DISABLED` tanpa membaca atau menjadwalkan ulang job.
+Permintaan tanpa autentikasi atau dari peran lain tetap ditolak. Pengiriman
+dan percobaan ulang otomatis oleh worker/gateway tidak melalui endpoint ini.
+Pada **draf lokal GW-11** yang belum digabung/deploy, `GET /admin/wa/failed`
+dan `POST /admin/wa/flush-failed` hanya dapat dipakai admin kecamatan dengan
+penetapan kecamatan. Keduanya membatasi job pada ranting kecamatan tersebut;
+job tanpa ranting yang jelas tidak ditampilkan/dihapus. Pembersihan merespons
+`removed`, `skipped`, dan `truncated`; job khusus/terkunci dilewati dan batas
+pemindaian/penghapusan dapat membuat hasil belum lengkap.
+
+`GET /admin/wa/missing` adalah daftar **baca saja**, berhalaman (`page`,
+`limit`, dan `branch_id` opsional) dan dibatasi wilayah seperti logs. Daftar
+berisi transaksi terbaru tanpa baris `collection_receipt` dalam tiga bulan,
+beserta `reason`: `zero_amount`, `invalid_phone`, `expired`, atau `no_record`.
+Ketiadaan baris bukan bukti job tidak ada. Endpoint tidak membuat/mengirim
+pesan. Pembacaan gateway dan status berhenti untuk log yang berwenang
+menambahkan `terminal_status`, `had_unknown`, `late_submitted`, `attempts`,
+`persistence_failed`, dan `recipient_stopped`; `null` pada status berhenti
+berarti belum diketahui, bukan aktif.
+
+Draf lokal menambahkan sinkronisasi metadata berkala pada
+`POST /scheduler/rekonsiliasi-whatsapp` (selama bukan `dry_run`) dan endpoint
+khusus `POST /scheduler/retensi-whatsapp` (`dry_run` dan `limit` opsional;
+bawaan endpoint khusus adalah `dry_run: true`). Penghapusan retensi hanya
+berjalan bila `WA_MONITOR_RETENTION_ENABLED=true`; selain itu permintaan
+penghapusan ditolak `503 WA_RETENTION_DISABLED`, sedangkan mode hitung tetap
+tersedia. Gateway juga menyerahkan arsip metadata minimal (tanpa teks atau
+nomor) ke `POST /v1/internal/whatsapp-gateway/history-sync` sebelum memangkas
+riwayat 60 hari, dan pengakuan terikat versi snapshot agar hasil terlambat
+tidak hilang. Pada laporan/ekspor, `NO_RECORD` berarti belum ada catatan yang
+tersedia, sedangkan `HISTORY_UNAVAILABLE` dipakai untuk transaksi lama tanpa
+catatan; keduanya bukan bukti pesan belum dikirim.
+
 ### 4.19 Tutup Siklus + Rollout (C1-T12)
 
 Atribusi uang = periode assignment (§2.2, lihat catatan §5.2). Cron: robot

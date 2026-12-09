@@ -11,7 +11,7 @@ import { AppError } from '../utils/AppError';
 import { logger } from '../config/logger';
 import { normalizePhoneTo62 } from '../utils/phone';
 import { createHash } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull, or } from 'drizzle-orm';
 
 interface WhatsAppResponse {
   message_id: string;
@@ -97,7 +97,7 @@ export async function prepareGatewayNotification(jobId: string, timestamp: numbe
   const alreadyExpired = expiresAt <= now;
   const payload = { request_id: requestId, phone: normalizePhoneTo62(data.phone), text: buildCollectionMessage(data.ownerName, BigInt(data.nominal), data.officerName, data.collectedAt || new Date(timestamp).toISOString(), data.isResubmit, data.branchName), kind: 'text', expires_at: expiresAt };
   const payloadHash = createHash('sha256').update(JSON.stringify([data.branchId, payload])).digest('hex');
-  await db.insert(schema.notifications).values({ collectionId: data.collectionId ?? null, recipientPhone: payload.phone, recipientName: data.ownerName, messageTemplate: 'collection_receipt', messageContent: payload.text, status: alreadyExpired ? 'FAILED' : 'PENDING', gatewayRequestId: requestId, gatewayBranchId: data.branchId, gatewayPayloadHash: payloadHash, gatewayDeliveryStatus: alreadyExpired ? 'expired' : 'waiting', gatewayCheckedAt: alreadyExpired ? new Date(now) : null }).onConflictDoNothing({ target: schema.notifications.gatewayRequestId });
+  await db.insert(schema.notifications).values({ collectionId: data.collectionId ?? null, recipientPhone: payload.phone, recipientName: data.ownerName, messageTemplate: 'collection_receipt', messageContent: payload.text, status: alreadyExpired ? 'FAILED' : 'PENDING', gatewayRequestId: requestId, gatewayBranchId: data.branchId, gatewayPayloadHash: payloadHash, gatewayDeliveryStatus: alreadyExpired ? 'expired' : 'waiting', gatewayTerminalStatus: alreadyExpired ? 'expired' : null, gatewayCheckedAt: alreadyExpired ? new Date(now) : null }).onConflictDoNothing({ target: schema.notifications.gatewayRequestId });
   const existing = await db.query.notifications.findFirst({ where: eq(schema.notifications.gatewayRequestId, requestId), columns: { gatewayPayloadHash: true, gatewayDeliveryStatus: true } });
   if (existing?.gatewayPayloadHash !== payloadHash) throw new Error('Gateway request identity conflicts with existing notification');
   // Baris yang dibuat sebelum deadline (atau oleh versi lama) ditandai
@@ -105,8 +105,13 @@ export async function prepareGatewayNotification(jobId: string, timestamp: numbe
   // sudah memberi bukti lebih kuat dari 'waiting'.
   if (alreadyExpired && (!existing.gatewayDeliveryStatus || existing.gatewayDeliveryStatus === 'waiting')) {
     await db.update(schema.notifications)
-      .set({ status: 'FAILED', gatewayDeliveryStatus: 'expired', gatewayCheckedAt: new Date(now) })
-      .where(eq(schema.notifications.gatewayRequestId, requestId));
+      .set({ status: 'FAILED', gatewayDeliveryStatus: 'expired', gatewayTerminalStatus: 'expired', gatewayCheckedAt: new Date(now) })
+      // Status dapat berubah setelah findFirst. Jangan menimpa bukti gateway
+      // yang masuk bersamaan saat worker memeriksa kedaluwarsa.
+      .where(and(
+        eq(schema.notifications.gatewayRequestId, requestId),
+        or(isNull(schema.notifications.gatewayDeliveryStatus), eq(schema.notifications.gatewayDeliveryStatus, 'waiting')),
+      ));
   }
   return payload;
 }
@@ -163,29 +168,53 @@ export async function sendWhatsAppNotificationSync(
   options?: {
     collectionId?: string;
     collectedAt?: string;
+    correctedAt?: string;
     isResubmit?: boolean;
     branchName?: string;
+    branchId?: string;
   }
 ): Promise<WhatsAppResponse> {
   const formattedPhone = formatPhoneNumber(phone);
   const messageContent = buildCollectionMessage(
-    ownerName, 
-    nominal, 
-    officerName, 
-    options?.collectedAt, 
+    ownerName,
+    nominal,
+    officerName,
+    options?.collectedAt,
     options?.isResubmit,
     options?.branchName
   );
 
   let result: WhatsAppResponse;
+  // GW-11: jalur provider langsung (fallback development) tetap tunduk pada
+  // deadline yang sama dengan gateway. Tanpa waktu dasar yang valid, deadline
+  // tidak dapat dibuktikan dan pemeriksaan ini dilewati.
+  const collectedMs = options?.collectedAt ? Date.parse(options.collectedAt) : NaN;
+  const correctedMs = options?.correctedAt ? Date.parse(options.correctedAt) : NaN;
+  const deadlineBaseMs = options?.isResubmit ? correctedMs : collectedMs;
+  const expired = Number.isFinite(deadlineBaseMs) && deadlineBaseMs + 86_400_000 <= Date.now();
+  const providerUnconfigured = (WA_PROVIDER === 'fonnte' && !ACCESS_TOKEN)
+    || (WA_PROVIDER !== 'fonnte' && (!PHONE_NUMBER_ID || !ACCESS_TOKEN));
 
-  // Development mode: skip actual API call
-  if ((WA_PROVIDER === 'fonnte' && !ACCESS_TOKEN) || (WA_PROVIDER !== 'fonnte' && (!PHONE_NUMBER_ID || !ACCESS_TOKEN))) {
-    logger.info('WhatsApp notification queued in dry-run mode');
+  if (expired) {
     result = {
-      message_id: `dev-${Date.now()}`,
-      status: 'SENT',
+      message_id: `expired-${Date.now()}`,
+      status: 'FAILED',
     };
+  } else if (providerUnconfigured) {
+    // Dry-run hanya boleh dilaporkan terkirim pada development lokal.
+    // Di luar itu, kegagalan konfigurasi dicatat secara jujur sebagai FAILED.
+    if (config.NODE_ENV === 'development') {
+      logger.info('WhatsApp notification queued in dry-run mode');
+      result = {
+        message_id: `dev-${Date.now()}`,
+        status: 'SENT',
+      };
+    } else {
+      result = {
+        message_id: `unconfigured-${Date.now()}`,
+        status: 'FAILED',
+      };
+    }
   } else {
     try {
       const isFonnte = WA_PROVIDER === 'fonnte';
@@ -248,7 +277,11 @@ export async function sendWhatsAppNotificationSync(
         status: result.status,
         sentAt: result.status === 'SENT' ? new Date() : null,
         waMessageId: result.status === 'SENT' ? result.message_id : null,
-        errorMessage: result.status === 'FAILED' ? `Failed to send: ${result.message_id}` : null,
+        errorMessage: result.status === 'FAILED'
+          ? (expired ? 'Pesan kedaluwarsa sebelum pengiriman provider langsung'
+            : providerUnconfigured ? 'Provider WhatsApp belum dikonfigurasi'
+            : `Failed to send: ${result.message_id}`)
+          : null,
     });
   } catch (dbError) {
     // Log DB error but don't fail the main operation

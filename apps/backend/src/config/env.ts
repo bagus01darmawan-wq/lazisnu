@@ -54,10 +54,12 @@ const envSchema = z.object({
   // Internal API Key (for scheduler/internal routes)
   INTERNAL_API_KEY: z.string().optional(),
 
-  // Optional separate read-only token for the experimental WhatsApp gateway.
+  // Dedicated gateway-directory token; also permits internal history sync.
   WA_GATEWAY_DIRECTORY_TOKEN: z.union([z.literal(''), z.string().regex(/^[A-Za-z0-9_-]{43}$/)]).optional(),
   WA_GATEWAY_QUEUE_URL: z.string().url().optional(),
   WA_GATEWAY_QUEUE_TOKEN: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),
+  // Opt-in setelah migrasi dan zona waktu retensi diuji di lingkungan target.
+  WA_MONITOR_RETENTION_ENABLED: z.enum(['true', 'false']).default('false'),
 
   // Worker WhatsApp (BullMQ). Kosong = nyala hanya di luar development.
   // Alasan: di dev, proses API tidak perlu meneruskan notifikasi WhatsApp,

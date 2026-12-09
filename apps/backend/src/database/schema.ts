@@ -1,5 +1,6 @@
-import { pgTable, uuid, varchar, text, timestamp, boolean, decimal, integer, json, pgEnum, uniqueIndex, index, bigint } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, text, timestamp, boolean, decimal, integer, json, jsonb, pgEnum, uniqueIndex, index, bigint } from 'drizzle-orm/pg-core';
 import { relations, sql } from 'drizzle-orm';
+import type { GatewayAttempt } from '../services/gatewayDeliveryStatus';
 
 // Enums
 // C1-T0: tambah STAF_PENGUMPULAN (siapkan jadwal, pantau — tanpa FINAL/kunci/ubah nominal)
@@ -407,9 +408,21 @@ export const notifications = pgTable('notifications', {
   gatewayPayloadHash: varchar('gateway_payload_hash', { length: 64 }),
   gatewayDeliveryStatus: varchar('gateway_delivery_status', { length: 32 }),
   gatewayCheckedAt: timestamp('gateway_checked_at'),
+  gatewayTerminalStatus: varchar('gateway_terminal_status', { length: 16 }),
+  gatewayHadUnknown: boolean('gateway_had_unknown').default(false).notNull(),
+  gatewayLateSubmitted: boolean('gateway_late_submitted').default(false).notNull(),
+  gatewayAttempts: jsonb('gateway_attempts').$type<GatewayAttempt[]>().default(sql`'[]'::jsonb`).notNull(),
+  gatewayPollAttemptedAt: timestamp('gateway_poll_attempted_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (t) => ({
+  waRetentionIdx: index('notifications_wa_retention_idx')
+    .on(t.collectionId, t.createdAt)
+    .where(sql`${t.messageTemplate} = 'collection_receipt' and ${t.collectionId} is not null`),
+  waPollIdx: index('notifications_wa_monitor_poll_idx')
+    .on(t.gatewayPollAttemptedAt, t.createdAt)
+    .where(sql`${t.gatewayRequestId} is not null and ${t.gatewayBranchId} is not null`),
+}));
 
 // Activity Logs
 export const activityLogs = pgTable('activity_logs', {

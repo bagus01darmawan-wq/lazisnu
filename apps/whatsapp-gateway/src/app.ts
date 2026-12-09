@@ -55,6 +55,23 @@ export function createApp(store: Store, token: string, manager?: Manager, direct
     if (!BRANCH_ID.test(request.params.id)) return reply.code(400).send({ error: 'invalid_request' });
     if (!queue) return reply.code(503).send({ error: 'unavailable' }); return { jobs: await queue.list(request.params.id) };
   });
+  // GW-11: pembacaan status berhenti untuk daftar nomor yang sudah diotorisasi
+  // backend. Tidak mengubah status dan tidak mengembalikan nomor dalam respons.
+  app.post<{ Params: { id: string } }>('/v1/branches/:id/recipients/stopped', async (request, reply) => {
+    const body = request.body as { phones?: unknown } | null;
+    if (!BRANCH_ID.test(request.params.id) || !body || typeof body !== 'object' || Array.isArray(body)
+      || Object.keys(body).join(',') !== 'phones' || !Array.isArray(body.phones)
+      || body.phones.length < 1 || body.phones.length > 100
+      || body.phones.some((phone: unknown) => typeof phone !== 'string' || !/^62\d{5,13}$/.test(phone))) {
+      return reply.code(400).send({ error: 'invalid_request' });
+    }
+    try {
+      const stops = await store.getStops();
+      return { stopped: body.phones.map((phone: string) => stops[request.params.id]?.[phone]?.stopped === true) };
+    } catch {
+      return reply.code(503).send({ error: 'unavailable' });
+    }
+  });
   app.post<{ Params: { id: string; jobId: string } }>('/v1/branches/:id/jobs/:jobId/cancel', async (request, reply) => {
     if (!BRANCH_ID.test(request.params.id) || !SESSION_ID.test(request.params.jobId) || request.body != null) return reply.code(400).send({ error: 'invalid_request' });
     if (!queue) return reply.code(503).send({ error: 'unavailable' });

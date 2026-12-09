@@ -1,5 +1,5 @@
 import Fastify from 'fastify';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { createGatewayDirectoryRoutes } from '../whatsappGatewayDirectory';
 
 jest.mock('../../config/env', () => ({ config: {} }));
@@ -12,10 +12,11 @@ async function setup(
   configured: string | undefined,
   listBranches = jest.fn().mockResolvedValue([branch]),
   isRecipientEligible?: jest.Mock,
+  syncHistory?: jest.Mock,
 ) {
   const app = Fastify({ logger: false });
-  await app.register(createGatewayDirectoryRoutes({ token: configured, listBranches, isRecipientEligible }), { prefix: '/v1/internal/whatsapp-gateway' });
-  return { app, listBranches, isRecipientEligible };
+  await app.register(createGatewayDirectoryRoutes({ token: configured, listBranches, isRecipientEligible, syncHistory }), { prefix: '/v1/internal/whatsapp-gateway' });
+  return { app, listBranches, isRecipientEligible, syncHistory };
 }
 
 describe('direktori ranting gateway internal', () => {
@@ -91,6 +92,74 @@ describe('direktori ranting gateway internal', () => {
     const { app } = await setup(token, jest.fn().mockResolvedValue(Array.from({ length: 1001 }, () => branch)));
     const res = await app.inject({ method: 'GET', url: '/v1/internal/whatsapp-gateway/branches', remoteAddress: '127.0.0.1', headers: { authorization: `Bearer ${token}` } });
     expect(res.statusCode).toBe(503);
+    await app.close();
+  });
+
+  test('history-sync (GW-11) hanya menerima loopback + token khusus, memvalidasi snapshot, dan gagal tertutup 503', async () => {
+    const jobId = '00000000-0000-4000-8000-000000000002';
+    const attemptId = '00000000-0000-4000-8000-000000000003';
+    const retainUntil = Date.parse('2027-03-09T00:00:00.000Z');
+    const syncHistory = jest.fn().mockResolvedValue([{ id: jobId, branch_id: branch.id, version: 2, outcome: 'saved', retain_until: retainUntil }]);
+    const { app } = await setup(token, jest.fn().mockResolvedValue([branch]), undefined, syncHistory);
+    const url = '/v1/internal/whatsapp-gateway/history-sync';
+    const item = {
+      id: jobId,
+      branch_id: branch.id,
+      status: 'submitted',
+      receipt: 'delivered',
+      unknown: true,
+      attempts: [{ id: attemptId, started: 100, result: 'unknown', late: 'submitted', receipt: 'delivered', receipt_at: 200 }],
+      version: 2,
+    };
+
+    expect((await app.inject({ method: 'POST', url, remoteAddress: '127.0.0.1', headers: { authorization: 'Bearer wrong' }, payload: { items: [item] } })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'POST', url, remoteAddress: '10.0.0.10', headers: { authorization: `Bearer ${token}` }, payload: { items: [item] } })).statusCode).toBe(404);
+    for (const badPayload of [
+      {},
+      { items: [] },
+      { items: [item], extra: true },
+      { items: [{ ...item, text: 'tidak boleh ada' }] },
+      { items: [{ ...item, phone: '6281234567890' }] },
+      { items: [{ ...item, status: 'queued' }] },
+      { items: [{ ...item, version: 0 }] },
+      { items: [item, item] },
+    ]) {
+      expect((await app.inject({ method: 'POST', url, remoteAddress: '127.0.0.1', headers: { authorization: `Bearer ${token}` }, payload: badPayload })).statusCode).toBe(400);
+    }
+    expect(syncHistory).not.toHaveBeenCalled();
+
+    const ok = await app.inject({ method: 'POST', url, remoteAddress: '127.0.0.1', headers: { authorization: `Bearer ${token}` }, payload: { items: [item] } });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json()).toEqual({ acked: [{ id: jobId, branch_id: branch.id, version: 2, outcome: 'saved', retain_until: retainUntil }] });
+    expect(syncHistory).toHaveBeenCalledTimes(1);
+    expect(syncHistory.mock.calls[0][0][0]).toMatchObject({
+      id: jobId,
+      branchId: branch.id,
+      version: 2,
+      snapshot: { status: 'delivered', hadUnknown: true, lateSubmitted: true },
+    });
+
+    syncHistory.mockRejectedValueOnce(new Error('db down'));
+    const failed = await app.inject({ method: 'POST', url, remoteAddress: '127.0.0.1', headers: { authorization: `Bearer ${token}` }, payload: { items: [item] } });
+    expect(failed.statusCode).toBe(503);
+    await app.close();
+  });
+
+  test('history-sync menerima satu riwayat besar yang masih dalam batas khusus', async () => {
+    const syncHistory = jest.fn().mockResolvedValue([]);
+    const { app } = await setup(token, jest.fn(), undefined, syncHistory);
+    const attempts = Array.from({ length: 9000 }, () => ({
+      id: randomUUID(), started: 1796790000000, finished: 1796790000001, result: 'unknown',
+      late: 'submitted', late_at: 1796790000002, receipt: 'delivered', receipt_at: 1796790000003,
+    }));
+    const item = { id: randomUUID(), branch_id: branch.id, status: 'expired', receipt: 'delivered', unknown: true, attempts, version: 1 };
+    expect(Buffer.byteLength(JSON.stringify({ items: [item] }))).toBeGreaterThan(1024 * 1024);
+    const response = await app.inject({
+      method: 'POST', url: '/v1/internal/whatsapp-gateway/history-sync',
+      remoteAddress: '127.0.0.1', headers: { authorization: `Bearer ${token}` }, payload: { items: [item] },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(syncHistory).toHaveBeenCalledTimes(1);
     await app.close();
   });
 });

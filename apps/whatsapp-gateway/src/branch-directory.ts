@@ -1,8 +1,11 @@
+import type { GatewayHistoryAckItem, GatewayHistoryHandoffItem } from './queue-types.js';
+
 export type DirectoryBranch = { id: string; name: string; code: string };
 export type BranchDirectory = {
   list(): Promise<DirectoryBranch[]>;
   find(id: string): Promise<DirectoryBranch | undefined>;
   recipientEligible?(branchId: string, phone: string): Promise<boolean>;
+  acknowledgeHistory?(items: GatewayHistoryHandoffItem[]): Promise<GatewayHistoryAckItem[]>;
 };
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -41,23 +44,26 @@ export function createBranchDirectory(baseUrl: string, token: string): BranchDir
       base.pathname !== '/' || base.search || base.hash || !TOKEN.test(token)) throw failure('DIRECTORY_CONFIG', 'Invalid directory configuration');
   const endpoint = new URL('/v1/internal/whatsapp-gateway/branches', base);
   const eligibilityEndpoint = new URL('/v1/internal/whatsapp-gateway/recipient-eligibility', base);
+  const historySyncEndpoint = new URL('/v1/internal/whatsapp-gateway/history-sync', base);
+
+  async function parseErrorResponse(response: Response): Promise<never> {
+    let reason: unknown;
+    if (response.status === 503 && response.body && response.headers.get('content-type')?.toLowerCase().startsWith('application/json')) {
+      try { reason = (JSON.parse(await readBounded(response, 1024)) as { error?: unknown })?.error; }
+      catch { /* A generic 503 can be transient, including a malformed body. */ }
+    } else {
+      await response.body?.cancel().catch(() => {});
+    }
+    if ([401, 403, 404].includes(response.status) || reason === 'not_configured') throw failure('DIRECTORY_CONFIG', 'Directory rejected credentials or peer');
+    if (reason === 'directory_too_large') throw failure('DIRECTORY_INVALID', 'Invalid directory response');
+    throw failure('DIRECTORY_UNAVAILABLE', 'Directory unavailable');
+  }
   async function list(): Promise<DirectoryBranch[]> {
     const response = await fetch(endpoint, {
       headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
       redirect: 'error', signal: AbortSignal.timeout(3000),
     });
-    if (!response.ok) {
-      let reason: unknown;
-      if (response.status === 503 && response.body && response.headers.get('content-type')?.toLowerCase().startsWith('application/json')) {
-        try { reason = (JSON.parse(await readBounded(response, 1024)) as { error?: unknown })?.error; }
-        catch { /* A generic 503 can be transient, including a malformed body. */ }
-      } else {
-        await response.body?.cancel().catch(() => {});
-      }
-      if ([401, 403, 404].includes(response.status) || reason === 'not_configured') throw failure('DIRECTORY_CONFIG', 'Directory rejected credentials or peer');
-      if (reason === 'directory_too_large') throw failure('DIRECTORY_INVALID', 'Invalid directory response');
-      throw failure('DIRECTORY_UNAVAILABLE', 'Directory unavailable');
-    }
+    if (!response.ok) await parseErrorResponse(response);
     if (!response.body || !response.headers.get('content-type')?.toLowerCase().startsWith('application/json')) {
       await response.body?.cancel().catch(() => {});
       throw failure('DIRECTORY_INVALID', 'Invalid directory response');
@@ -89,16 +95,7 @@ export function createBranchDirectory(baseUrl: string, token: string): BranchDir
       body: JSON.stringify({ branch_id: branchId, phone }),
       redirect: 'error', signal: AbortSignal.timeout(3000),
     });
-    if (!response.ok) {
-      let reason: unknown;
-      if (response.status === 503 && response.body && response.headers.get('content-type')?.toLowerCase().startsWith('application/json')) {
-        try { reason = (JSON.parse(await readBounded(response, 1024)) as { error?: unknown })?.error; } catch { /* generik */ }
-      } else {
-        await response.body?.cancel().catch(() => {});
-      }
-      if ([401, 403, 404].includes(response.status) || reason === 'not_configured') throw failure('DIRECTORY_CONFIG', 'Directory rejected credentials or peer');
-      throw failure('DIRECTORY_UNAVAILABLE', 'Directory unavailable');
-    }
+    if (!response.ok) await parseErrorResponse(response);
     if (!response.body || !response.headers.get('content-type')?.toLowerCase().startsWith('application/json')) throw failure('DIRECTORY_INVALID', 'Invalid directory response');
     const payload = JSON.parse(await readBounded(response, 1024)) as { eligible?: unknown };
     if (!payload || typeof payload !== 'object' || Object.keys(payload).join(',') !== 'eligible' || typeof payload.eligible !== 'boolean') {
@@ -106,5 +103,52 @@ export function createBranchDirectory(baseUrl: string, token: string): BranchDir
     }
     return payload.eligible;
   }
-  return { list, async find(id) { return (await list()).find((branch) => branch.id === id); }, recipientEligible };
+  async function acknowledgeHistory(items: GatewayHistoryHandoffItem[]): Promise<GatewayHistoryAckItem[]> {
+    if (items.length === 0) return [];
+    const response = await fetch(historySyncEndpoint, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'content-type': 'application/json' },
+      body: JSON.stringify({ items }),
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) await parseErrorResponse(response);
+    if (!response.body || !response.headers.get('content-type')?.toLowerCase().startsWith('application/json')) {
+      await response.body?.cancel().catch(() => {});
+      throw failure('DIRECTORY_INVALID', 'Invalid directory response');
+    }
+    let payload: unknown;
+    try { payload = JSON.parse(await readBounded(response, MAX_BYTES)); }
+    catch { throw failure('DIRECTORY_INVALID', 'Invalid directory response'); }
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload) || Object.keys(payload).join(',') !== 'acked' ||
+        !Array.isArray((payload as { acked?: unknown }).acked)) throw failure('DIRECTORY_INVALID', 'Invalid directory response');
+    const acked = (payload as { acked: unknown[] }).acked;
+    if (acked.length > items.length) throw failure('DIRECTORY_INVALID', 'Invalid directory response');
+    const requested = new Map(items.map((item) => [`${item.branch_id}:${item.id}`, item.version]));
+    const seen = new Set<string>();
+    return acked.map((raw) => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).sort().join(',') !== 'branch_id,id,outcome,retain_until,version') {
+        throw failure('DIRECTORY_INVALID', 'Invalid directory response');
+      }
+      const row = raw as Record<string, unknown>;
+      if (typeof row.id !== 'string' || !ID.test(row.id) || typeof row.branch_id !== 'string' || !ID.test(row.branch_id) ||
+          !Number.isSafeInteger(row.version) || (row.version as number) < 1 ||
+          (row.outcome !== 'saved' && row.outcome !== 'not_found') ||
+          (row.outcome === 'saved' && (!Number.isSafeInteger(row.retain_until) || (row.retain_until as number) < 0)) ||
+          (row.outcome === 'not_found' && row.retain_until !== null)) {
+        throw failure('DIRECTORY_INVALID', 'Invalid directory response');
+      }
+      const key = `${row.branch_id}:${row.id}`;
+      if (requested.get(key) !== row.version || seen.has(key)) throw failure('DIRECTORY_INVALID', 'Invalid directory response');
+      seen.add(key);
+      return {
+        id: row.id,
+        branch_id: row.branch_id,
+        version: row.version as number,
+        outcome: row.outcome,
+        retain_until: row.retain_until as number | null,
+      };
+    });
+  }
+  return { list, async find(id) { return (await list()).find((branch) => branch.id === id); }, recipientEligible, acknowledgeHistory };
 }
