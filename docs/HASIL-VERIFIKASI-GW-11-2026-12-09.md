@@ -306,11 +306,39 @@ membuktikan kegagalan jalur retensi di atas. Tipe backend, web, dan gateway
 lulus pada pemeriksaan sebelumnya/terakhir yang relevan; tes skrip retensi
 **2/2 lulus**.
 
-**Masih terbuka sebelum GW-11 selesai:** jalankan dan luluskan tes PostgreSQL
-16 termasuk migrasi penuh 0028, dampak indeks, otorisasi SQL nyata, konkurensi
-snapshot paralel, serta verifikasi zona waktu sesi database; setelah itu barulah
-saklar retensi boleh diaktifkan. Jalur provider langsung dari temuan awal juga
-belum dibuktikan tunduk pada deadline/berhenti. Checkpoint awal draf disimpan
+**Urutan uji lanjutan 9 Desember 2026:**
+
+1. **Migrasi:** ke-29 berkas SQL diterapkan berurutan pada PGlite
+   (PostgreSQL WASM); kolom, kedua indeks, dan default GW-11 pada
+   `notifications` terverifikasi. Server PostgreSQL 16 lokal tidak dapat
+   dimulai di sandbox ini karena SysV IPC mengembalikan `Input/output error`
+   (`ipcmk` gagal sebagai root maupun `nobody`, termasuk dalam namespace IPC
+   baru), sehingga migrasi dengan Drizzle pada PostgreSQL 16 asli **belum**
+   terbukti dan tetap wajib di CI/lingkungan target.
+2. **Konkurensi:** penggabungan snapshot berurutan dan dua transaksi pada
+   PGlite mempertahankan kedua percobaan. PGlite menserialkan transaksi,
+   jadi ini bukan bukti kunci baris paralel PostgreSQL 16. Tes paralel
+   khusus telah ditulis untuk CI database khusus tetapi belum dijalankan di
+   sini.
+3. **Zona waktu:** ekspresi deadline tiga bulan dengan `at time zone 'UTC'`
+   menghasilkan epoch yang sama pada sesi UTC maupun Asia/Jakarta. Risiko
+   tersisa adalah makna wall-time `timestamp without time zone` yang
+   tersimpan: bila wall-time itu WIB, deadline tertafsir 7 jam lebih akhir
+   (aman dari penghapusan dini); bila sesi target bukan UTC/Asia/Jakarta,
+   risiko berbeda mungkin timbul. Zona sesi database target belum
+   terverifikasi, sehingga saklar retensi tetap nonaktif.
+4. **Provider langsung:** pembuktian menemukan jalur lama tidak memeriksa
+   deadline, mencatat dry-run sebagai `SENT`, dan melewati status berhenti
+   gateway. Perbaikan lokal menegakkan deadline ucapan/koreksi, mencatat
+   provider belum terkonfigurasi sebagai `FAILED` di luar development, dan
+   membuat production/staging gagal tertutup bila gateway tidak
+   dikonfigurasi. Jalur langsung kini hanya untuk development/test; status
+   berhenti tetap hanya dapat ditegakkan oleh gateway.
+
+**Masih terbuka sebelum GW-11 selesai:** luluskan migrasi penuh pada
+PostgreSQL 16, dampak indeks, otorisasi SQL nyata, konkurensi snapshot paralel,
+dan verifikasi zona waktu sesi database target; setelah itu barulah saklar
+retensi boleh diaktifkan. Checkpoint awal draf disimpan
 sebagai commit sementara lokal `abedd43`, dan kelanjutan di atas disimpan
 sebagai commit lokal lanjutan di branch yang sama. Belum ada push, PR, merge, deploy,
 migrasi staging, akses VM, pairing, atau pengiriman WhatsApp nyata. Checkout

@@ -44,8 +44,16 @@ export const whatsappWorker = new Worker(
       return { status: 'QUEUED', request_id: requestId };
     }
     
+    // GW-11: jalur provider langsung tidak dapat memeriksa status berhenti
+    // gateway maupun mencatat receipt gateway. Di luar development/test,
+    // ketiadaan konfigurasi gateway adalah kegagalan jelas — bukan alasan
+    // untuk melewati deadline dan protokol berhenti.
+    if (config.NODE_ENV === 'production' || config.NODE_ENV === 'staging') {
+      throw new Error('Gateway WhatsApp belum dikonfigurasi; pengiriman provider langsung dinonaktifkan');
+    }
+
     logger.info({ jobId: job.id }, 'Processing WhatsApp job');
-    
+
     return sendWhatsAppNotificationSync(
         phone, 
         ownerName, 

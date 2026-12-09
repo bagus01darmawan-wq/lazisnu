@@ -168,29 +168,53 @@ export async function sendWhatsAppNotificationSync(
   options?: {
     collectionId?: string;
     collectedAt?: string;
+    correctedAt?: string;
     isResubmit?: boolean;
     branchName?: string;
+    branchId?: string;
   }
 ): Promise<WhatsAppResponse> {
   const formattedPhone = formatPhoneNumber(phone);
   const messageContent = buildCollectionMessage(
-    ownerName, 
-    nominal, 
-    officerName, 
-    options?.collectedAt, 
+    ownerName,
+    nominal,
+    officerName,
+    options?.collectedAt,
     options?.isResubmit,
     options?.branchName
   );
 
   let result: WhatsAppResponse;
+  // GW-11: jalur provider langsung (fallback development) tetap tunduk pada
+  // deadline yang sama dengan gateway. Tanpa waktu dasar yang valid, deadline
+  // tidak dapat dibuktikan dan pemeriksaan ini dilewati.
+  const collectedMs = options?.collectedAt ? Date.parse(options.collectedAt) : NaN;
+  const correctedMs = options?.correctedAt ? Date.parse(options.correctedAt) : NaN;
+  const deadlineBaseMs = options?.isResubmit ? correctedMs : collectedMs;
+  const expired = Number.isFinite(deadlineBaseMs) && deadlineBaseMs + 86_400_000 <= Date.now();
+  const providerUnconfigured = (WA_PROVIDER === 'fonnte' && !ACCESS_TOKEN)
+    || (WA_PROVIDER !== 'fonnte' && (!PHONE_NUMBER_ID || !ACCESS_TOKEN));
 
-  // Development mode: skip actual API call
-  if ((WA_PROVIDER === 'fonnte' && !ACCESS_TOKEN) || (WA_PROVIDER !== 'fonnte' && (!PHONE_NUMBER_ID || !ACCESS_TOKEN))) {
-    logger.info('WhatsApp notification queued in dry-run mode');
+  if (expired) {
     result = {
-      message_id: `dev-${Date.now()}`,
-      status: 'SENT',
+      message_id: `expired-${Date.now()}`,
+      status: 'FAILED',
     };
+  } else if (providerUnconfigured) {
+    // Dry-run hanya boleh dilaporkan terkirim pada development lokal.
+    // Di luar itu, kegagalan konfigurasi dicatat secara jujur sebagai FAILED.
+    if (config.NODE_ENV === 'development') {
+      logger.info('WhatsApp notification queued in dry-run mode');
+      result = {
+        message_id: `dev-${Date.now()}`,
+        status: 'SENT',
+      };
+    } else {
+      result = {
+        message_id: `unconfigured-${Date.now()}`,
+        status: 'FAILED',
+      };
+    }
   } else {
     try {
       const isFonnte = WA_PROVIDER === 'fonnte';
@@ -253,7 +277,11 @@ export async function sendWhatsAppNotificationSync(
         status: result.status,
         sentAt: result.status === 'SENT' ? new Date() : null,
         waMessageId: result.status === 'SENT' ? result.message_id : null,
-        errorMessage: result.status === 'FAILED' ? `Failed to send: ${result.message_id}` : null,
+        errorMessage: result.status === 'FAILED'
+          ? (expired ? 'Pesan kedaluwarsa sebelum pengiriman provider langsung'
+            : providerUnconfigured ? 'Provider WhatsApp belum dikonfigurasi'
+            : `Failed to send: ${result.message_id}`)
+          : null,
     });
   } catch (dbError) {
     // Log DB error but don't fail the main operation
