@@ -379,6 +379,44 @@ test('handoff membagi arsip besar agar batas ukuran endpoint tidak terlampaui', 
   }
 });
 
+test('satu arsip raksasa yang melewati batas handoff tidak menghalangi arsip lain', async () => {
+  const now = Date.now();
+  const hugeAttempts = Array.from({ length: 20000 }, (_, index) => ({
+    id: randomUUID(), session: randomUUID(), started: now - 62 * DAY_MS + index,
+    result: 'unknown', finished: now - 61 * DAY_MS, late: 'submitted', lateAt: now - 60 * DAY_MS,
+    receipt: 'delivered', receiptAt: now - 59 * DAY_MS,
+  }));
+  const huge = {
+    id: randomUUID(), branch: randomUUID(), kind: 'text', status: 'expired',
+    created: now - 62 * DAY_MS, expires: now - 61 * DAY_MS, attempts: hugeAttempts, archivedAt: now - 1000, version: 1,
+  };
+  const normal = {
+    id: randomUUID(), branch: randomUUID(), kind: 'text', status: 'submitted',
+    created: now - 62 * DAY_MS, expires: now - 61 * DAY_MS, attempts: [], archivedAt: now, version: 1,
+  };
+  const store = fakeStore([], [huge, normal]);
+  const sent = [];
+  const directory = {
+    async find(id) { return { id }; },
+    async acknowledgeHistory(items) {
+      sent.push(...items.map((item) => item.id));
+      return items.map((item) => ({
+        id: item.id, branch_id: item.branch_id, version: item.version, outcome: 'saved', retain_until: now + DAY_MS,
+      }));
+    },
+  };
+  const queue = createMessageQueue(store, fakeManager, directory);
+  try {
+    await queue.flushHistory();
+    assert.deepEqual(sent, [normal.id]);
+    const archives = await store.getArchives();
+    assert.equal(archives.find((entry) => entry.id === normal.id).acknowledgedVersion, 1);
+    assert.equal(archives.find((entry) => entry.id === huge.id).acknowledgedVersion, undefined);
+  } finally {
+    await queue.close();
+  }
+});
+
 test('arsip penuh tetap menghapus OTP dan meredaksi isi pesan yang tertahan', async (t) => {
   const directory = await mkdtemp(path.join(tmpdir(), 'gateway-archive-full-'));
   const key = randomBytes(32);

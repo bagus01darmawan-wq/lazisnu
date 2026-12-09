@@ -296,7 +296,7 @@ mengembalikan `Input/output error`. Pemeriksaan journal migrasi lulus.
 termasuk saklar retensi nonaktif, scheduler, direktori/history-sync, snapshot,
 worker, dan utilitas retensi. Uji PGlite `wa-missing` yang kini mencakup
 handoff dan batas akhir bulan **1/1 lulus**; Redis terisolasi untuk pembersihan
-per wilayah **3/3 lulus**. Gateway terpilih CI **56/56 lulus** dengan Node 24,
+per wilayah **3/3 lulus**. Gateway terpilih CI **57/57 lulus** dengan Node 24,
 termasuk restart arsip, receipt terlambat, arsip penuh, OTP tidak tertahan
 batch teks, dan batas ukuran handoff. Suite gateway penuh mencetak
 **145/156 lulus**; 11 kegagalan berada di adapter/pairing/dashboard-ui/
@@ -349,6 +349,15 @@ tidak memuat teks atau nomor penerima; pengakuan backend terikat pada versi
 snapshot sehingga receipt/hasil terlambat menaikkan versi dan dikirim ulang,
 bukan terhapus oleh ACK versi lama. Hasil `not_found` tetap ditahan sampai
 batas retensi fallback agar tidak hilang diam-diam. Satu arsip yang secara
-sendiri melebihi batas ukuran handoff 3 MiB tidak dapat dikirim sebagai satu
-item dan akhirnya dibersihkan oleh batas fallback; kondisi ini masih perlu
-dinilai terhadap batas percobaan nyata sebelum produksi.
+sendiri melebihi batas ukuran handoff 3 MiB dilewati pada putaran itu agar
+tidak menghalangi arsip lain, tetap ditahan tanpa teks/nomor, dan akhirnya
+dibersihkan oleh batas fallback; kondisi ini masih perlu dinilai terhadap
+batas percobaan nyata sebelum produksi.
+
+**Batas yang hanya dapat dilakukan pemilik:** dari lingkungan kerja ini tidak
+ada kredensial GitHub (push HTTPS meminta username; tidak ada kunci SSH), jadi
+push branch, pembukaan PR, CI PostgreSQL 16, merge/deploy ke staging,
+pemasangan cron di VM, aktivasi `WA_MONITOR_RETENTION_ENABLED` di target
+setelah `SHOW timezone` diperiksa, dan smoke test WhatsApp nyata adalah tugas
+pemilik/operator. Kode dan bukti lokal di atas disiapkan agar langkah pemilik
+tersebut tinggal menjalankan pemeriksaan yang sama.

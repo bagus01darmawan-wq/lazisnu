@@ -361,15 +361,23 @@ export function createMessageQueue(store: Store, manager: Manager, directory: Br
       const ordered = [...pending.slice(start), ...pending.slice(0, start)];
       const batch: ArchivedJobHistory[] = [];
       let bytes = Buffer.byteLength('{"items":[]}');
+      let scanned = 0;
       for (const entry of ordered) {
         const size = Buffer.byteLength(JSON.stringify(toHandoffItem(entry))) + 1;
-        if (size + bytes > HANDOFF_MAX_BYTES) break;
+        scanned += 1;
+        if (size + bytes > HANDOFF_MAX_BYTES) {
+          // Satu arsip yang sendiri melebihi batas handoff dilewati pada
+          // putaran ini agar tidak menghalangi arsip lain. Arsip tersebut
+          // tetap ditahan sampai batas fallback-nya.
+          if (batch.length === 0) continue;
+          break;
+        }
         batch.push(entry);
         bytes += size;
         if (batch.length >= HANDOFF_BATCH_SIZE) break;
       }
       if (!batch.length) { handoffRetryAfter = Date.now() + HANDOFF_RETRY_BACKOFF_MS; return; }
-      handoffCursor = (start + batch.length) % pending.length;
+      handoffCursor = (start + scanned) % pending.length;
       let acked;
       try {
         acked = await directory.acknowledgeHistory(batch.map(toHandoffItem));
