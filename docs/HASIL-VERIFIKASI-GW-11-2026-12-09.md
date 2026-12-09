@@ -361,3 +361,27 @@ pemasangan cron di VM, aktivasi `WA_MONITOR_RETENTION_ENABLED` di target
 setelah `SHOW timezone` diperiksa, dan smoke test WhatsApp nyata adalah tugas
 pemilik/operator. Kode dan bukti lokal di atas disiapkan agar langkah pemilik
 tersebut tinggal menjalankan pemeriksaan yang sama.
+
+## Penutup GW-11 — 9 Desember 2026
+
+Pemilik kemudian login ke GitHub dari perangkatnya dan mengizinkan penyelesaian
+termasuk merge. Hasil akhirnya:
+
+- PR #225 digabung ke `staging` (merge `8d34ac8`); CI hijau seluruhnya,
+  termasuk backend pada PostgreSQL 16: migrasi penuh (termasuk `0028`),
+  konkurensi snapshot paralel, dan integrasi retensi lulus. Satu kegagalan
+  awal CI (fixture nomor eligibility) diperbaiki pada `3b234c3`.
+- Deploy staging sukses; seluruh container staging healthy dan
+  `/health/ready` menjawab `ready`.
+- `SHOW timezone` pada database target staging adalah **UTC**; kolom GW-11
+  pada `notifications` terkonfirmasi ada.
+- `WA_MONITOR_RETENTION_ENABLED=true` diaktifkan di backend+worker staging.
+- Cron retensi terpasang di VM (`/etc/cron.d/lazisnu-retensi-whatsapp-staging`),
+  pertama mode dry (melaporkan 6 kelompok/6 catatan), lalu atas persetujuan
+  pemilik diubah menjadi mode **run** harian 03:17 WIB dan diverifikasi
+  manual. Purge pertama melalui jadwal rekonsiliasi menghapus 6 catatan
+  kedaluwarsa tersebut; transaksi donasi dan status berhenti tidak tersentuh.
+
+Dengan demikian GW-11 dinyatakan **selesai untuk cakupannya di staging**.
+Promosi production, verifikasi visual dengan akun nyata, dan smoke test
+WhatsApp nyata tetap di luar penutup ini dan memerlukan keputusan pemilik.
