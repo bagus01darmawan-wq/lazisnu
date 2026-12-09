@@ -244,6 +244,47 @@ test('penautan menyimpan nomor otomatis setelah koneksi dan kredensial siap', as
   assert.deepEqual((await call(app, 'GET', url, admin)).json().pairings, []);
 });
 
+test('finish manual setelah penyimpanan otomatis tidak menghasilkan 404', async (t) => {
+  let status = 'pairing';
+  const manager = { isFenced: () => false, startPairCode: async () => 'ABCD1234', status: () => status };
+  const { app, store } = await fixture(t, manager); const admin = await adminReady(app);
+  const url = `/api/branches/${branchA.id}/pair`;
+  const started = await call(app, 'POST', url, { ...admin, body: { phone: '628123456789', revision: 0, slot: 'backup' } });
+  assert.equal(started.statusCode, 200); const id = started.json().session_id;
+  const creds = await store.loadCredentials(id); Object.assign(creds, { registered: true, me: { id: '628123456789@s.whatsapp.net' }, account: {} });
+  await store.saveCredentials(id, creds); status = 'connected';
+  for (let i = 0; i < 60 && (await store.getBranchMapping(branchA.id)).backup !== id; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal((await store.getBranchMapping(branchA.id)).backup, id);
+  const finish = await call(app, 'POST', `${url}/${id}/finish`, { ...admin, body: {} });
+  assert.equal(finish.statusCode, 200);
+  assert.deepEqual(await store.getBranchMapping(branchA.id), { primary: null, backup: id });
+  assert.deepEqual((await call(app, 'GET', url, admin)).json().pairings, []);
+});
+
+test('penautan QR dashboard hanya untuk pembuatnya dan tidak mengembalikan QR pada pembuatan', async (t) => {
+  const manager = { isFenced: () => false, startPairQr: () => {}, pairingQr: () => 'QRDUMMY', status: () => 'pairing' };
+  const { app, store } = await fixture(t, manager); const admin = await adminReady(app);
+  const url = `/api/branches/${branchA.id}/pair`;
+  assert.equal((await call(app, 'POST', url, { ...admin, body: { method: 'qrcode', phone: '628123456789', revision: 0, slot: 'backup' } })).statusCode, 400);
+  const started = await call(app, 'POST', url, { ...admin, body: { method: 'qrcode', revision: 0, slot: 'backup' } });
+  assert.equal(started.statusCode, 202);
+  assert.equal(started.json().method, 'qrcode');
+  assert.equal(started.body.includes('QRDUMMY'), false);
+  const sessionId = started.json().session_id;
+  const qrUrl = `${url}/${sessionId}/qrcode`;
+  assert.deepEqual((await call(app, 'GET', qrUrl, admin)).json(), { qr: 'QRDUMMY' });
+  assert.equal((await call(app, 'GET', `${url}/${randomUUID()}/qrcode`, admin)).statusCode, 404);
+  const createdA = await call(app, 'POST', '/api/accounts', { ...admin, body: { username: 'ranting-qr-a', password: firstPass, role: 'branch', branchId: branchA.id } });
+  assert.equal(createdA.statusCode, 201);
+  let branchAUser = await login(app, 'ranting-qr-a', firstPass); await change(app, branchAUser, firstPass, changedPass); branchAUser = await login(app, 'ranting-qr-a', changedPass);
+  assert.equal((await call(app, 'GET', qrUrl, branchAUser)).statusCode, 404);
+  const createdB = await call(app, 'POST', '/api/accounts', { ...admin, body: { username: 'ranting-qr-b', password: firstPass, role: 'branch', branchId: branchB.id } });
+  assert.equal(createdB.statusCode, 201);
+  let branchBUser = await login(app, 'ranting-qr-b', firstPass); await change(app, branchBUser, firstPass, changedPass); branchBUser = await login(app, 'ranting-qr-b', changedPass);
+  assert.equal((await call(app, 'GET', qrUrl, branchBUser)).statusCode, 403);
+  assert.deepEqual(await store.getBranchMapping(branchA.id), { primary: null, backup: null });
+});
+
 test('penyimpanan otomatis tidak menimpa slot yang terisi selama penautan', async (t) => {
   let status = 'pairing';
   const manager = { isFenced: () => false, startPairCode: async () => 'ABCD1234', status: () => status };

@@ -15,12 +15,15 @@ type Factory = (options: {
   onReceipt?(messageId: string, receipt: DeliveryReceipt, traceId?: string): void;
   onReceiptObservation?(messageId: string | undefined, kind: string, traceId?: string): void;
   onMessage?(message: { id?: string; remoteJid?: string; fromMe?: boolean; text?: string }): void;
-  mode?: 'resume' | 'pair-code' | 'pair-resume';
+  mode?: 'resume' | 'pair-code' | 'pair-qrcode' | 'pair-resume';
   onPairingReady?(): void;
+  onPairingQr?(qr: string): void;
 }) => Promise<Transport>;
 export type IncomingMessage = { id?: string; remoteJid?: string; fromMe?: boolean; text?: string };
 type PairRequest = {
   phone?: string;
+  method: 'code' | 'qrcode';
+  qr?: string;
   ready: boolean;
   requested: boolean;
   timer?: ReturnType<typeof setTimeout>;
@@ -65,6 +68,7 @@ export function createConnectionManager(store: Store, factory: Factory, {
     slot.pair = undefined;
     if (pair.timer) clearTimeout(pair.timer);
     pair.phone = undefined;
+    pair.qr = undefined;
     const resolve = pair.resolve;
     const reject = pair.reject;
     pair.resolve = undefined;
@@ -85,7 +89,7 @@ export function createConnectionManager(store: Store, factory: Factory, {
   }
   function requestCodeWhenReady(id: string, slot: Slot) {
     const pair = slot.pair;
-    if (!pair || !pair.ready || pair.requested || !slot.transport || !slot.auth || cannotContinue(slot)) return;
+    if (!pair || pair.method !== 'code' || !pair.ready || pair.requested || !slot.transport || !slot.auth || cannotContinue(slot)) return;
     pair.requested = true;
     slot.diagnostic = 'requesting_code';
     const phone = pair.phone;
@@ -207,7 +211,7 @@ export function createConnectionManager(store: Store, factory: Factory, {
         if (cannotContinue(slot)) throw new Error('Connection cancelled');
         slot.factoryEntered = true;
         slot.diagnostic = 'waiting_for_ready';
-        const launch = async (mode: 'pair-code' | 'resume' | 'pair-resume') => {
+        const launch = async (mode: 'pair-code' | 'pair-qrcode' | 'resume' | 'pair-resume') => {
           const generation = (slot.generation ?? 0) + 1;
           slot.generation = generation;
           return factory({
@@ -239,6 +243,21 @@ export function createConnectionManager(store: Store, factory: Factory, {
             if (!slot.pair || cannotContinue(slot)) return;
             slot.pair.ready = true;
             requestCodeWhenReady(id, slot);
+          },
+          onPairingQr(qr: string) {
+            // QR pairing data is a secret: keep only the latest value in
+            // memory for the authorized dashboard poll, never persist or log it.
+            if (!slot.pair || slot.pair.method !== 'qrcode' || cannotContinue(slot) || slot.generation !== generation) return;
+            slot.pair.qr = qr;
+            if (slot.status === 'connecting') {
+              slot.status = 'pairing';
+              slot.pairingTimer = setTimeout(() => {
+                if (slots.get(id) !== slot || slot.status !== 'pairing') return;
+                slot.status = 'failed';
+                void stop(id).catch(() => {});
+              }, pairingWindowMs);
+              slot.pairingTimer.unref();
+            }
           },
           onCredentials(update) {
             if (!slot.auth || slot.status === 'failed' || slot.generation !== generation) return;
@@ -293,6 +312,7 @@ export function createConnectionManager(store: Store, factory: Factory, {
               if ((!pair && !creds.registered) || !creds.me?.id || !creds.account) throw new Error('Incomplete linked credentials');
               clearPairingTimer(slot);
               slot.status = 'connected';
+              settlePair(slot);
               slot.everConnected = true;
               reconnectAttempts.delete(id);
             }).catch(() => {
@@ -306,7 +326,7 @@ export function createConnectionManager(store: Store, factory: Factory, {
           }
           });
         };
-        slot.transport = await launch(pair ? 'pair-code' : 'resume');
+        slot.transport = await launch(pair ? (pair.method === 'qrcode' ? 'pair-qrcode' : 'pair-code') : 'resume');
         if (cannotContinue(slot)) throw new Error('Connection failed');
         if (pair) requestCodeWhenReady(id, slot);
       } catch (error) {
@@ -333,7 +353,7 @@ export function createConnectionManager(store: Store, factory: Factory, {
     let resolve!: (code: string) => void;
     let reject!: (error: Error) => void;
     const code = new Promise<string>((res, rej) => { resolve = res; reject = rej; });
-    const pair: PairRequest = { phone, ready: false, requested: false, resolve, reject };
+    const pair: PairRequest = { phone, method: 'code', ready: false, requested: false, resolve, reject };
     void start(id, { pair }).catch(() => {
       const slot = slots.get(id);
       if (slot?.pair === pair) settlePair(slot, new Error('Pairing unavailable'));
@@ -346,6 +366,14 @@ export function createConnectionManager(store: Store, factory: Factory, {
       }
     });
     return code;
+  }
+
+  function startPairQr(id: string): void {
+    const pair: PairRequest = { method: 'qrcode', ready: false, requested: false };
+    void start(id, { pair }).catch(() => {
+      const slot = slots.get(id);
+      if (slot?.pair === pair) settlePair(slot, new Error('Pairing unavailable'));
+    });
   }
 
   function retire(id: string): Promise<void> {
@@ -366,6 +394,12 @@ export function createConnectionManager(store: Store, factory: Factory, {
     start,
     reconnect,
     startPairCode,
+    startPairQr,
+    pairingQr(id: string): string | undefined {
+      const pair = slots.get(id)?.pair;
+      if (!pair || pair.method !== 'qrcode' || slots.get(id)?.status !== 'pairing') return undefined;
+      return pair.qr;
+    },
     stop,
     retire,
     status(id: string): Status | 'disconnected' { return slots.get(id)?.status ?? 'disconnected'; },
@@ -410,6 +444,10 @@ export function createConnectionManager(store: Store, factory: Factory, {
       for (const timer of reconnectTimers.values()) clearTimeout(timer); reconnectTimers.clear();
       const results = await Promise.allSettled([...slots.keys()].map(stop));
       if (results.some((result) => result.status === 'rejected')) throw new Error('Connections require inspection');
+      // A session that already failed and was stopped cleanly stays in the map
+      // for reconnect/inspection. Shutdown must still signal that it needs
+      // inspection instead of reporting a clean stop.
+      if ([...slots.values()].some((slot) => slot.status === 'failed')) throw new Error('Connections require inspection');
     }
   };
 }
