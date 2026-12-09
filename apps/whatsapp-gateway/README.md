@@ -22,6 +22,15 @@ Job terminal dipangkas bertahap dari yang tertua: job teks 60 hari
 sesudah `expires_at`, job OTP 5 detik sesudah kedaluwarsa. Job aktif
 tidak pernah dipangkas oleh retensi ini.
 
+Jalur antrean memakai retry maksimum 3 percobaan terhitung per pengirim
+per siklus, jeda 60 detik untuk hasil `unknown` saat pengirim masih
+terhubung, dan langsung memakai cadangan bila utama terputus/habis —
+tanpa menukar slot utama/cadangan. Bila kedua nomor habis, job menunggu
+perubahan relevan dengan jeda minimum 5 menit. Endpoint direct
+`POST /v1/branches/:id/messages` bersifat sinkron satu percobaan per
+pengirim untuk uji/dashboard, bukan jalur retry antrean, dan juga tidak
+menukar slot (`used_backup`/`previous_unknown`).
+
 ## Build dan tes
 
 Paket memerlukan Node.js 22 atau lebih baru:

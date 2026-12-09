@@ -21,6 +21,12 @@ export function validTextRequest(branch: string, body: unknown): body is { phone
   return typeof phone === 'string' && /^[1-9]\d{7,14}$/.test(phone) && typeof text === 'string' && !!text.trim() && Buffer.byteLength(text) <= 512;
 }
 
+/**
+ * Jalur direct sinkron untuk uji/dashboard: satu percobaan per pengirim
+ * (utama, lalu cadangan bila tersedia dan sesuai aturan di bawah) tanpa
+ * siklus retry antrean. Notifikasi pemilik memakai message-queue.
+ * Failover di sini tidak pernah menukar slot utama/cadangan.
+ */
 export async function sendBranchText(store: Store, manager: Manager | undefined, directory: BranchDirectory | undefined, branch: string, input: { phone: string; text: string }, authorizeStart?: AuthorizeStart, actor = 'service', authorizeMutation?: AuthorizeMutation, queue?: ReturnType<typeof createMessageQueue>) {
   if (!validTextRequest(branch, input)) return { result: 'invalid_request' as const };
   if (!manager || manager.isFenced()) return { result: 'connections_disabled' as const };
