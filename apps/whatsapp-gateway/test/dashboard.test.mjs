@@ -272,7 +272,11 @@ test('penautan QR dashboard hanya untuk pembuatnya dan tidak mengembalikan QR pa
   assert.equal(started.body.includes('QRDUMMY'), false);
   const sessionId = started.json().session_id;
   const qrUrl = `${url}/${sessionId}/qrcode`;
-  assert.deepEqual((await call(app, 'GET', qrUrl, admin)).json(), { qr: 'QRDUMMY' });
+  const qrResponse = await call(app, 'GET', qrUrl, admin);
+  assert.equal(qrResponse.statusCode, 200);
+  assert.match(qrResponse.headers['content-type'], /image\/svg\+xml/);
+  assert.ok(qrResponse.body.includes('<svg'));
+  assert.equal(qrResponse.body.includes('QRDUMMY'), false);
   assert.equal((await call(app, 'GET', `${url}/${randomUUID()}/qrcode`, admin)).statusCode, 404);
   const createdA = await call(app, 'POST', '/api/accounts', { ...admin, body: { username: 'ranting-qr-a', password: firstPass, role: 'branch', branchId: branchA.id } });
   assert.equal(createdA.statusCode, 201);

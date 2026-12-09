@@ -7,6 +7,7 @@ import type { BranchDirectory } from './branch-directory.js';
 import { dashboardHtml, dashboardCss, dashboardJs } from './dashboard-ui.js';
 import { sendBranchText, sendHttpStatus, validTextRequest } from './send-text.js';
 import type { createMessageQueue } from './message-queue.js';
+import { qrPayloadToSvg } from './qr-svg.js';
 
 type Accounts = Awaited<ReturnType<typeof openDashboardAccounts>>;
 type Store = Awaited<ReturnType<typeof openSessionStore>>;
@@ -303,7 +304,7 @@ export function createDashboard(accounts: Accounts, store: Store, directory: Bra
     if (!pair || pair.branch !== id || (account.role !== 'admin' && pair.actor !== account.id)) return reply.code(404).send({ error: 'session_not_found' });
     const qr = manager?.pairingQr(sessionId);
     if (!qr) return reply.code(409).send({ error: 'pair_not_ready' });
-    return { qr };
+    return reply.type('image/svg+xml').send(qrPayloadToSvg(qr));
   });
   app.get<{ Params: { id: string } }>('/api/branches/:id/pair', async (request, reply) => {
     const account = await requireActor(request, reply); if (!account) return;

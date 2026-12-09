@@ -116,3 +116,36 @@ test('dashboard memperbarui otomatis setelah penautan disimpan tanpa tombol tamb
   assert.equal(document.getElementById('notice').textContent, 'Nomor tertaut dan tersimpan pada ranting.');
   assert.ok(area.children.some((item) => item.textContent.includes('••••6789') && item.textContent.includes('Terhubung')));
 });
+
+test('formulir QR mengirim method qrcode dan menampilkan gambar QR', async () => {
+  const elements = new Map(); const timers = []; const calls = [];
+  const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); } };
+  const branch = { id: '90000000-0000-4000-8000-000000000001', name: 'Ranting Uji A', code: 'UJI-A' };
+  const id = '10000000-0000-4000-8000-000000000001';
+  async function fetch(url, options = {}) {
+    calls.push({ url, method: options.method ?? 'GET', body: options.body ? JSON.parse(options.body) : undefined });
+    if (url === '/api/me') return ok({ username: 'admin.demo', role: 'admin', mustChange: false, csrf: 'dummy' });
+    if (url === '/api/branches') return ok({ branches: [branch] });
+    if (url === '/api/accounts') return ok({ accounts: [] });
+    if (url === '/api/branches/' + branch.id + '/jobs') return ok({ jobs: [], revision: 0, primary: null, backup: null });
+    if (url === '/api/branches/' + branch.id + '/pair' && options.method === 'POST') return ok({ session_id: id, method: 'qrcode' });
+    if (url === '/api/branches/' + branch.id + '/pair') return ok({ pairings: [] });
+    if (url === '/api/branches/' + branch.id) return ok({ revision: 0, primary: null, backup: null, owned: [] });
+    return ok({ ok: true });
+  }
+  runInNewContext(dashboardJs, { document, FormData: FakeFormData, Option, fetch, confirm: () => true, console, setTimeout: (fn, delay) => { timers.push({ fn, delay: delay ?? 0 }); return timers.length; }, clearTimeout: () => {} });
+  await new Promise((resolve) => setImmediate(resolve));
+  await document.getElementById('branches').children[0].children[1].listeners.click();
+  const area = document.getElementById('branch-details');
+  const form = area.children.find((item) => item.listeners.submit);
+  const methodSelect = form.children.find((item) => item.children?.some((child) => child.children?.some((option) => option.value === 'qrcode'))).children[0];
+  methodSelect.value = 'qrcode';
+  const slotSelect = form.children.find((item) => item.children?.some((child) => child.children?.some((option) => option.value === 'backup'))).children[0];
+  slotSelect.value = 'backup';
+  await form.listeners.submit({ preventDefault() {} });
+  const post = calls.find((call) => call.method === 'POST' && call.url.endsWith('/pair'));
+  assert.deepEqual(post.body, { method: 'qrcode', slot: 'backup', revision: 0 });
+  assert.ok(form.children.some((item) => typeof item.src === 'string' && item.src.includes('/qrcode')));
+  assert.ok(form.children.some((item) => item.textContent.includes('Pindai QR')));
+  assert.equal(document.getElementById('notice').textContent, 'Kode QR penautan siap.');
+});
