@@ -13,6 +13,7 @@ import { preparePeriodDraft } from '../services/periodDrafts';
 import { sweepNotifs } from '../services/notifications';
 import { sweepQrPdfs, DEFAULT_QR_RETENTION_DAYS } from '../services/r2Cleanup';
 import { reconcileMissingWhatsappNotifications } from '../services/whatsappReconciliation';
+import { syncMonitorHistory } from '../services/waMonitorSync';
 import { sendSuccess, sendError, sendInternalError } from '../utils/response';
 import { insertActivityLog } from '../services/auditLogService';
 import { isAppError } from '../utils/AppError';
@@ -454,6 +455,15 @@ export async function schedulerRoutes(fastify: FastifyInstance) {
         dryRun: body.dry_run ?? false,
         limit: body.limit,
       });
+      let monitorHistory: Awaited<ReturnType<typeof syncMonitorHistory>> | null = null;
+      if (!result.dryRun) {
+        try {
+          monitorHistory = await syncMonitorHistory({ limit: body.limit });
+          if (monitorHistory.failed > 0) request.log.warn({ failed: monitorHistory.failed }, 'Sinkronisasi riwayat WA sebagian gagal');
+        } catch (err) {
+          request.log.error({ err }, 'Sinkronisasi riwayat WA belum berhasil');
+        }
+      }
 
       if (!result.dryRun && (result.enqueued > 0 || result.failed > 0)) {
         try {
@@ -483,6 +493,7 @@ export async function schedulerRoutes(fastify: FastifyInstance) {
         skipped_invalid_phone: result.skippedInvalidPhone,
         deferred_corrections: result.deferredCorrections,
         dry_run: result.dryRun,
+        monitor_history: monitorHistory,
       });
     } catch (error: unknown) {
       if (error instanceof z.ZodError) {

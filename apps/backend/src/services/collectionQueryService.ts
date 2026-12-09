@@ -9,6 +9,7 @@ import * as schema from '../database/schema';
 import { eq, and, desc, gte, lte, inArray, ilike, or, gt, sql, count } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { getLatestCollectionCondition } from './collectionSubmission';
+import { whatsappReportStatus } from '../utils/whatsappRetention';
 
 export interface CollectionScope {
   branchId?: string;
@@ -258,7 +259,11 @@ export async function getCollectionsExportRows(whereClause: any) {
     with: {
       can: true,
       officer: { columns: { fullName: true, employeeCode: true } },
-      notifications: { orderBy: [desc(schema.notifications.createdAt)], limit: 1 },
+      notifications: {
+        where: eq(schema.notifications.messageTemplate, 'collection_receipt'),
+        orderBy: [desc(schema.notifications.createdAt)],
+        limit: 1,
+      },
     },
     orderBy: [desc(schema.collections.collectedAt)],
   });
@@ -274,7 +279,7 @@ export async function getCollectionsExportRows(whereClause: any) {
     submit_sequence: c.submitSequence,
     is_latest: true,
     alasan_resubmit: c.alasanResubmit || '',
-    wa_status: c.notifications[0]?.status || 'NOT_SENT',
+    wa_status: whatsappReportStatus(c.notifications[0]?.status, c.createdAt),
     wa_sent_at: c.notifications[0]?.sentAt || '',
   }));
 }

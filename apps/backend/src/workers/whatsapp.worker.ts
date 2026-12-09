@@ -84,7 +84,7 @@ export async function handleJobFailure(job: Job, err?: Error): Promise<void> {
   if (job.attemptsMade >= (job.opts.attempts || 1)) {
     if (job.name !== 'send-text' && job.id && (config.WA_GATEWAY_QUEUE_URL || config.WA_GATEWAY_QUEUE_TOKEN)) {
       const id = gatewayRequestId(job.id);
-      const rows = await db.update(schema.notifications).set({ gatewayDeliveryStatus: sql`case when ${schema.notifications.gatewayDeliveryStatus} in ('submitted', 'server', 'delivered', 'read', 'rejected') then ${schema.notifications.gatewayDeliveryStatus} else 'unknown' end`, errorMessage: 'Hasil penyerahan ke gateway belum diketahui', updatedAt: new Date() }).where(eq(schema.notifications.gatewayRequestId, id)).returning({ id: schema.notifications.id }).catch(() => []);
+      const rows = await db.update(schema.notifications).set({ gatewayDeliveryStatus: sql`case when ${schema.notifications.gatewayDeliveryStatus} in ('submitted', 'server', 'delivered', 'read', 'rejected', 'expired', 'cancelled', 'blocked') then ${schema.notifications.gatewayDeliveryStatus} else 'unknown' end`, errorMessage: 'Hasil penyerahan ke gateway belum diketahui', updatedAt: new Date() }).where(eq(schema.notifications.gatewayRequestId, id)).returning({ id: schema.notifications.id }).catch(() => []);
       if (rows.length) return;
     }
     // C1-T11: job teks staf — catat ringkas dari body (tanpa nominal koleksi).

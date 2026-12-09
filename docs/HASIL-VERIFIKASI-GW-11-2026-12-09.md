@@ -1,0 +1,304 @@
+# Hasil verifikasi GW-11 — 9 Desember 2026
+
+**Cakupan:** penelusuran kebutuhan dan pembacaan kode pada `origin/staging`
+`c2edc13687686b57a3b963c67f173379a34cbbf6`. Ini bukan uji perilaku
+staging, verifikasi visual, atau persetujuan implementasi/operasi. Checkout
+utama `26ff5ee` mengandung perubahan lokal yang tidak dipakai sebagai basis;
+kode ref diperiksa pada salinan terpisah. `origin/staging` diperbarui dari
+remote untuk pemeriksaan ini.
+
+**Kebutuhan:** Rencana Aplikasi Penjemputan dan OTP §D dan kriteria §F di
+vault; workflow induk [GW-11](WORKFLOW-GATEWAY-WHATSAPP.md). Terkait GW-02,
+GW-04–GW-09, GW-13, dan GW-19. Keputusan nomor tujuan kirim ulang setelah
+profil berubah dan perlakuan permintaan manual yang sudah dibuat sebelum
+hasil terlambat masih terbuka pada sumber; jangan menetapkannya diam-diam.
+
+## Temuan
+
+1. **Status dan stale sebagian ada.** `gatewayDeliveryStatus.ts:14–25`
+   membedakan `submitted`, receipt dan `unknown`; indikator web mempunyai
+   label tersendiri dan peringatan stale. `admin/wa.ts:161–202` memperbarui
+   status baris pada halaman log yang dibaca; saat job tidak ditemukan atau
+   gateway gagal, status tersimpan ditampilkan sebagai stale. Summary membaca
+   status DB yang tersimpan, bukan pemeriksaan langsung seluruh riwayat.
+   Ringkasan rasio sampai mengecualikan dari penyebut pesan yang diproses
+   tanpa receipt; interpretasikan sesuai rumus yang ditampilkan. Jika update
+   DB gagal, route dapat mengembalikan `latest` sebagai non-stale meskipun
+   penyimpanan gagal (`wa.ts:200–202`); summary masih memakai nilai lama.
+2. **Hasil terlambat dan riwayat belum lengkap di Monitor.** Gateway menyimpan
+   status terminal dan `attempts` termasuk `late`/receipt, serta menyajikan
+   ringkasannya (`message-queue.ts:92–95,166–172`). Backend memetakan hanya
+   satu status (`gatewayDeliveryStatus.ts:4,14–25,42–44`); receipt delivered
+   sesudah expired/cancelled menjadi delivered sehingga keterangan terminal
+   dan riwayat `unknown` tidak ikut ditampilkan. Late `submitted` pada job
+   yang telah expired/cancelled hanya ada di attempt dan tidak dibaca oleh
+   pemetaan Monitor. Receipt yang datang setelah pruning tidak dapat dicocokkan.
+3. **Tindak lanjut manual GW-11 belum ditemukan.** Route `wa.ts` hanya
+   menyediakan daftar, retry, dan pembersihan job BullMQ gagal untuk role
+   kecamatan (`:217–285`); `job.retry()` bukan permintaan baru yang terkait
+   riwayat dan bukan pembatalan pesan gateway. Tidak ditemukan alur Monitor
+   untuk batas 7 hari, pembatalan otomatis, audit tindakan pesan, pemeriksaan
+   koreksi terbaru, peringatan riwayat unknown, atau pemeriksaan berhenti
+   sebelum kirim ulang manual. Karena alur itu belum ditemukan, penegakan
+   backend dan penanganan balapan hasil terlambat juga belum terbukti.
+4. **Cakupan akses perlu perbaikan/peninjauan.** Logs dan summary memakai
+   resolver GW-02; logs juga membatasi `gatewayBranchId` bila terisi. Namun
+   `/wa/logs` mengembalikan hitungan BullMQ global kepada kedua peran; saat
+   Redis gagal hitungan menjadi nol tanpa penanda gagal (`wa.ts:11–33,205–210`).
+   `/wa/failed`, `/wa/retry/:id`, dan `/wa/flush-failed` hanya memeriksa role
+   kecamatan, tanpa memeriksa `districtId` atau kepemilikan job; daftar
+   mengembalikan `job.data` dan tindakan mengoperasikan antrean global.
+   Ini adalah kemampuan pada kode jika beberapa distrik berbagi antrean,
+   bukan bukti ada akses lintas distrik yang terjadi. `summary` tidak memakai
+   syarat `gatewayBranchId` yang dipakai logs; perbedaan hasil untuk data
+   yang pemetaan koleksi dan gateway-nya berbeda perlu diuji.
+5. **Tugas belum dibuat dan status berhenti belum terlihat utuh.** Logs
+   berasal dari tabel notifications saja, sehingga transaksi tanpa baris
+   notifikasi tidak muncul sebagai tugas belum dibuat. Rekonsiliator GW-04
+   mencari kandidat semacam itu, tetapi bukan tampilan Monitor. Antrean
+   gateway menerapkan status berhenti (GW-09), sedangkan route/halaman Monitor
+   yang diperiksa tidak menyediakan status berhenti penerima secara terpisah.
+6. **Retensi tiga bulan belum terbukti.** Pencarian backend menemukan filter
+   90 hari pada lookup kelayakan penerima gateway, bukan pembersihan metadata
+   Monitor. Tidak ditemukan penghapusan terjadwal notifications sesuai batas
+   awal tiga bulan. Retensi job terminal gateway GW-07 adalah 60 hari setelah
+   `expires_at`, berbeda dari retensi Monitor; setelah job dipangkas, fetch
+   Monitor menampilkan status tersimpan sebagai stale, dan receipt berikutnya
+   tidak lagi dapat dicocokkan di gateway.
+7. **Jalur provider langsung adalah batas tambahan.** Jika gateway tidak
+   dikonfigurasi, worker memakai `sendWhatsAppNotificationSync`; pada kode
+   yang diperiksa jalur itu tidak memeriksa deadline gateway atau status
+   berhenti gateway dan dapat mencatat dry-run sebagai `SENT` bila provider
+   tidak dikonfigurasi. Konfigurasi runtime belum diperiksa; ini bukan klaim
+   bahwa staging sedang memakai jalur tersebut. Kaitan GW-03/GW-08/GW-09.
+
+## Bukti dan batas tes
+
+- Tes sumber tersedia untuk resolver akses, pemetaan status, indikator dan
+  halaman; cakupannya tidak dengan sendirinya membuktikan alur 7 hari,
+  otorisasi endpoint DLQ, retensi, atau E2E. Laporan praktis sebelumnya
+  mencatat receipt sampai API dan konfirmasi penerima pada alur service-level;
+  UI visual dan alur normal aplikasi belum terbukti (GW-13).
+- Pada salinan ref dengan Node Termux `v24.15.0` dan dependensi lokal yang
+  tersedia, Jest `wa.test.ts` + `gatewayDeliveryStatus.test.ts` lulus **18/18**
+  (2 suite); ada peringatan konfigurasi `ts-jest` TS151002 dan Jest force
+  exit. Vitest `DeliveryIndicator.test.tsx` + `page.test.tsx` lulus **6/6**
+  (2 file). Tes awal dengan Node sistem v18 gagal memuat preset/native Rollup;
+  setelah memakai Node Termux yang sesuai kedua kelompok dapat berjalan.
+  Tes ini menggunakan mock dan tidak memverifikasi akses endpoint secara
+  integrasi, kebijakan manual atau E2E.
+- Tidak ada operasi VM, migrasi, deploy, pairing, pengiriman WhatsApp, atau
+  tes koneksi WhatsApp palsu. Tidak ada kesimpulan tentang insiden aktual.
+
+## Langkah berikutnya pada verifikasi awal
+
+Prioritaskan rancangan dan pengujian batas akses global, status/riwayat dan
+retensi, lalu kebijakan aksi manual GW-11 beserta keputusan yang masih terbuka.
+Uji dengan fixture dan akun berlingkup; staging/WhatsApp nyata hanya bila
+disetujui untuk tindakan tersebut. Hindari menyalin atau mengungkap data
+penerima, isi pesan, token, atau OTP dalam bukti.
+
+## Verifikasi ulang setelah handoff — 9 Desember 2026
+
+**Basis:** `origin/staging` `bf11b24918874fde4401a630db2d7bb6e976cd98`.
+Tidak ada perubahan pada kode backend, web, atau gateway antara basis
+`c2edc13` di atas dan `bf11b24`; perubahan di antaranya hanya arsip handoff.
+Verifikasi dikerjakan pada worktree terpisah, bukan checkout utama.
+
+**Uji lokal yang dijalankan ulang:** tes bawaan backend `wa.test.ts` dan
+`gatewayDeliveryStatus.test.ts` **18/18 lulus**; tes bawaan web
+`DeliveryIndicator.test.tsx` dan `page.test.tsx` **6/6 lulus**.
+Jest menampilkan peringatan konfigurasi `ts-jest` TS151002 dan force exit.
+Tes memakai Node Android 24 dan dependensi lokal; hasilnya bukan bukti
+pengujian terhadap layanan staging atau seluruh alur.
+
+**Pembuktian tambahan:** sembilan tes karakterisasi sementara lulus sebelum
+perbaikan: tujuh pada route dan dua pada pemetaan status. Salinan tes awal
+disimpan sebagai bukti khusus-perangkat di
+`/tmp/opencode/gw11-verification-evidence-20261209/`, bukan sebagai bagian
+suite regresi, karena sebagian ekspektasinya menggambarkan perilaku bermasalah.
+Tes tersebut mencatat perilaku saat ini, **bukan** menyatakan bahwa
+perilakunya benar atau harus dipertahankan:
+
+1. Fixture menempatkan pengguna pada kecamatan A dan job pada ranting
+   kecamatan B. `/wa/failed` mengembalikan data job B; `/wa/retry/:id`
+   memanggil retry job B; `/wa/flush-failed` memanggil pembersihan antrean
+   global dengan batas 1.000. Tidak ada pemeriksaan kecamatan job pada jalur
+   tersebut. Akun ADMIN_KECAMATAN tanpa `districtId` juga mendapat daftar;
+   ADMIN_RANTING ditolak. Ini membuktikan risiko pada fixture, **bukan**
+   bahwa akses lintas wilayah benar-benar pernah terjadi.
+2. Gateway tiruan mengembalikan `delivered`, tetapi update DB tiruan gagal:
+   respons log tetap `stale: false` dan `delivery.status: delivered`, sementara
+   status DB pada respons tetap `PENDING`. Status gateway memang baru dibaca,
+   tetapi kegagalan penyimpanan tidak ditandai dan summary dapat tetap memakai
+   data lama. Sebaliknya, ketika pembacaan gateway tiruan gagal, respons memakai
+   status tersimpan dengan `stale: true`.
+3. Pemetaan satu status mengembalikan `delivered` untuk job `expired` dengan
+   riwayat `unknown`, tanpa mengembalikan kedua konteks itu. Untuk job
+   `cancelled` dengan `late: submitted` pada attempt, pemetaan tetap
+   mengembalikan `cancelled`; bukti terlambat pada attempt tidak ikut terbaca.
+
+Tes tambahan memanggil route Fastify dan pemeriksaan **peran** sebenarnya
+dengan pengguna dan antrean tiruan. Tidak memakai JWT sungguhan, DB/Redis nyata,
+gateway nyata, atau WhatsApp; subkueri SQL juga disimulasikan, sehingga tes
+ini tidak membuktikan kebenaran filter SQL `/wa/logs` atau `/wa/summary`.
+Status tes sementara ini tidak untuk dikomit sebagai aturan keamanan:
+setelah perbaikan, ubah ekspektasinya menjadi penolakan dan tambahkan tes
+integrasi cakupan wilayah menggunakan data uji.
+
+**Catatan kejelasan status:** `submitted` berarti proses penyerahan oleh
+transport mengembalikan ID pesan; itu belum merupakan konfirmasi server
+WhatsApp atau bukti sampai di perangkat. `server`, `delivered`, dan `read`
+adalah bukti terpisah. Angka `sent` pada statistik antrean BullMQ menghitung
+job *completed*, bukan receipt, dan job yang selesai dikonfigurasi untuk
+dihapus; jangan memaknainya sebagai total pesan yang terbukti terkirim.
+
+**Pada tahap verifikasi awal** rencana mencatat pertanyaan terbuka tentang
+tujuan dan hasil terlambat untuk kirim ulang manual; konfirmasi pemilik pada
+bagian berikutnya menggantikan usulan manual tersebut.
+Kriteria vault §F masih menyebut koreksi Rp0 mengirim pesan; keputusan pemilik
+yang lebih baru tetap berlaku: koreksi Rp0 sengaja tanpa WhatsApp.
+Tidak ada perubahan kode produk, migrasi, pengiriman, operasi VM, deploy,
+commit, atau push dalam verifikasi ulang ini.
+
+## Klarifikasi pemilik — keterlibatan admin
+
+Sesudah verifikasi, pemilik mempertanyakan mengapa admin perlu terlibat dalam
+pengiriman atau kirim ulang; pemilik mengingat bahwa masalah tersebut sudah
+dibahas. Jangan menyimpulkan bahwa fitur kirim ulang manual tujuh hari telah
+disetujui hanya karena tertulis di rencana, dan jangan menerapkan usulan dua
+keputusan manual di atas tanpa klarifikasi.
+
+Riwayat sesi yang tersedia menunjukkan bahwa GW-06 sudah menetapkan tujuan
+pesan yang dibekukan dan GW-08 membahas serta memverifikasi retry otomatis,
+hasil terlambat, dan penghentian retry yang belum dimulai. Keduanya telah
+digabung ke staging. Saat membahas retensi GW-07, asisten pernah menyebut
+tindakan manual tujuh hari sebagai patokan; persetujuan pemilik atas retensi
+60 hari tidak dengan sendirinya membuktikan persetujuan atas tindakan manual.
+Riwayat yang tersedia tidak membuktikan bahwa fitur manual tidak pernah
+dibahas dalam percakapan lain.
+
+Perlu dibedakan: kode staging memang memiliki tombol lama `Retry`, `Retry
+Semua`, dan `Bersihkan Semua` pada panel antrean gagal admin kecamatan;
+`Retry` mengulang pekerjaan backend yang gagal. Itu bukan alur manual tujuh
+hari dalam rencana, dan tidak ada bukti dalam verifikasi ini bahwa tombol
+tersebut pernah digunakan. Pada saat klarifikasi ini belum ada keputusan
+penghapusan tombol; permintaan pemilik berikutnya dicatat pada bagian perbaikan.
+PRD dan rencana vault tetap dipertahankan sebagai sumber historis yang perlu
+diselaraskan, bukan diubah diam-diam.
+
+### Konfirmasi pemilik — pengiriman otomatis
+
+Pada 9 Desember 2026 pemilik mengonfirmasi bahwa pengiriman dan percobaan
+ulang ucapan/koreksi berjalan otomatis menurut aturan yang sudah disepakati;
+admin cukup memantau status dan tidak memutuskan kirim ulang pesan. Karena
+itu usulan kirim ulang manual tujuh hari, termasuk dua pertanyaan turunannya
+tentang nomor tujuan dan hasil lama yang datang terlambat, tidak boleh
+diperlakukan sebagai kebutuhan aktif berdasarkan rencana lama.
+
+Ketentuan GW-06 mengenai snapshot dan GW-08 mengenai retry serta hasil
+terlambat tetap berlaku. Pada saat klarifikasi ini belum ada perubahan tombol,
+endpoint, data, atau aturan otomatis. Perbaikan yang diminta sesudahnya
+dicatat terpisah di bawah.
+
+## Perbaikan lokal — hapus kirim ulang manual
+
+Atas permintaan pemilik 9 Desember 2026, worktree
+`fix/gw11-automatic-wa-monitor` berbasis `bf11b24`:
+
+- Menghapus tombol `Retry` dan `Retry Semua` dari WA Monitor. Daftar dan
+  `Bersihkan Semua` dipertahankan; keterbatasan akses antrean global pada
+  kedua fungsi itu masih terbuka dan tidak diklaim diperbaiki.
+- Menonaktifkan jalur lama `POST /admin/wa/retry/:id` di server: admin
+  kecamatan menerima `410 WA_MANUAL_RETRY_DISABLED` tanpa membaca atau
+  menjadwalkan ulang job. Akun lain tetap ditolak oleh pemeriksaan peran.
+- Tidak mengubah worker, antrean otomatis, atau kode gateway. Riwayat hasil
+  terlambat, pengamanan akses antrean tersisa, dan retensi metadata tiga
+  bulan bukan cakupan perbaikan ini.
+- Tes lokal: backend **23/23** dan web **7/7**, termasuk penolakan endpoint
+  dan tampilan tanpa tombol retry; typecheck backend dan web serta lint untuk
+  dua file web yang berubah lulus. Tes memakai fixture; tidak ada pengiriman
+  WhatsApp, operasi VM, atau uji staging. Tes backend baru cocok dengan pola
+  `test:integration` CI, tetapi CI belum dijalankan untuk perubahan ini.
+
+Status saat pencatatan: **perubahan lokal**, belum di-commit, di-push,
+digabung, atau di-deploy. GW-11 secara keseluruhan masih sebagian.
+
+## Kelanjutan lokal — wilayah, riwayat, dan retensi
+
+**Keputusan pemilik 9 Desember 2026:** tombol `Bersihkan Semua` tetap ada,
+tetapi hanya untuk job gagal milik kecamatan admin. Rincian riwayat WhatsApp
+boleh dibersihkan setelah **tiga bulan kalender** sejak catatan pesan pertama;
+transaksi donasi dan status berhenti tetap dipertahankan. Hasil yang hilang
+tidak boleh disebut sebagai bukti pesan belum dikirim.
+
+Pada worktree `fix/gw11-automatic-wa-monitor`, masih berbasis `bf11b24`:
+
+- Statistik antrean, daftar gagal, dan pembersihan kini dibatasi ranting dalam
+  cakupan. Pembersihan mengecek ulang status gagal dan ranting dalam satu operasi
+  Redis; job terkunci, berinduk, jenis khusus, atau beridentitas yang tidak
+  aman dilewati. Hasil yang dipotong/dilewati diberi peringatan. Cakupan
+  summary disamakan dengan logs.
+- Log menyimpan konteks kedaluwarsa/pembatalan, hasil `unknown`, hasil
+  terlambat dan metadata tiap percobaan; pembaruan memakai kunci baris agar
+  pembacaan yang lambat tidak langsung menimpa bukti yang lebih kuat.
+  Penerima berhenti dan kegagalan menyimpan status ditampilkan secara terpisah.
+  Ringkasan yang gagal dibaca tidak lagi ditampilkan sebagai nol.
+- Tampilan baru menyediakan daftar transaksi terbaru tanpa catatan WhatsApp,
+  dibatasi wilayah. Daftar ini hanya membaca; `no_record` tidak membuktikan
+  job belum ada. Nomor snapshot kosong, batas kedaluwarsa, dan nominal Rp0
+  dibedakan tanpa menjalankan pengiriman dari tampilan.
+- Sinkronisasi metadata berkala ditambahkan ke scheduler rekonsiliasi dalam
+  draf; `dry_run` melewatinya. Ini membaca status gateway, bukan mengirim
+  pesan. **Belum ada jaminan sinkronisasi sebelum pruning:** gateway masih
+  memangkas berdasarkan waktu tanpa menunggu konfirmasi backend. Gangguan
+  atau hasil yang berubah di antara pemeriksaan terakhir dan pemangkasan
+  masih dapat menghilangkan bukti terbaru.
+- Perhitungan tiga bulan dihitung maju dari tanggal pertama dan menjepit
+  tanggal akhir bulan (contoh 31 Januari → 30 April). Query retensi baru
+  hanya untuk catatan `collection_receipt` berelasi koleksi; **belum
+  dihubungkan ke scheduler atau dijalankan terhadap data nyata**. Laporan
+  tanpa catatan memakai `NO_RECORD`, atau `HISTORY_UNAVAILABLE` untuk
+  transaksi lama, bukan `NOT_SENT`. Perubahan nilai status ini perlu
+  diperiksa terhadap konsumen laporan/ekspor sebelum dirilis.
+- Migrasi `0028_gw11_delivery_context.sql` dalam draf menambah lima kolom
+  metadata dan dua indeks pada `notifications`. Perlu uji migrasi lengkap,
+  dampak penguncian indeks, rollback, serta konkurensi terhadap PostgreSQL
+  yang sesuai lingkungan target sebelum aktivasi.
+
+**Bukti lokal:** suite terarah backend terakhir sebelum pemeriksaan ulang akhir
+**45/45 lulus**, lalu suite tambahan worker/gateway/context **18/18 lulus**;
+ada irisan tes di antara kedua kelompok, sehingga angkanya tidak dijumlahkan.
+Web **14/14 lulus**, dan gateway **2/2 lulus** dengan Node 24. Tes Redis
+terisolasi **3/3 lulus**, termasuk job berubah status, berpindah wilayah,
+dan identitas khusus yang dilewati; tes itu hanya memakai antrean uji yang
+dibuat khusus. Satu percobaan Redis sebelumnya gagal karena proses server
+uji berakhir saat perangkat tertunda, kemudian pengulangan lulus.
+Pengujian SQL/route memakai PGlite PostgreSQL
+Wasm dan tabel sementara: filter ranting/kecamatan, transaksi tanpa catatan,
+snapshot berurutan dan sinkronisasi tiruan lulus. Migrasi 0028 dan query retensi
+juga dicoba pada fixture PGlite minimal, termasuk akhir bulan dan pelestarian
+transaksi/status berhenti tiruan. **PGlite bukan pengganti server PostgreSQL
+16, migrasi penuh, atau uji konkurensi nyata.** Tes PostgreSQL paralel terpisah
+telah ditulis untuk CI database khusus tetapi belum dijalankan di sini.
+Server PostgreSQL lokal tidak dapat dimulai karena shared memory lingkungan
+mengembalikan `Input/output error`. Pemeriksaan journal migrasi lulus.
+
+**Masih terbuka sebelum GW-11 selesai:** rancang/implementasikan penyerahan
+riwayat yang aman terhadap pemangkasan dan hasil terlambat; uji lalu aktifkan
+retensi otomatis; jalankan tes PostgreSQL 16 termasuk migrasi penuh, otorisasi,
+dan konkurensi, serta ulangi seluruh pemeriksaan akhir. Jalur provider
+langsung dari temuan awal juga belum dibuktikan tunduk pada deadline/berhenti.
+Draf disimpan sebagai commit sementara lokal atas permintaan pemilik, bukan
+penanda GW-11 selesai. Belum ada push, PR, merge, deploy, migrasi staging,
+akses VM, pairing, atau pengiriman WhatsApp nyata. Checkout utama tidak diubah.
+
+**Arah kerja berikutnya, belum menjadi implementasi:** saat gateway memangkas
+teks setelah 60 hari, pertimbangkan menyerahkan snapshot metadata minimal
+secara atomik dan menyimpannya sementara tanpa teks/nomor sampai backend
+mengonfirmasi penyimpanan. Rancangan harus tetap menghormati batas tiga bulan,
+kapasitas 10.000 job/32 MiB, pruning OTP lima detik, status berhenti, dan
+perilaku saat penyimpanan penuh atau backend mati. Pengakuan penerimaan harus
+terikat pada versi snapshot agar hasil terlambat tidak tertimpa. Ini perlu
+dites untuk restart, pembaruan bersamaan, keterlambatan, gangguan, dan kondisi
+penuh sebelum diklaim aman; tidak cukup sekadar menambah frekuensi polling.

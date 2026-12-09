@@ -133,6 +133,7 @@ describe('identitas notifikasi gateway', () => {
     expect(first.expires_at).toBe(Date.parse('2026-12-05T08:00:00.000Z'));
     expect(savedNotification?.status).toBe('FAILED');
     expect(savedNotification?.gatewayDeliveryStatus).toBe('expired');
+    expect(savedNotification?.gatewayTerminalStatus).toBe('expired');
     nowSpy.mockRestore();
   });
 
@@ -148,6 +149,7 @@ describe('identitas notifikasi gateway', () => {
     expect(savedUpdate).toMatchObject({
       status: 'FAILED',
       gatewayDeliveryStatus: 'expired',
+      gatewayTerminalStatus: 'expired',
       gatewayCheckedAt: new Date('2026-12-05T09:00:00.000Z'),
     });
     nowSpy.mockRestore();

@@ -7,6 +7,7 @@ import { db } from '../config/database';
 import * as schema from '../database/schema';
 import { eq, desc, sql, and, inArray } from 'drizzle-orm';
 import { getLatestCollectionCondition } from './collectionSubmission';
+import { whatsappReportStatus } from '../utils/whatsappRetention';
 
 export async function getCollectionDetail(id: string) {
   const [collection, notification] = await Promise.all([
@@ -14,7 +15,10 @@ export async function getCollectionDetail(id: string) {
       where: eq(schema.collections.id, id),
       with: { can: { with: { branch: { with: { district: true } } } }, officer: { columns: { fullName: true, phone: true, employeeCode: true } }, notifications: { orderBy: [desc(schema.notifications.createdAt)], limit: 1 } },
     }),
-    db.query.notifications.findFirst({ where: eq(schema.notifications.collectionId, id), orderBy: [desc(schema.notifications.createdAt)] }),
+    db.query.notifications.findFirst({
+      where: and(eq(schema.notifications.collectionId, id), eq(schema.notifications.messageTemplate, 'collection_receipt')),
+      orderBy: [desc(schema.notifications.createdAt)],
+    }),
   ]);
 
   if (!collection) return null;
@@ -26,7 +30,7 @@ export async function getCollectionDetail(id: string) {
     nominal: Number(collection.nominal),
     collected_at: collection.collectedAt, submitted_at: collection.submittedAt,
     synced_at: collection.syncedAt, sync_status: collection.syncStatus,
-    notification_status: notification?.status || 'NOT_SENT',
+    notification_status: whatsappReportStatus(notification?.status, collection.createdAt),
     latitude: collection.latitude, longitude: collection.longitude,
     branch_name: collection.can.branch.name, district_name: collection.can.branch.district.name,
   };

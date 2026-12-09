@@ -11,7 +11,7 @@ import { AppError } from '../utils/AppError';
 import { logger } from '../config/logger';
 import { normalizePhoneTo62 } from '../utils/phone';
 import { createHash } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull, or } from 'drizzle-orm';
 
 interface WhatsAppResponse {
   message_id: string;
@@ -97,7 +97,7 @@ export async function prepareGatewayNotification(jobId: string, timestamp: numbe
   const alreadyExpired = expiresAt <= now;
   const payload = { request_id: requestId, phone: normalizePhoneTo62(data.phone), text: buildCollectionMessage(data.ownerName, BigInt(data.nominal), data.officerName, data.collectedAt || new Date(timestamp).toISOString(), data.isResubmit, data.branchName), kind: 'text', expires_at: expiresAt };
   const payloadHash = createHash('sha256').update(JSON.stringify([data.branchId, payload])).digest('hex');
-  await db.insert(schema.notifications).values({ collectionId: data.collectionId ?? null, recipientPhone: payload.phone, recipientName: data.ownerName, messageTemplate: 'collection_receipt', messageContent: payload.text, status: alreadyExpired ? 'FAILED' : 'PENDING', gatewayRequestId: requestId, gatewayBranchId: data.branchId, gatewayPayloadHash: payloadHash, gatewayDeliveryStatus: alreadyExpired ? 'expired' : 'waiting', gatewayCheckedAt: alreadyExpired ? new Date(now) : null }).onConflictDoNothing({ target: schema.notifications.gatewayRequestId });
+  await db.insert(schema.notifications).values({ collectionId: data.collectionId ?? null, recipientPhone: payload.phone, recipientName: data.ownerName, messageTemplate: 'collection_receipt', messageContent: payload.text, status: alreadyExpired ? 'FAILED' : 'PENDING', gatewayRequestId: requestId, gatewayBranchId: data.branchId, gatewayPayloadHash: payloadHash, gatewayDeliveryStatus: alreadyExpired ? 'expired' : 'waiting', gatewayTerminalStatus: alreadyExpired ? 'expired' : null, gatewayCheckedAt: alreadyExpired ? new Date(now) : null }).onConflictDoNothing({ target: schema.notifications.gatewayRequestId });
   const existing = await db.query.notifications.findFirst({ where: eq(schema.notifications.gatewayRequestId, requestId), columns: { gatewayPayloadHash: true, gatewayDeliveryStatus: true } });
   if (existing?.gatewayPayloadHash !== payloadHash) throw new Error('Gateway request identity conflicts with existing notification');
   // Baris yang dibuat sebelum deadline (atau oleh versi lama) ditandai
@@ -105,8 +105,13 @@ export async function prepareGatewayNotification(jobId: string, timestamp: numbe
   // sudah memberi bukti lebih kuat dari 'waiting'.
   if (alreadyExpired && (!existing.gatewayDeliveryStatus || existing.gatewayDeliveryStatus === 'waiting')) {
     await db.update(schema.notifications)
-      .set({ status: 'FAILED', gatewayDeliveryStatus: 'expired', gatewayCheckedAt: new Date(now) })
-      .where(eq(schema.notifications.gatewayRequestId, requestId));
+      .set({ status: 'FAILED', gatewayDeliveryStatus: 'expired', gatewayTerminalStatus: 'expired', gatewayCheckedAt: new Date(now) })
+      // Status dapat berubah setelah findFirst. Jangan menimpa bukti gateway
+      // yang masuk bersamaan saat worker memeriksa kedaluwarsa.
+      .where(and(
+        eq(schema.notifications.gatewayRequestId, requestId),
+        or(isNull(schema.notifications.gatewayDeliveryStatus), eq(schema.notifications.gatewayDeliveryStatus, 'waiting')),
+      ));
   }
   return payload;
 }

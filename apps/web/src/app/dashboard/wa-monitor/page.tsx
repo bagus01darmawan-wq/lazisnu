@@ -28,6 +28,7 @@ import { DropdownFilter } from '@/components/ui/DropdownFilter';
 import { cn } from '@/lib/utils';
 import { ApiResponse } from '@lazisnu/shared-types';
 import { DeliveryIndicator, type DeliveryInfo } from './DeliveryIndicator';
+import { MissingNotifications } from './MissingNotifications';
 import {
   XAxis,
   YAxis,
@@ -47,6 +48,7 @@ interface WaLogItem {
   status: string;
   time: string;
   delivery: DeliveryInfo | null;
+  recipientStopped?: boolean | null;
 }
 
 interface RawWaLog {
@@ -57,6 +59,7 @@ interface RawWaLog {
   status: string;
   createdAt: string;
   delivery?: DeliveryInfo | null;
+  recipientStopped?: boolean | null;
 }
 
 interface WaLogsResponse {
@@ -70,7 +73,7 @@ interface WaLogsResponse {
     sent: number;
     pending: number;
     failed: number;
-  };
+  } | null;
 }
 
 interface WaSummaryStats {
@@ -109,12 +112,8 @@ interface WaSummaryResponse {
 }
 
 interface FailedJobData {
-  phone: string;
-  ownerName: string;
+  ownerName: string | null;
   nominal: string;
-  officerName: string;
-  collectionId?: string;
-  [key: string]: unknown;
 }
 
 interface FailedJob {
@@ -130,6 +129,7 @@ interface FailedJob {
 interface FailedJobsResponse {
   total: number;
   jobs: FailedJob[];
+  truncated?: boolean;
 }
 
 function DailyTrendsChart({ data }: { data: WaDailyTrend[] }) {
@@ -217,22 +217,21 @@ export default function WAMonitorPage() {
   /**
    * Panel "Antrean Gagal (DLQ)" hanya untuk ADMIN_KECAMATAN — antrean BullMQ
    * bersifat global (tak di-scope per ranting), dan backend membatasi
-   * /wa/failed + retry + flush ke role yang sama. Halaman tetap bisa dibuka
+   * /wa/failed + flush ke role yang sama. Halaman tetap bisa dibuka
    * ADMIN_RANTING untuk daftar log & ringkasan, tanpa memanggil endpoint DLQ.
+   * Pengiriman ulang pesan adalah proses otomatis, bukan tindakan admin.
    */
   const user = useAuthStore((state) => state.user);
   const isDistrictAdmin = user?.role === 'ADMIN_KECAMATAN';
 
   const [data, setData] = React.useState<WaLogItem[]>([]);
   const [loading, setLoading] = React.useState(true);
-  const [stats, setStats] = React.useState({
-    sent: 0,
-    pending: 0,
-    failed: 0
-  });
+  const [stats, setStats] = React.useState<WaLogsResponse['stats']>(null);
   const [dbStats, setDbStats] = React.useState<WaSummaryStats | null>(null);
   const [dailyTrends, setDailyTrends] = React.useState<WaDailyTrend[]>([]);
   const [dbLoading, setDbLoading] = React.useState(true);
+  const [summaryError, setSummaryError] = React.useState(false);
+  const summaryRequest = React.useRef(0);
   /**
    * Satu sumber kebenaran untuk kondisi filter daftar log saat halaman pertama
    * dibuka. Deklarasi `useState` dan handler Reset membaca nilai yang SAMA,
@@ -250,6 +249,7 @@ export default function WAMonitorPage() {
   const [totalPages, setTotalPages] = React.useState(1);
   const [search, setSearch] = React.useState(FILTER_AWAL.search);
   const [logRefreshFailed, setLogRefreshFailed] = React.useState(false);
+  const [missingRefreshKey, setMissingRefreshKey] = React.useState(0);
   const logsRequest = React.useRef(0);
 
   const fetchWAStatus = React.useCallback(async (currentPage: number, searchQuery: string, limit: number, background = false) => {
@@ -272,12 +272,11 @@ export default function WAMonitorPage() {
           status: notif.status,
           time: notif.createdAt,
           delivery: notif.delivery ?? null,
+          recipientStopped: notif.recipientStopped,
         })));
         setTotalItems(response.data.pagination?.total || 0);
         setTotalPages(response.data.pagination?.total_pages ?? response.data.pagination?.totalPages ?? 1);
-        if (response.data.stats) {
-          setStats(response.data.stats);
-        }
+        setStats(response.data.stats ?? null);
       }
     } catch (error) {
       if (request !== logsRequest.current) return;
@@ -298,91 +297,61 @@ export default function WAMonitorPage() {
   }, []);
 
   const fetchWASummary = React.useCallback(async (selectedPeriod: 'today' | 'week' | 'month' | 'all') => {
+    const request = ++summaryRequest.current;
     setDbLoading(true);
+    setDbStats(null);
+    setDailyTrends([]);
+    setSummaryError(false);
     try {
       const response = await api.get('/admin/wa/summary', {
         params: { period: selectedPeriod }
       }) as unknown as ApiResponse<WaSummaryResponse>;
-      if (response.success && response.data) {
-        setDbStats(response.data.summary);
-        setDailyTrends(response.data.dailyTrends || []);
-      }
+      if (request !== summaryRequest.current) return;
+      if (!response.success || !response.data) throw new Error('Ringkasan tidak tersedia');
+      setDbStats(response.data.summary);
+      setDailyTrends(response.data.dailyTrends || []);
+      setSummaryError(false);
     } catch (error) {
+      if (request !== summaryRequest.current) return;
+      setDbStats(null);
+      setDailyTrends([]);
+      setSummaryError(true);
       console.error('Failed to fetch WA summary:', error);
     } finally {
-      setDbLoading(false);
+      if (request === summaryRequest.current) setDbLoading(false);
     }
   }, []);
 
   const [failedJobs, setFailedJobs] = useState<FailedJob[]>([]);
   const [failedJobsLoading, setFailedJobsLoading] = useState(false);
-  const [retryingIds, setRetryingIds] = useState<Set<string>>(new Set());
+  const [failedJobsError, setFailedJobsError] = useState(false);
+  const [failedJobsTruncated, setFailedJobsTruncated] = useState(false);
 
   const fetchFailedJobs = React.useCallback(async () => {
     if (!isDistrictAdmin) return;
     setFailedJobsLoading(true);
     try {
       const response = await api.get('/admin/wa/failed') as unknown as ApiResponse<FailedJobsResponse>;
-      if (response.success && response.data) {
-        setFailedJobs(response.data.jobs || []);
-      }
+      if (!response.success || !response.data) throw new Error('Daftar antrean tidak tersedia');
+      setFailedJobs(response.data.jobs || []);
+      setFailedJobsTruncated(response.data.truncated === true);
+      setFailedJobsError(false);
     } catch (error) {
+      setFailedJobsError(true);
       console.error('Failed to fetch failed jobs:', error);
     } finally {
       setFailedJobsLoading(false);
     }
   }, [isDistrictAdmin]);
 
-  const handleRetry = async (jobId: string) => {
-    setRetryingIds(prev => new Set(prev).add(jobId));
-    try {
-      const response = await api.post(`/admin/wa/retry/${jobId}`) as unknown as ApiResponse<{ message: string; jobId: string }>;
-      if (response.success) {
-        toast.success('Job berhasil dijadwalkan ulang');
-        setFailedJobs(prev => prev.filter(j => j.id !== jobId));
-      }
-    } catch (error) {
-      const getApiErrorMessage = (err: unknown) => {
-        if (err && typeof err === 'object') {
-          const record = err as { error?: { message?: string }, message?: string };
-          return record.error?.message || record.message;
-        }
-        return undefined;
-      };
-      toast.error(getApiErrorMessage(error) || 'Gagal retry job');
-    } finally {
-      setRetryingIds(prev => {
-        const next = new Set(prev);
-        next.delete(jobId);
-        return next;
-      });
-    }
-  };
-
-  const handleRetryAll = async () => {
-    if (failedJobs.length === 0) return;
-    const allIds = failedJobs.map(j => j.id);
-    setRetryingIds(new Set(allIds));
-    let successCount = 0;
-    for (const jobId of allIds) {
-      try {
-        const response = await api.post(`/admin/wa/retry/${jobId}`) as unknown as ApiResponse<{ message: string }>;
-        if (response.success) successCount++;
-      } catch { /* continue */ }
-    }
-    toast.success(`${successCount}/${allIds.length} job berhasil dijadwalkan ulang`);
-    setRetryingIds(new Set());
-    void fetchFailedJobs();
-  };
-
   const handleFlushFailed = async () => {
     try {
-      const response = await api.post('/admin/wa/flush-failed') as unknown as ApiResponse<void>;
-      if (response.success) {
-        toast.success('Antrean berhasil dibersihkan');
-        setFailedJobs([]);
-        void fetchWAStatus(page, search, pageSize);
-      }
+      const response = await api.post('/admin/wa/flush-failed') as unknown as ApiResponse<{ removed: number; skipped: number; truncated: boolean }>;
+      if (!response.success || !response.data) throw new Error('Pembersihan tidak tersedia');
+      toast.success(`${response.data.removed} job gagal dibersihkan`);
+      if (response.data.skipped || response.data.truncated) toast.warning('Sebagian job belum dibersihkan. Periksa kembali daftar antrean.');
+      void fetchFailedJobs();
+      void fetchWAStatus(page, search, pageSize);
     } catch {
       toast.error('Gagal membersihkan antrean');
     }
@@ -451,7 +420,7 @@ export default function WAMonitorPage() {
     {
       id: 'delivery',
       header: 'Indikator pesan',
-      cell: ({ row }) => <DeliveryIndicator delivery={row.original.delivery} />,
+      cell: ({ row }) => <DeliveryIndicator delivery={row.original.delivery} recipientStopped={row.original.recipientStopped} />,
     },
     {
       accessorKey: 'message',
@@ -492,7 +461,7 @@ export default function WAMonitorPage() {
             <MessageSquare className="text-[#EAD19B]" size={28} />
             <div>
               <h1 className="text-2xl font-bold text-[#F4F1EA] tracking-tight">WhatsApp Monitor</h1>
-              <p className="text-[#F4F1EA]/60 text-sm font-medium">Pantau status pengiriman notifikasi donatur secara real-time.</p>
+              <p className="text-[#F4F1EA]/60 text-sm font-medium">Pantau status terakhir pengiriman notifikasi donatur.</p>
             </div>
           </div>
 
@@ -512,7 +481,7 @@ export default function WAMonitorPage() {
               showSearch={false}
             />
             <Button
-              onClick={() => { void fetchWAStatus(page, search, pageSize); void fetchFailedJobs(); }}
+              onClick={() => { void fetchWAStatus(page, search, pageSize); void fetchFailedJobs(); void fetchWASummary(period); setMissingRefreshKey((key) => key + 1); }}
               className="h-[35px] px-4 rounded-xl text-[11px] font-bold bg-[#EAD19B] text-[#2C473E] shadow-lg shadow-[#EAD19B]/20 hover:bg-[#EAD19B]/90 transition-all active:scale-95 flex items-center gap-2"
             >
               <RefreshCw size={14} strokeWidth={3} className={cn(loading && "animate-spin")} />
@@ -522,6 +491,7 @@ export default function WAMonitorPage() {
         </div>
 
         {logRefreshFailed && <p role="status" className="text-sm text-amber-200">Status terbaru belum dapat diperbarui. Data yang terlihat mungkin sudah berubah.</p>}
+        {summaryError && <p role="status" className="text-sm text-amber-200">Ringkasan WhatsApp belum tersedia.</p>}
 
         <div className="space-y-4">
 
@@ -532,9 +502,9 @@ export default function WAMonitorPage() {
                   <CheckCircle2 size={24} />
                 </div>
                 <div>
-                  <p className="text-[10px] font-bold text-[#F4F1EA]/50 uppercase tracking-widest">Terkirim (Queue)</p>
-                  <h3 className="text-xl font-black text-[#F4F1EA] mt-0.5 tracking-tight">{stats.sent}</h3>
-                  <p className="text-[9px] text-[#F4F1EA]/40">Real-time BullMQ</p>
+                  <p className="text-[10px] font-bold text-[#F4F1EA]/50 uppercase tracking-widest">Selesai di Antrean</p>
+                  <h3 className="text-xl font-black text-[#F4F1EA] mt-0.5 tracking-tight">{stats?.sent ?? '—'}</h3>
+                  <p className="text-[9px] text-[#F4F1EA]/40">Data sementara, bukan bukti sampai</p>
                 </div>
               </div>
             </Card>
@@ -546,8 +516,8 @@ export default function WAMonitorPage() {
                 </div>
                 <div>
                   <p className="text-[10px] font-bold text-[#F4F1EA]/50 uppercase tracking-widest">Dalam Antrean</p>
-                  <h3 className="text-xl font-black text-[#F4F1EA] mt-0.5 tracking-tight">{stats.pending}</h3>
-                  <p className="text-[9px] text-[#F4F1EA]/40">Real-time BullMQ</p>
+                  <h3 className="text-xl font-black text-[#F4F1EA] mt-0.5 tracking-tight">{stats?.pending ?? '—'}</h3>
+                  <p className="text-[9px] text-[#F4F1EA]/40">Data sementara wilayah Anda</p>
                 </div>
               </div>
             </Card>
@@ -559,12 +529,13 @@ export default function WAMonitorPage() {
                 </div>
                 <div>
                   <p className="text-[10px] font-bold text-[#F4F1EA]/50 uppercase tracking-widest">Gagal (Queue)</p>
-                  <h3 className="text-xl font-black text-[#F4F1EA] mt-0.5 tracking-tight">{stats.failed}</h3>
-                  <p className="text-[9px] text-[#F4F1EA]/40">Real-time BullMQ</p>
+                  <h3 className="text-xl font-black text-[#F4F1EA] mt-0.5 tracking-tight">{stats?.failed ?? '—'}</h3>
+                  <p className="text-[9px] text-[#F4F1EA]/40">Data sementara wilayah Anda</p>
                 </div>
               </div>
             </Card>
           </div>
+          {!loading && !stats && <p role="status" className="text-sm text-amber-200">Hitungan antrean belum tersedia.</p>}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
             <Card variant="glass" className="relative overflow-hidden group border-white/5">
@@ -576,7 +547,7 @@ export default function WAMonitorPage() {
                   <div>
                     <p className="text-[10px] font-bold text-[#F4F1EA]/50 uppercase tracking-widest">Pengiriman sudah diproses</p>
                     <h3 className="text-xl md:text-2xl font-black text-[#F4F1EA] mt-0.5 tracking-tight break-words">
-                      {dbStats?.totalSent?.toLocaleString('id-ID') ?? (dbLoading ? '...' : '0')}
+                      {dbStats?.totalSent?.toLocaleString('id-ID') ?? (dbLoading ? '...' : '—')}
                     </h3>
                     <p className="text-[9px] text-[#F4F1EA]/40">Database historis</p>
                   </div>
@@ -593,7 +564,7 @@ export default function WAMonitorPage() {
                   <div>
                     <p className="text-[10px] font-bold text-[#F4F1EA]/50 uppercase tracking-widest">Terbukti sampai di HP</p>
                     <h3 className="text-xl md:text-2xl font-black text-[#F4F1EA] mt-0.5 tracking-tight break-words">
-                      {dbStats?.totalDelivered?.toLocaleString('id-ID') ?? (dbLoading ? '...' : '0')}
+                      {dbStats?.totalDelivered?.toLocaleString('id-ID') ?? (dbLoading ? '...' : '—')}
                     </h3>
                     <p className="text-[9px] text-[#F4F1EA]/40">Per pemeriksaan terakhir</p>
                   </div>
@@ -610,7 +581,7 @@ export default function WAMonitorPage() {
                   <div>
                     <p className="text-[10px] font-bold text-[#F4F1EA]/50 uppercase tracking-widest">Total Gagal</p>
                     <h3 className="text-xl md:text-2xl font-black text-[#F4F1EA] mt-0.5 tracking-tight break-words">
-                      {dbStats?.totalFailed?.toLocaleString('id-ID') ?? (dbLoading ? '...' : '0')}
+                      {dbStats?.totalFailed?.toLocaleString('id-ID') ?? (dbLoading ? '...' : '—')}
                     </h3>
                     <p className="text-[9px] text-[#F4F1EA]/40">Database historis</p>
                   </div>
@@ -627,7 +598,7 @@ export default function WAMonitorPage() {
                   <div>
                     <p className="text-[10px] font-bold text-[#F4F1EA]/50 uppercase tracking-widest">Rasio Terbukti Sampai</p>
                     <h3 className="text-xl md:text-2xl font-black text-[#F4F1EA] mt-0.5 tracking-tight break-words">
-                      {dbStats ? `${dbStats.deliverySuccessRate ?? dbStats.successRate}%` : (dbLoading ? '...' : '0%')}
+                      {dbStats ? `${dbStats.deliverySuccessRate ?? dbStats.successRate}%` : (dbLoading ? '...' : '—')}
                     </h3>
                     <p className="text-[9px] text-[#F4F1EA]/40">Terbukti sampai / (Terbukti sampai + Gagal)</p>
                   </div>
@@ -644,7 +615,7 @@ export default function WAMonitorPage() {
                   <div>
                     <p className="text-[10px] font-bold text-[#F4F1EA]/50 uppercase tracking-widest">Total Pending</p>
                     <h3 className="text-xl md:text-2xl font-black text-[#F4F1EA] mt-0.5 tracking-tight break-words">
-                      {dbStats?.totalPending?.toLocaleString('id-ID') ?? (dbLoading ? '...' : '0')}
+                      {dbStats?.totalPending?.toLocaleString('id-ID') ?? (dbLoading ? '...' : '—')}
                     </h3>
                     <p className="text-[9px] text-[#F4F1EA]/40">Belum terkonfirmasi / tertunda</p>
                   </div>
@@ -763,6 +734,8 @@ export default function WAMonitorPage() {
           )}
         </Card>
 
+        <MissingNotifications refreshKey={missingRefreshKey} />
+
         {isDistrictAdmin && (
         <div className="bg-[#DE6F4A]/10 backdrop-blur-md p-6 rounded-3xl border border-[#DE6F4A]/20 shadow-xl">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
@@ -773,24 +746,16 @@ export default function WAMonitorPage() {
               <div>
                 <h3 className="font-bold text-[#F4F1EA] tracking-tight">Antrean Gagal (DLQ)</h3>
                 <p className="text-xs text-[#F4F1EA]/60 font-medium max-w-md mt-0.5">
-                  {failedJobs.length > 0
-                    ? `${failedJobs.length} job gagal menunggu diproses ulang.`
+                  {failedJobsError
+                    ? 'Daftar antrean gagal belum tersedia.'
+                    : failedJobs.length > 0
+                    ? `${failedJobs.length} job gagal tercatat.`
                     : 'Tidak ada job gagal. Mantap.'}
                 </p>
               </div>
             </div>
 
             <div className="flex items-center gap-2">
-              {failedJobs.length > 0 && (
-                <button
-                  onClick={handleRetryAll}
-                  disabled={retryingIds.size > 0}
-                  className="px-4 py-2 bg-[#EAD19B] text-[#2C473E] text-xs font-bold rounded-2xl hover:bg-[#EAD19B]/90 transition-all active:scale-95 shadow-lg shadow-[#EAD19B]/20 flex items-center gap-2 disabled:opacity-50"
-                >
-                  <RotateCcw size={14} strokeWidth={3} className={retryingIds.size > 0 ? 'animate-spin' : ''} />
-                  Retry Semua
-                </button>
-              )}
               <button
                 onClick={handleFlushFailed}
                 className="px-4 py-2 bg-[#DE6F4A] text-white text-xs font-bold rounded-2xl hover:bg-[#DE6F4A]/90 transition-all active:scale-95 shadow-lg shadow-[#DE6F4A]/30 flex items-center gap-2 border border-white/10"
@@ -800,6 +765,7 @@ export default function WAMonitorPage() {
               </button>
             </div>
           </div>
+          {failedJobsTruncated && <p role="status" className="mb-3 text-xs text-amber-200">Daftar belum lengkap karena antrean terlalu besar.</p>}
 
           {failedJobs.length > 0 && (
             <div className="space-y-2 max-h-80 overflow-y-auto custom-scrollbar">
@@ -821,20 +787,12 @@ export default function WAMonitorPage() {
                       {job.failedReason || 'Tidak diketahui'}
                     </p>
                   </div>
-                  <button
-                    onClick={() => handleRetry(job.id)}
-                    disabled={retryingIds.has(job.id)}
-                    className="shrink-0 px-4 py-1.5 bg-[#1F8243]/20 text-[#1F8243] text-[11px] font-bold rounded-xl hover:bg-[#1F8243]/30 transition-all active:scale-95 flex items-center gap-1.5 border border-[#1F8243]/20 disabled:opacity-40"
-                  >
-                    <RotateCcw size={12} strokeWidth={3} className={retryingIds.has(job.id) ? 'animate-spin' : ''} />
-                    Retry
-                  </button>
                 </div>
               ))}
             </div>
           )}
 
-          {!failedJobsLoading && failedJobs.length === 0 && (
+          {!failedJobsLoading && !failedJobsError && failedJobs.length === 0 && (
             <div className="text-center py-4">
               <CheckCircle2 size={32} className="text-[#1F8243]/40 mx-auto mb-2" />
               <p className="text-xs text-[#F4F1EA]/40 font-medium">Semua bersih, tidak ada job gagal.</p>
