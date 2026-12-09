@@ -250,17 +250,25 @@ Pada worktree `fix/gw11-automatic-wa-monitor`, masih berbasis `bf11b24`:
   dibedakan tanpa menjalankan pengiriman dari tampilan.
 - Sinkronisasi metadata berkala ditambahkan ke scheduler rekonsiliasi dalam
   draf; `dry_run` melewatinya. Ini membaca status gateway, bukan mengirim
-  pesan. **Belum ada jaminan sinkronisasi sebelum pruning:** gateway masih
-  memangkas berdasarkan waktu tanpa menunggu konfirmasi backend. Gangguan
-  atau hasil yang berubah di antara pemeriksaan terakhir dan pemangkasan
-  masih dapat menghilangkan bukti terbaru.
+  pesan. Draf lanjutan juga mengimplementasikan penyerahan arsip dari gateway
+  saat pruning teks 60 hari: job teks dipindahkan ke arsip metadata terenkripsi
+  tanpa teks/nomor, dikirim ke backend dengan versi snapshot, dan hanya
+  ditandai terkonfirmasi bila backend menyimpan versi yang sama. OTP, job
+  layanan, dan job direct tetap dipangkas langsung (semua OTP kedaluwarsa
+  dalam satu batch); job teks yang tertahan karena arsip penuh diredaksi
+  tanpa teks/nomor. Arsip dipertahankan sampai `retain_until` dari backend
+  atau fallback tiga bulan kalender dari waktu pembuatan job. Batas ini
+  masih perlu dibuktikan pada PostgreSQL 16 dan lingkungan target.
 - Perhitungan tiga bulan dihitung maju dari tanggal pertama dan menjepit
-  tanggal akhir bulan (contoh 31 Januari → 30 April). Query retensi baru
-  hanya untuk catatan `collection_receipt` berelasi koleksi; **belum
-  dihubungkan ke scheduler atau dijalankan terhadap data nyata**. Laporan
-  tanpa catatan memakai `NO_RECORD`, atau `HISTORY_UNAVAILABLE` untuk
-  transaksi lama, bukan `NOT_SENT`. Perubahan nilai status ini perlu
-  diperiksa terhadap konsumen laporan/ekspor sebelum dirilis.
+  tanggal akhir bulan (contoh 31 Januari → 30 April). Query retensi hanya
+  untuk catatan `collection_receipt` berelasi koleksi dan sudah terhubung ke
+  scheduler/endpoint khusus, tetapi **penghapusan nonaktif secara bawaan**
+  (`WA_MONITOR_RETENTION_ENABLED=false`); endpoint khusus default-nya
+  `dry_run: true`, dan penghapusan eksplisit ditolak sampai saklar target
+  diaktifkan setelah verifikasi migrasi serta zona waktu. Laporan tanpa
+  catatan memakai `NO_RECORD`, atau `HISTORY_UNAVAILABLE` untuk transaksi
+  lama, bukan `NOT_SENT`. Perubahan nilai status ini perlu diperiksa terhadap
+  konsumen laporan/ekspor sebelum dirilis.
 - Migrasi `0028_gw11_delivery_context.sql` dalam draf menambah lima kolom
   metadata dan dua indeks pada `notifications`. Perlu uji migrasi lengkap,
   dampak penguncian indeks, rollback, serta konkurensi terhadap PostgreSQL
@@ -284,21 +292,35 @@ telah ditulis untuk CI database khusus tetapi belum dijalankan di sini.
 Server PostgreSQL lokal tidak dapat dimulai karena shared memory lingkungan
 mengembalikan `Input/output error`. Pemeriksaan journal migrasi lulus.
 
-**Masih terbuka sebelum GW-11 selesai:** rancang/implementasikan penyerahan
-riwayat yang aman terhadap pemangkasan dan hasil terlambat; uji lalu aktifkan
-retensi otomatis; jalankan tes PostgreSQL 16 termasuk migrasi penuh, otorisasi,
-dan konkurensi, serta ulangi seluruh pemeriksaan akhir. Jalur provider
-langsung dari temuan awal juga belum dibuktikan tunduk pada deadline/berhenti.
-Draf disimpan sebagai commit sementara lokal atas permintaan pemilik, bukan
-penanda GW-11 selesai. Belum ada push, PR, merge, deploy, migrasi staging,
-akses VM, pairing, atau pengiriman WhatsApp nyata. Checkout utama tidak diubah.
+**Bukti kelanjutan lokal:** backend terarah **69/69 lulus** (10 suite),
+termasuk saklar retensi nonaktif, scheduler, direktori/history-sync, snapshot,
+worker, dan utilitas retensi. Uji PGlite `wa-missing` yang kini mencakup
+handoff dan batas akhir bulan **1/1 lulus**; Redis terisolasi untuk pembersihan
+per wilayah **3/3 lulus**. Gateway terpilih CI **56/56 lulus** dengan Node 24,
+termasuk restart arsip, receipt terlambat, arsip penuh, OTP tidak tertahan
+batch teks, dan batas ukuran handoff. Suite gateway penuh mencetak
+**145/156 lulus**; 11 kegagalan berada di adapter/pairing/dashboard-ui/
+safe-operation yang tidak diubah oleh GW-11 dan terulang saat file tersebut
+dijalankan sendiri. Kegagalan itu tidak boleh disembunyikan, tetapi juga tidak
+membuktikan kegagalan jalur retensi di atas. Tipe backend, web, dan gateway
+lulus pada pemeriksaan sebelumnya/terakhir yang relevan; tes skrip retensi
+**2/2 lulus**.
 
-**Arah kerja berikutnya, belum menjadi implementasi:** saat gateway memangkas
-teks setelah 60 hari, pertimbangkan menyerahkan snapshot metadata minimal
-secara atomik dan menyimpannya sementara tanpa teks/nomor sampai backend
-mengonfirmasi penyimpanan. Rancangan harus tetap menghormati batas tiga bulan,
-kapasitas 10.000 job/32 MiB, pruning OTP lima detik, status berhenti, dan
-perilaku saat penyimpanan penuh atau backend mati. Pengakuan penerimaan harus
-terikat pada versi snapshot agar hasil terlambat tidak tertimpa. Ini perlu
-dites untuk restart, pembaruan bersamaan, keterlambatan, gangguan, dan kondisi
-penuh sebelum diklaim aman; tidak cukup sekadar menambah frekuensi polling.
+**Masih terbuka sebelum GW-11 selesai:** jalankan dan luluskan tes PostgreSQL
+16 termasuk migrasi penuh 0028, dampak indeks, otorisasi SQL nyata, konkurensi
+snapshot paralel, serta verifikasi zona waktu sesi database; setelah itu barulah
+saklar retensi boleh diaktifkan. Jalur provider langsung dari temuan awal juga
+belum dibuktikan tunduk pada deadline/berhenti. Checkpoint awal draf disimpan
+sebagai commit sementara lokal `abedd43`, dan kelanjutan di atas disimpan
+sebagai commit lokal lanjutan di branch yang sama. Belum ada push, PR, merge, deploy,
+migrasi staging, akses VM, pairing, atau pengiriman WhatsApp nyata. Checkout
+utama tidak diubah.
+
+**Keputusan rancangan handoff yang diterapkan secara lokal:** metadata arsip
+tidak memuat teks atau nomor penerima; pengakuan backend terikat pada versi
+snapshot sehingga receipt/hasil terlambat menaikkan versi dan dikirim ulang,
+bukan terhapus oleh ACK versi lama. Hasil `not_found` tetap ditahan sampai
+batas retensi fallback agar tidak hilang diam-diam. Satu arsip yang secara
+sendiri melebihi batas ukuran handoff 3 MiB tidak dapat dikirim sebagai satu
+item dan akhirnya dibersihkan oleh batas fallback; kondisi ini masih perlu
+dinilai terhadap batas percobaan nyata sebelum produksi.

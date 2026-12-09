@@ -21,10 +21,9 @@ export type GatewayJobSnapshot = {
 };
 
 // GW-08/GW-07: batas respons daftar job per ranting harus menampung
-// retensi penuh gateway (10.000 job). Tanpa ini, ranting dengan lebih
-// dari 1000 job tertahan akan selalu gagal dibaca dan status WA Monitor
-// menjadi basi (stale) untuk seluruh ranting itu.
-export const MAX_GATEWAY_BRANCH_JOBS = 10_000;
+// Gateway dapat memiliki 10.000 job dan 10.000 arsip metadata sementara.
+// Plafon job gateway tetap 10.000; ini hanya batas pembacaan gabungannya.
+export const MAX_GATEWAY_BRANCH_JOBS = 20_000;
 export const MAX_GATEWAY_RESPONSE_BYTES = 16 * 1024 * 1024;
 
 /** Tanda terima memiliki prioritas dibanding hasil percobaan pengiriman. */
@@ -101,6 +100,52 @@ export function deliveryFromMergedAttempts(previous: string | null, latest: Deli
   return mergeDeliveryStatus(previous, latest);
 }
 
+const GATEWAY_JOB_STATES = new Set(['queued', 'sending', 'waiting_retry', 'waiting_event', 'waiting_directory', 'blocked', 'submitted', 'unknown', 'expired', 'cancelled']);
+
+/** Memvalidasi satu record job gateway dan mengubahnya ke snapshot Monitor. */
+export function parseGatewayJobSnapshot(raw: unknown): { id: string; snapshot: GatewayJobSnapshot } | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const record = raw as Record<string, unknown>;
+  if (typeof record.id !== 'string' || typeof record.status !== 'string' || !GATEWAY_JOB_STATES.has(record.status)
+    || (record.receipt != null && !['server', 'delivered', 'read', 'rejected'].includes(record.receipt as string))
+    || (record.unknown != null && typeof record.unknown !== 'boolean')) {
+    return null;
+  }
+  const attemptIds = new Set<string>();
+  if (record.attempts != null) {
+    if (!Array.isArray(record.attempts) || record.attempts.length > 10_000) return null;
+    for (const attempt of record.attempts) {
+      if (!attempt || typeof attempt !== 'object' || Array.isArray(attempt)) return null;
+      const value = attempt as Record<string, unknown>;
+      if (typeof value.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value.id) || attemptIds.has(value.id)) return null;
+      attemptIds.add(value.id);
+      const timestamps = [value.started, value.finished, value.late_at, value.receipt_at];
+      if (!Number.isSafeInteger(value.started) || (value.started as number) < 0
+        || timestamps.slice(1).some((timestamp) => timestamp != null && (!Number.isSafeInteger(timestamp) || (timestamp as number) < 0))
+        || typeof value.result !== 'string' || !['running', 'submitted', 'unknown', 'not_started'].includes(value.result)
+        || (value.late != null && !['submitted', 'unknown'].includes(value.late as string))
+        || (value.receipt != null && !['server', 'rejected', 'delivered', 'read'].includes(value.receipt as string))) {
+        return null;
+      }
+    }
+  }
+  const job = raw as GatewayJob;
+  return {
+    id: job.id,
+    snapshot: gatewayJobSnapshot({
+      ...job,
+      attempts: job.attempts?.map(({ id, started, result: attemptResult, finished, late, late_at, receipt, receipt_at }) => ({
+        id, started, result: attemptResult,
+        ...(finished != null ? { finished } : {}),
+        ...(late ? { late } : {}),
+        ...(late_at != null ? { late_at } : {}),
+        ...(receipt ? { receipt } : {}),
+        ...(receipt_at != null ? { receipt_at } : {}),
+      })),
+    }),
+  };
+}
+
 /** One bounded request per branch, used only for already-authorized log rows. */
 export async function fetchGatewayBranchJobs(branchId: string): Promise<Map<string, GatewayJobSnapshot>> {
   if (!config.WA_GATEWAY_QUEUE_URL || !config.WA_GATEWAY_QUEUE_TOKEN) throw new Error('Gateway unavailable');
@@ -114,34 +159,10 @@ export async function fetchGatewayBranchJobs(branchId: string): Promise<Map<stri
   const data = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { jobs?: unknown };
   if (!Array.isArray(data.jobs) || data.jobs.length > MAX_GATEWAY_BRANCH_JOBS) throw new Error('Invalid gateway response');
   const result = new Map<string, GatewayJobSnapshot>();
-  const states = new Set(['queued', 'sending', 'waiting_retry', 'waiting_event', 'waiting_directory', 'blocked', 'submitted', 'unknown', 'expired', 'cancelled']);
   for (const raw of data.jobs) {
-    if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || typeof raw.status !== 'string' || !states.has(raw.status) || (raw.receipt != null && !['server', 'delivered', 'read', 'rejected'].includes(raw.receipt)) || (raw.unknown != null && typeof raw.unknown !== 'boolean') || result.has(raw.id)) throw new Error('Invalid gateway response');
-    const attemptIds = new Set<string>();
-    if (raw.attempts != null && (!Array.isArray(raw.attempts) || raw.attempts.length > 10_000 || raw.attempts.some((attempt: unknown) => {
-      if (!attempt || typeof attempt !== 'object') return true;
-      const value = attempt as Record<string, unknown>;
-      if (typeof value.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value.id) || attemptIds.has(value.id)) return true;
-      attemptIds.add(value.id);
-      const timestamps = [value.started, value.finished, value.late_at, value.receipt_at];
-      return !Number.isSafeInteger(value.started) || (value.started as number) < 0
-        || timestamps.slice(1).some((timestamp) => timestamp != null && (!Number.isSafeInteger(timestamp) || (timestamp as number) < 0))
-        || typeof value.result !== 'string' || !['running', 'submitted', 'unknown', 'not_started'].includes(value.result)
-        || (value.late != null && !['submitted', 'unknown'].includes(value.late as string))
-        || (value.receipt != null && !['server', 'rejected', 'delivered', 'read'].includes(value.receipt as string));
-    }))) throw new Error('Invalid gateway response');
-    const job = raw as GatewayJob;
-    result.set(raw.id, gatewayJobSnapshot({
-      ...job,
-      attempts: job.attempts?.map(({ id, started, result: attemptResult, finished, late, late_at, receipt, receipt_at }) => ({
-        id, started, result: attemptResult,
-        ...(finished != null ? { finished } : {}),
-        ...(late ? { late } : {}),
-        ...(late_at != null ? { late_at } : {}),
-        ...(receipt ? { receipt } : {}),
-        ...(receipt_at != null ? { receipt_at } : {}),
-      })),
-    }));
+    const parsed = parseGatewayJobSnapshot(raw);
+    if (!parsed || result.has(parsed.id)) throw new Error('Invalid gateway response');
+    result.set(parsed.id, parsed.snapshot);
   }
   return result;
 }

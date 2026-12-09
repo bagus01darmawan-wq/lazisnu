@@ -141,7 +141,7 @@ describe('fetchGatewayBranchJobs (GW-08/GW-07)', () => {
   }
 
   it('menerima lebih dari 1000 job sepanjang tidak melewati plafon retensi gateway', async () => {
-    expect(MAX_GATEWAY_BRANCH_JOBS).toBe(10_000);
+    expect(MAX_GATEWAY_BRANCH_JOBS).toBe(20_000);
     global.fetch = jest.fn(async () => jobsResponse(1001)) as any;
 
     const result = await fetchGatewayBranchJobs(branchId);

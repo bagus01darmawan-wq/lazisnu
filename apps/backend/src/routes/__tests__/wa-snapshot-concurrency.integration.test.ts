@@ -36,7 +36,8 @@ suite('penyimpanan riwayat bersamaan pada PostgreSQL terisolasi', () => {
       await admin.unsafe(`create schema "${schemaName}"`);
       created = true;
       await admin.unsafe(`create table "${schemaName}".notifications (
-        id uuid primary key, gateway_branch_id uuid not null, gateway_request_id uuid not null,
+        id uuid primary key, collection_id uuid, message_template text, created_at timestamp not null default now(),
+        gateway_branch_id uuid not null, gateway_request_id uuid not null,
         gateway_delivery_status varchar(32), gateway_terminal_status varchar(16),
         gateway_had_unknown boolean not null default false, gateway_late_submitted boolean not null default false,
         gateway_attempts jsonb not null default '[]', gateway_checked_at timestamp,

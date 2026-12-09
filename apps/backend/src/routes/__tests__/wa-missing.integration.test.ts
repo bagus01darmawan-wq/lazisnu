@@ -25,6 +25,7 @@ jest.mock('../../services/gatewayDeliveryStatus', () => {
 });
 import { waRoutes } from '../admin/wa';
 import { syncMonitorHistory } from '../../services/waMonitorSync';
+import { createGatewayDirectoryRoutes, isRecipientEligible, syncGatewayHistoryBatch } from '../whatsappGatewayDirectory';
 
 // CI uses its dedicated local database; all fixtures are temporary tables in
 // one transaction. PGlite can be explicitly supplied for a local SQL check,
@@ -62,7 +63,7 @@ suite('transaksi tanpa catatan WA: SQL dan otorisasi wilayah', () => {
           id uuid primary key, district_id uuid, name text not null
         ) on commit drop`);
         await tx.execute(sql`create temporary table cans (
-          id uuid primary key, branch_id uuid not null, owner_whatsapp text, owner_name text not null
+          id uuid primary key, branch_id uuid not null, owner_whatsapp text, owner_phone text, owner_name text not null
         ) on commit drop`);
         await tx.execute(sql`create temporary table collections (
           id uuid primary key, assignment_id uuid not null, can_id uuid not null,
@@ -87,7 +88,7 @@ suite('transaksi tanpa catatan WA: SQL dan otorisasi wilayah', () => {
           ('10000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000002', 'B');
         `);
         await tx.execute(sql`
-          insert into cans values
+          insert into cans (id, branch_id, owner_whatsapp, owner_name) values
           ('30000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', '081234567890', 'Donatur A'),
           ('30000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000002', '081234567890', 'Donatur B');
         `);
@@ -112,6 +113,10 @@ suite('transaksi tanpa catatan WA: SQL dan otorisasi wilayah', () => {
         const app = Fastify({ logger: false });
         app.addHook('preHandler', async (request) => { request.currentUser = user; });
         await app.register(waRoutes, { prefix: '/admin' });
+        const directoryToken = 'A'.repeat(43);
+        await app.register(createGatewayDirectoryRoutes({
+          token: directoryToken, listBranches: async () => [], syncHistory: syncGatewayHistoryBatch,
+        }), { prefix: '/internal/whatsapp-gateway' });
         try {
           const branchResponse = await app.inject({ method: 'GET', url: '/admin/wa/missing' });
           expect(branchResponse.statusCode).toBe(200);
@@ -182,6 +187,56 @@ suite('transaksi tanpa catatan WA: SQL dan otorisasi wilayah', () => {
             status: 'read', stale: true, terminal_status: 'expired', had_unknown: true,
             attempts: [{ result: 'unknown', receipt: 'read' }],
           });
+          // Batas arsip dihitung dari catatan pertama, bukan waktu job gateway
+          // atau catatan kedua. Fixture mencakup akhir bulan.
+          await tx.execute(sql`update notifications set created_at = '2026-03-01 12:30:00'
+            where id = '60000000-0000-4000-8000-000000000001'`);
+          await tx.execute(sql`insert into notifications (id, collection_id, message_template, created_at) values
+            ('60000000-0000-4000-8000-000000000004', '40000000-0000-4000-8000-000000000006', 'collection_receipt', '2026-01-31 12:30:00')`);
+          const snapshot = {
+            status: 'read' as const, terminalStatus: 'expired' as const, hadUnknown: true, lateSubmitted: true,
+            attempts: [{ id: attemptId, started: 100, result: 'unknown' as const, receipt: 'read' as const }],
+          };
+          const handoff = await syncGatewayHistoryBatch([
+            { id: '70000000-0000-4000-8000-000000000001', branchId: '10000000-0000-4000-8000-000000000001', version: 2, snapshot },
+            { id: '70000000-0000-4000-8000-000000000099', branchId: '10000000-0000-4000-8000-000000000001', version: 1, snapshot },
+          ]);
+          expect(handoff).toEqual([
+            { id: '70000000-0000-4000-8000-000000000001', branch_id: '10000000-0000-4000-8000-000000000001',
+              version: 2, outcome: 'saved', retain_until: Date.parse('2026-04-30T12:30:00.000Z') },
+            { id: '70000000-0000-4000-8000-000000000099', branch_id: '10000000-0000-4000-8000-000000000001',
+              version: 1, outcome: 'not_found', retain_until: null },
+          ]);
+          const handoffResponse = await app.inject({
+            method: 'POST', url: '/internal/whatsapp-gateway/history-sync', remoteAddress: '127.0.0.1',
+            headers: { authorization: `Bearer ${directoryToken}` },
+            payload: { items: [{
+              id: '70000000-0000-4000-8000-000000000001', branch_id: '10000000-0000-4000-8000-000000000001',
+              version: 3, status: 'expired', receipt: 'read', unknown: true,
+              attempts: [{ id: attemptId, started: 100, result: 'unknown', receipt: 'read' }],
+            }] },
+          });
+          expect(handoffResponse.statusCode).toBe(200);
+          expect(handoffResponse.json()).toEqual({ acked: [{
+            id: '70000000-0000-4000-8000-000000000001', branch_id: '10000000-0000-4000-8000-000000000001',
+            version: 3, outcome: 'saved', retain_until: Date.parse('2026-04-30T12:30:00.000Z'),
+          }] });
+          await tx.execute(sql`update collections set recipient_phone_snapshot = '0899999999999',
+            collected_at = '2026-03-01 12:00:00'
+            where id = '40000000-0000-4000-8000-000000000009'`);
+          await tx.execute(sql`insert into notifications (
+            id, recipient_phone, message_template, gateway_branch_id, created_at
+          ) values (
+            '60000000-0000-4000-8000-000000000005', '6287777777777', 'collection_receipt',
+            '10000000-0000-4000-8000-000000000001', '2026-03-01 12:00:00'
+          )`);
+          const lastDay = new Date('2026-05-31T12:00:00.000Z'); // 91 hari, masih dalam 3 bulan.
+          const deadline = new Date('2026-06-01T12:00:00.000Z');
+          expect(await isRecipientEligible('10000000-0000-4000-8000-000000000001', '6289999999999', lastDay)).toBe(true);
+          expect(await isRecipientEligible('10000000-0000-4000-8000-000000000002', '6289999999999', lastDay)).toBe(false);
+          expect(await isRecipientEligible('10000000-0000-4000-8000-000000000001', '6289999999999', deadline)).toBe(false);
+          expect(await isRecipientEligible('10000000-0000-4000-8000-000000000001', '6287777777777', lastDay)).toBe(true);
+          expect(await isRecipientEligible('10000000-0000-4000-8000-000000000001', '6287777777777', deadline)).toBe(false);
           expect(mockSendNotification).not.toHaveBeenCalled();
         } finally {
           await app.close();

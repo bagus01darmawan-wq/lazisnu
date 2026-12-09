@@ -13,19 +13,40 @@ const serviceToken = randomBytes(32).toString('base64url');
 const adminToken = randomBytes(32).toString('base64url');
 const headers = { authorization: `Bearer ${adminToken}` };
 const route = '/v1/internal/whatsapp-gateway/branches';
+const historyRoute = '/v1/internal/whatsapp-gateway/history-sync';
 async function fakeBackend(t) {
   let state = { status: 200, body: { branches: [] } };
+  let historyState = { status: 200, body: { acked: [] } };
   let calls = 0;
+  let lastHistoryBody = null;
   const server = createServer((req, res) => {
     calls += 1;
-    if (req.url !== route || req.headers.authorization !== `Bearer ${serviceToken}`) { res.writeHead(401).end(); return; }
+    if (req.headers.authorization !== `Bearer ${serviceToken}` || (req.url !== route && req.url !== historyRoute)) {
+      res.writeHead(401).end(); return;
+    }
+    if (req.url === historyRoute) {
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        lastHistoryBody = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        res.setHeader('content-type', 'application/json');
+        res.writeHead(historyState.status).end(typeof historyState.body === 'string' ? historyState.body : JSON.stringify(historyState.body));
+      });
+      return;
+    }
     res.setHeader('content-type', 'application/json');
     if (state.location) res.setHeader('location', state.location);
     res.writeHead(state.status).end(typeof state.body === 'string' ? state.body : JSON.stringify(state.body));
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
-  return { url: `http://127.0.0.1:${server.address().port}`, set(next) { state = next; }, get calls() { return calls; } };
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    set(next) { state = next; },
+    setHistory(next) { historyState = next; },
+    get lastHistoryBody() { return lastHistoryBody; },
+    get calls() { return calls; },
+  };
 }
 async function fakeLinked(store) {
   const id = await store.create();
@@ -107,4 +128,39 @@ test('direktori membedakan gangguan sementara dari konfigurasi dan respons tidak
   await assert.rejects(directory.list(), { code: 'DIRECTORY_CONFIG' });
   server.set({ status: 200, body: 'not-json' });
   await assert.rejects(directory.list(), { code: 'DIRECTORY_INVALID' });
+});
+
+test('acknowledgeHistory mengirim snapshot ke loopback dan memvalidasi ack', async (t) => {
+  const server = await fakeBackend(t);
+  const directory = createBranchDirectory(server.url, serviceToken);
+  const item = {
+    id: randomUUID(),
+    branch_id: randomUUID(),
+    status: 'submitted',
+    receipt: 'delivered',
+    unknown: false,
+    attempts: [],
+    version: 2,
+  };
+  server.setHistory({
+    status: 200,
+    body: { acked: [{ id: item.id, branch_id: item.branch_id, version: 2, outcome: 'saved', retain_until: 42 }] },
+  });
+  const acked = await directory.acknowledgeHistory([item]);
+  assert.deepEqual(acked, [{ id: item.id, branch_id: item.branch_id, version: 2, outcome: 'saved', retain_until: 42 }]);
+  assert.deepEqual(server.lastHistoryBody, { items: [item] });
+
+  server.setHistory({ status: 503, body: { error: 'history_sync_unavailable' } });
+  await assert.rejects(directory.acknowledgeHistory([item]), { code: 'DIRECTORY_UNAVAILABLE' });
+
+  for (const bad of [
+    { id: item.id, branch_id: item.branch_id, version: 0, outcome: 'saved', retain_until: 42 },
+    { id: randomUUID(), branch_id: item.branch_id, version: 2, outcome: 'saved', retain_until: 42 },
+    { id: item.id, branch_id: item.branch_id, version: 2, outcome: 'saved', retain_until: null },
+  ]) {
+    server.setHistory({ status: 200, body: { acked: [bad] } });
+    await assert.rejects(directory.acknowledgeHistory([item]), { code: 'DIRECTORY_INVALID' });
+  }
+  server.setHistory({ status: 200, body: { acked: [{ id: item.id, branch_id: item.branch_id, version: 2, outcome: 'not_found', retain_until: null }] } });
+  assert.equal((await directory.acknowledgeHistory([item]))[0].outcome, 'not_found');
 });

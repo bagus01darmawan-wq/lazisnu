@@ -4,7 +4,7 @@ import { lstat, open, readdir, realpath, rename, unlink } from 'node:fs/promises
 import path from 'node:path';
 import { BufferJSON, initAuthCreds, proto } from '@whiskeysockets/baileys';
 import { acquireOwnershipLease } from './ownership-lease.js';
-import type { QueueJob, RecipientStopState } from './queue-types.js';
+import type { ArchivedJobHistory, QueueJob, RecipientStopState } from './queue-types.js';
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const BRANCH_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -14,8 +14,9 @@ type MappingAudit = { time: number; actor: string; branch: string; before: Assig
 type MappingState = { mappings: Mappings; ownership: Record<string, string>; revision: number; audit: MappingAudit[] };
 const MAX_AUDIT = 2000;
 const MAX_BYTES = 8 * 1024 * 1024;
-// GW-07: plafon antrean khusus, terpisah dari plafon file sesi di atas.
+// GW-07/GW-11: plafon antrean dan arsip terpisah dari plafon file sesi di atas.
 export const QUEUE_MAX_JOBS = 10_000;
+export const QUEUE_MAX_ARCHIVES = 10_000;
 export const QUEUE_MAX_BYTES = 32 * 1024 * 1024;
 const QUEUE_MAX_STOP_ENTRIES = 10_000;
 const QUEUE_CAPACITY_WARNING_BYTES = Math.floor(QUEUE_MAX_BYTES * 0.7);
@@ -197,10 +198,39 @@ export async function openSessionStore(directory: string, encryptionKey: Buffer)
     }
     return stops;
   }
-  async function readQueueFile(): Promise<{ jobs: QueueJob[]; stops: RecipientStopState }> {
+  function parseArchives(raw: unknown): ArchivedJobHistory[] {
+    if (raw === undefined) return [];
+    if (!Array.isArray(raw) || raw.length > QUEUE_MAX_ARCHIVES) throw new Error('Invalid queue');
+    const seen = new Set<string>();
+    const archives: ArchivedJobHistory[] = [];
+    for (const item of raw) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('Invalid queue');
+      const rec = item as Record<string, unknown>;
+      if ('text' in rec || 'phone' in rec) throw new Error('Invalid queue');
+      const requiredKeys = ['archivedAt', 'attempts', 'branch', 'created', 'expires', 'id', 'kind', 'status', 'version'];
+      const optionalKeys = ['acknowledgedVersion', 'retainUntil'];
+      if (requiredKeys.some((key) => !(key in rec))
+        || Object.keys(rec).some((key) => !requiredKeys.includes(key) && !optionalKeys.includes(key))) throw new Error('Invalid queue');
+      if (typeof rec.id !== 'string' || !ID.test(rec.id) || seen.has(rec.id)) throw new Error('Invalid queue');
+      seen.add(rec.id);
+      if (typeof rec.branch !== 'string' || !BRANCH_ID.test(rec.branch)) throw new Error('Invalid queue');
+      if (rec.kind !== 'text' || typeof rec.status !== 'string' || !['submitted', 'unknown', 'expired', 'cancelled'].includes(rec.status)) throw new Error('Invalid queue');
+      if (!Number.isSafeInteger(rec.created) || (rec.created as number) < 0 ||
+          !Number.isSafeInteger(rec.expires) || (rec.expires as number) < 0 ||
+          !Number.isSafeInteger(rec.archivedAt) || (rec.archivedAt as number) < 0 ||
+          !Number.isSafeInteger(rec.version) || (rec.version as number) < 1 ||
+          (rec.acknowledgedVersion !== undefined && (!Number.isSafeInteger(rec.acknowledgedVersion)
+            || (rec.acknowledgedVersion as number) < 1 || (rec.acknowledgedVersion as number) > (rec.version as number))) ||
+          (rec.retainUntil !== undefined && (!Number.isSafeInteger(rec.retainUntil) || (rec.retainUntil as number) < 0)) ||
+          !Array.isArray(rec.attempts)) throw new Error('Invalid queue');
+      archives.push(rec as unknown as ArchivedJobHistory);
+    }
+    return archives;
+  }
+  async function readQueueFile(): Promise<{ jobs: QueueJob[]; stops: RecipientStopState; archives: ArchivedJobHistory[] }> {
     let handle;
     try { handle = await open(queuePath, constants.O_RDONLY | constants.O_NOFOLLOW); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { jobs: [], stops: {} }; throw error; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { jobs: [], stops: {}, archives: [] }; throw error; }
     try {
       const info = await handle.stat(); if (!info.isFile() || info.size > QUEUE_MAX_BYTES || (info.mode & 0o077) !== 0) throw new Error('Invalid queue store');
       const envelope = JSON.parse(await handle.readFile('utf8')) as { v: unknown; iv: string; tag: string; data: string };
@@ -210,19 +240,20 @@ export async function openSessionStore(directory: string, encryptionKey: Buffer)
       const decipher = createDecipheriv('aes-256-gcm', key, iv); decipher.setAAD(Buffer.from('lazisnu-wa-queue:v1')); decipher.setAuthTag(tag);
       const plaintext = Buffer.concat([decipher.update(Buffer.from(envelope.data, 'base64')), decipher.final()]);
       try {
-        const data = JSON.parse(plaintext.toString('utf8')) as { jobs?: unknown; stops?: unknown };
+        const data = JSON.parse(plaintext.toString('utf8')) as { jobs?: unknown; stops?: unknown; archives?: unknown };
         if (!Array.isArray(data.jobs) || data.jobs.length > QUEUE_MAX_JOBS) throw new Error('Invalid queue');
-        return { jobs: data.jobs as QueueJob[], stops: parseStops(data.stops) };
+        return { jobs: data.jobs as QueueJob[], stops: parseStops(data.stops), archives: parseArchives(data.archives) };
       }
       finally { plaintext.fill(0); }
     } finally { await handle.close(); }
   }
-  async function saveQueue(jobs: QueueJob[], stops: RecipientStopState) {
-    if (jobs.length > QUEUE_MAX_JOBS) throw new Error('Queue full');
+  async function saveQueue(jobs: QueueJob[], stops: RecipientStopState, archives: ArchivedJobHistory[] = []) {
+    if (jobs.length > QUEUE_MAX_JOBS || archives.length > QUEUE_MAX_ARCHIVES) throw new Error('Queue full');
     let stopEntries = 0;
     for (const byPhone of Object.values(stops)) stopEntries += Object.keys(byPhone).length;
     if (stopEntries > QUEUE_MAX_STOP_ENTRIES) throw new Error('Queue full');
-    const plaintext = Buffer.from(JSON.stringify({ jobs, stops })); const iv = randomBytes(12); const cipher = createCipheriv('aes-256-gcm', key, iv);
+    const payload = archives.length > 0 ? { jobs, stops, archives } : { jobs, stops };
+    const plaintext = Buffer.from(JSON.stringify(payload)); const iv = randomBytes(12); const cipher = createCipheriv('aes-256-gcm', key, iv);
     cipher.setAAD(Buffer.from('lazisnu-wa-queue:v1')); let encrypted: Buffer;
     try { encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]); } finally { plaintext.fill(0); }
     const data = JSON.stringify({ v: 1, iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: encrypted.toString('base64') });
@@ -340,6 +371,7 @@ export async function openSessionStore(directory: string, encryptionKey: Buffer)
   }
   return {
     getQueue(): Promise<QueueJob[]> { return serialize(async () => structuredClone(await readQueue())); },
+    getArchives(): Promise<ArchivedJobHistory[]> { return serialize(async () => structuredClone((await readQueueFile()).archives)); },
     getStops(): Promise<RecipientStopState> { return serialize(async () => structuredClone((await readQueueFile()).stops)); },
     getRecipientStop(branchId: string, phone: string) {
       return serialize(async () => {
@@ -357,8 +389,8 @@ export async function openSessionStore(directory: string, encryptionKey: Buffer)
         return undefined;
       });
     },
-    mutateQueue<T>(work: (jobs: QueueJob[], stops: RecipientStopState) => T): Promise<T> {
-      return serialize(async () => { const { jobs, stops } = await readQueueFile(); const result = work(jobs, stops); await saveQueue(jobs, stops); return structuredClone(result); });
+    mutateQueue<T>(work: (jobs: QueueJob[], stops: RecipientStopState, archives: ArchivedJobHistory[]) => T): Promise<T> {
+      return serialize(async () => { const { jobs, stops, archives } = await readQueueFile(); const result = work(jobs, stops, archives); await saveQueue(jobs, stops, archives); return structuredClone(result); });
     },
     createDashboardPair(branch: string, slot: 'primary' | 'backup', actor: string, revision: number): Promise<string> {
       if (!BRANCH_ID.test(branch) || !ID.test(actor) || !['primary', 'backup'].includes(slot) || !Number.isSafeInteger(revision) || revision < 0) return Promise.reject(mappingError('INVALID_MAPPING'));

@@ -1111,13 +1111,18 @@ menambahkan `terminal_status`, `had_unknown`, `late_submitted`, `attempts`,
 `persistence_failed`, dan `recipient_stopped`; `null` pada status berhenti
 berarti belum diketahui, bukan aktif.
 
-Draf lokal menambahkan sinkronisasi metadata berkala pada scheduler
-rekonsiliasi; itu **best effort**, tidak menjamin semua hasil terakhir
-terekam sebelum gateway memangkas job. Penghapusan metadata tiga bulan
-**belum diaktifkan**; rancangan dan migrasi belum diverifikasi penuh pada
-PostgreSQL. Pada laporan/ekspor, `NO_RECORD` berarti belum ada catatan yang
-tersedia, sedangkan `HISTORY_UNAVAILABLE` dipakai untuk transaksi lama
-tanpa catatan; keduanya bukan bukti pesan belum dikirim.
+Draf lokal menambahkan sinkronisasi metadata berkala pada
+`POST /scheduler/rekonsiliasi-whatsapp` (selama bukan `dry_run`) dan endpoint
+khusus `POST /scheduler/retensi-whatsapp` (`dry_run` dan `limit` opsional;
+bawaan endpoint khusus adalah `dry_run: true`). Penghapusan retensi hanya
+berjalan bila `WA_MONITOR_RETENTION_ENABLED=true`; selain itu permintaan
+penghapusan ditolak `503 WA_RETENTION_DISABLED`, sedangkan mode hitung tetap
+tersedia. Gateway juga menyerahkan arsip metadata minimal (tanpa teks atau
+nomor) ke `POST /v1/internal/whatsapp-gateway/history-sync` sebelum memangkas
+riwayat 60 hari, dan pengakuan terikat versi snapshot agar hasil terlambat
+tidak hilang. Pada laporan/ekspor, `NO_RECORD` berarti belum ada catatan yang
+tersedia, sedangkan `HISTORY_UNAVAILABLE` dipakai untuk transaksi lama tanpa
+catatan; keduanya bukan bukti pesan belum dikirim.
 
 ### 4.19 Tutup Siklus + Rollout (C1-T12)
 

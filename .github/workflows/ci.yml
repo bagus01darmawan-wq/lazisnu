@@ -272,6 +272,9 @@ jobs:
       - name: Test kompatibilitas esbuild dan uuid
         run: node --test scripts/security-baseline-compat.test.mjs
 
+      - name: Test mode aman retensi WhatsApp
+        run: node --test scripts/test-retensi-whatsapp.mjs
+
       - name: Build shared types
         run: pnpm build:shared
 
