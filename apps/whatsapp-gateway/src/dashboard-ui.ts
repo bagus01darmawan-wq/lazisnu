@@ -23,7 +23,7 @@ async function api(url, options = {}) {
 function errorText(error) { const messages = { unauthorized:'Nama pengguna atau kata sandi tidak sesuai.', forbidden:'Akses ditolak.', directory_unavailable:'Daftar ranting tidak tersedia.', account_conflict:'Nama pengguna atau ranting sudah digunakan.', invalid_request:'Periksa kembali isian Anda.', rate_limited:'Terlalu banyak percobaan. Coba lagi nanti.', session_expired:'Sesi berakhir. Masuk kembali.', last_admin:'Admin aktif terakhir tidak dapat dinonaktifkan.', mapping_stale:'Slot telah berubah. Muat ulang ranting dan periksa pemetaan.', mapping_conflict:'Sesi tidak dapat digunakan; periksa statusnya.', audit_unavailable:'Penyimpanan audit tidak tersedia atau penuh.', connections_disabled:'Koneksi WhatsApp belum diaktifkan.', connection_unavailable:'Sambungan belum berhasil. Coba sambungkan kembali.', pair_in_progress:'Masih ada penautan pada slot ini.', pair_not_ready:'Sesi belum terhubung dan tersimpan lengkap. Tunggu lalu periksa lagi.', pairing_unavailable:'Gagal meminta kode. Catat ID sesi dan periksa status sebelum mencoba lagi.' }; return (messages[error.message] || 'Operasi gagal. Periksa kembali atau hubungi admin.') + (error.details && error.details.session_id ? ' ID sesi: ' + error.details.session_id + ' · Tahap: ' + error.details.stage + (error.details.disconnect_code ? ' · Kode koneksi: ' + error.details.disconnect_code : '') : ''); }
 function showLoggedOut() { me = null; csrf = ''; visibleBranch = ''; $('login').hidden = false; $('app').hidden = true; $('login-form').reset(); }
 function row(label, buttonLabel, onClick) { const container = document.createElement('div'); container.className = 'row'; const text = document.createElement('span'); text.textContent = label; container.append(text); if (onClick) { const button = document.createElement('button'); button.textContent = buttonLabel; button.type = 'button'; button.addEventListener('click', onClick); container.append(button); } return container; }
-function watchPending(branch, sessionId, slot, info) {
+function watchPending(branch, sessionId, slot, info, onPoll) {
   const key = branch.id + ':' + sessionId; if (watchedPairs.has(key)) return; watchedPairs.add(key);
   const poll = async () => {
     if (!me || visibleBranch !== branch.id) { watchedPairs.delete(key); return; }
@@ -31,6 +31,7 @@ function watchPending(branch, sessionId, slot, info) {
       const result = await api('/api/branches/' + encodeURIComponent(branch.id) + '/pair');
       if (!me || visibleBranch !== branch.id) { watchedPairs.delete(key); return; }
       const pair = result.pairings.find((item) => item.session_id === sessionId);
+      if (pair && onPoll) onPoll(pair);
       if (!pair) {
         watchedPairs.delete(key);
         const data = await api('/api/branches/' + encodeURIComponent(branch.id));
@@ -156,9 +157,28 @@ async function showBranch(branch) {
   if (!data.primary || !data.backup) {
     const form = document.createElement('form'); const title = document.createElement('h3'); title.textContent = 'Tautkan nomor uji baru'; form.append(title);
     const phoneLabel = document.createElement('label'); phoneLabel.textContent = 'Nomor dengan kode negara, hanya angka (contoh 628...)'; const phone = document.createElement('input'); phone.name = 'phone'; phone.type = 'tel'; phone.required = true; phone.pattern = '[1-9][0-9]{7,14}'; phoneLabel.append(phone); form.append(phoneLabel);
+    const methodLabel = document.createElement('label'); methodLabel.textContent = 'Cara penautan'; const method = document.createElement('select'); method.append(new Option('Kode penautan', 'code'), new Option('Pindai QR', 'qrcode')); methodLabel.append(method); form.append(methodLabel);
     const slotLabel = document.createElement('label'); slotLabel.textContent = 'Posisi'; const select = document.createElement('select'); if (!data.primary) select.append(new Option('Utama', 'primary')); if (!data.backup) select.append(new Option('Cadangan', 'backup')); slotLabel.append(select); form.append(slotLabel);
     const button = document.createElement('button'); button.textContent = 'Minta kode penautan'; form.append(button); const result = document.createElement('p'); form.append(result);
-    form.addEventListener('submit', async (event) => { event.preventDefault(); button.disabled = true; result.textContent = 'Meminta kode penautan…'; try { const slot = select.value; const pair = await api('/api/branches/' + encodeURIComponent(branch.id) + '/pair', { method:'POST', body:{ phone:phone.value, slot, revision:data.revision } }); phone.value = ''; result.textContent = 'Kode: ' + pair.code + '. Masukkan kode di WhatsApp; nomor akan disimpan otomatis setelah terhubung.'; const progress = document.createElement('p'); progress.textContent = 'Menunggu penautan WhatsApp…'; form.append(progress); watchPending(branch, pair.session_id, slot, progress); notice('Kode penautan siap.'); } catch (error) { result.textContent = ''; notice(errorText(error)); } finally { button.disabled = false; } });
+    const syncMethod = () => { const useQr = method.value === 'qrcode'; phone.required = !useQr; button.textContent = useQr ? 'Tampilkan QR' : 'Minta kode penautan'; };
+    method.addEventListener('change', syncMethod); syncMethod();
+    form.addEventListener('submit', async (event) => { event.preventDefault(); button.disabled = true; const slot = select.value; try {
+      if (method.value === 'qrcode') {
+        result.textContent = 'Meminta kode QR…';
+        const pair = await api('/api/branches/' + encodeURIComponent(branch.id) + '/pair', { method:'POST', body:{ method:'qrcode', slot, revision:data.revision } });
+        phone.value = '';
+        result.textContent = 'Pindai QR berikut dengan WhatsApp di HP. Bila QR berubah, gambar akan diperbarui otomatis.';
+        const img = document.createElement('img'); img.alt = 'Kode QR penautan WhatsApp'; img.width = 220; img.height = 220;
+        const qrUrl = '/api/branches/' + encodeURIComponent(branch.id) + '/pair/' + encodeURIComponent(pair.session_id) + '/qrcode';
+        img.src = qrUrl; form.append(img);
+        const progress = document.createElement('p'); progress.textContent = 'Menunggu penautan WhatsApp…'; form.append(progress);
+        watchPending(branch, pair.session_id, slot, progress, () => { img.src = qrUrl + '?t=' + Date.now(); });
+        notice('Kode QR penautan siap.');
+      } else {
+        result.textContent = 'Meminta kode penautan…';
+        const pair = await api('/api/branches/' + encodeURIComponent(branch.id) + '/pair', { method:'POST', body:{ phone:phone.value, slot, revision:data.revision } }); phone.value = ''; result.textContent = 'Kode: ' + pair.code + '. Masukkan kode di WhatsApp; nomor akan disimpan otomatis setelah terhubung.'; const progress = document.createElement('p'); progress.textContent = 'Menunggu penautan WhatsApp…'; form.append(progress); watchPending(branch, pair.session_id, slot, progress); notice('Kode penautan siap.');
+      }
+    } catch (error) { result.textContent = ''; notice(errorText(error)); } finally { button.disabled = false; } });
     area.append(form);
   }
 }

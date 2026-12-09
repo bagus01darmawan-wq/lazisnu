@@ -72,7 +72,7 @@ test('dashboard menampilkan hasil belum pasti dan tidak mengulang pesan otomatis
     if (url === '/api/branches/' + branch.id + '/messages' && options.method === 'POST') { sends++; return ok({ result: 'unknown' }); }
     return ok({ ok: true });
   }
-  runInNewContext(dashboardJs, { document, FormData: FakeFormData, Option, fetch, confirm: () => true, console });
+  runInNewContext(dashboardJs, { document, FormData: FakeFormData, Option, fetch, confirm: () => true, console, setTimeout: () => 0, clearTimeout: () => {} });
   await new Promise((resolve) => setImmediate(resolve));
   await document.getElementById('branches').children[0].children[1].listeners.click();
   const area = document.getElementById('branch-details');
@@ -80,7 +80,7 @@ test('dashboard menampilkan hasil belum pasti dan tidak mengulang pesan otomatis
   const phone = form.children.find((item) => item.children?.some((child) => child.name === 'phone')).children[0]; phone.value = '628123456789';
   const message = form.children.find((item) => item.textContent === 'Pesan').children[0]; message.value = 'uji';
   await form.listeners.submit({ preventDefault() {} });
-  assert.ok(form.children.some((item) => item.textContent.includes('Hasil pengiriman belum pasti')));
+  assert.ok(form.children.some((item) => item.textContent.includes('Hasil pengiriman belum diketahui')));
   assert.equal(sends, 1);
 });
 
@@ -94,11 +94,13 @@ test('dashboard memperbarui otomatis setelah penautan disimpan tanpa tombol tamb
     if (url === '/api/branches') return ok({ branches: [branch] });
     if (url === '/api/accounts') return ok({ accounts: [] });
     if (url === '/api/branches/' + branch.id) return ok({ revision: mapped ? 1 : 0, primary: null, backup: mapped ? { status: 'connected', masked_number: '••••6789' } : null, owned: [] });
+    if (url === '/api/branches/' + branch.id + '/jobs') return ok({ jobs: [], revision: mapped ? 1 : 0, primary: null, backup: mapped ? { status: 'connected', masked_number: '••••6789' } : null });
     if (url === '/api/branches/' + branch.id + '/pair' && options.method === 'POST') return ok({ session_id: id, code: 'ABCD1234' });
     if (url === '/api/branches/' + branch.id + '/pair') return ok({ pairings: mapped ? [] : [{ session_id: id, slot: 'backup', status: 'pairing', linked: false }] });
     return ok({ ok: true });
   }
-  runInNewContext(dashboardJs, { document, FormData: FakeFormData, Option, fetch, confirm: () => true, console, setTimeout: (fn) => { timers.push(fn); } });
+  runInNewContext(dashboardJs, { document, FormData: FakeFormData, Option, fetch, confirm: () => true, console, setTimeout: (fn, delay) => { timers.push({ fn, delay: delay ?? 0 }); return timers.length; }, clearTimeout: () => {} });
+  const runNextTimer = async () => { timers.sort((a, b) => a.delay - b.delay); await timers.shift().fn(); };
   await new Promise((resolve) => setImmediate(resolve));
   const branchRow = document.getElementById('branches').children[0];
   await branchRow.children[1].listeners.click();
@@ -108,9 +110,42 @@ test('dashboard memperbarui otomatis setelah penautan disimpan tanpa tombol tamb
   const select = form.children.find((item) => item.children?.some((child) => child.children?.some((option) => option.value === 'backup'))).children[0]; select.value = 'backup';
   await form.listeners.submit({ preventDefault() {} });
   assert.ok(form.children.some((item) => item.textContent.includes('ABCD1234')));
-  await timers.shift()();
+  await runNextTimer();
   assert.ok(form.children.some((item) => item.textContent.includes('ABCD1234')));
-  mapped = true; await timers.shift()();
+  mapped = true; await runNextTimer();
   assert.equal(document.getElementById('notice').textContent, 'Nomor tertaut dan tersimpan pada ranting.');
   assert.ok(area.children.some((item) => item.textContent.includes('••••6789') && item.textContent.includes('Terhubung')));
+});
+
+test('formulir QR mengirim method qrcode dan menampilkan gambar QR', async () => {
+  const elements = new Map(); const timers = []; const calls = [];
+  const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); } };
+  const branch = { id: '90000000-0000-4000-8000-000000000001', name: 'Ranting Uji A', code: 'UJI-A' };
+  const id = '10000000-0000-4000-8000-000000000001';
+  async function fetch(url, options = {}) {
+    calls.push({ url, method: options.method ?? 'GET', body: options.body ? JSON.parse(options.body) : undefined });
+    if (url === '/api/me') return ok({ username: 'admin.demo', role: 'admin', mustChange: false, csrf: 'dummy' });
+    if (url === '/api/branches') return ok({ branches: [branch] });
+    if (url === '/api/accounts') return ok({ accounts: [] });
+    if (url === '/api/branches/' + branch.id + '/jobs') return ok({ jobs: [], revision: 0, primary: null, backup: null });
+    if (url === '/api/branches/' + branch.id + '/pair' && options.method === 'POST') return ok({ session_id: id, method: 'qrcode' });
+    if (url === '/api/branches/' + branch.id + '/pair') return ok({ pairings: [] });
+    if (url === '/api/branches/' + branch.id) return ok({ revision: 0, primary: null, backup: null, owned: [] });
+    return ok({ ok: true });
+  }
+  runInNewContext(dashboardJs, { document, FormData: FakeFormData, Option, fetch, confirm: () => true, console, setTimeout: (fn, delay) => { timers.push({ fn, delay: delay ?? 0 }); return timers.length; }, clearTimeout: () => {} });
+  await new Promise((resolve) => setImmediate(resolve));
+  await document.getElementById('branches').children[0].children[1].listeners.click();
+  const area = document.getElementById('branch-details');
+  const form = area.children.find((item) => item.listeners.submit);
+  const methodSelect = form.children.find((item) => item.children?.some((child) => child.children?.some((option) => option.value === 'qrcode'))).children[0];
+  methodSelect.value = 'qrcode';
+  const slotSelect = form.children.find((item) => item.children?.some((child) => child.children?.some((option) => option.value === 'backup'))).children[0];
+  slotSelect.value = 'backup';
+  await form.listeners.submit({ preventDefault() {} });
+  const post = calls.find((call) => call.method === 'POST' && call.url.endsWith('/pair'));
+  assert.deepEqual(post.body, { method: 'qrcode', slot: 'backup', revision: 0 });
+  assert.ok(form.children.some((item) => typeof item.src === 'string' && item.src.includes('/qrcode')));
+  assert.ok(form.children.some((item) => item.textContent.includes('Pindai QR')));
+  assert.equal(document.getElementById('notice').textContent, 'Kode QR penautan siap.');
 });

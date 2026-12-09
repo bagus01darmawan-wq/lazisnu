@@ -7,6 +7,7 @@ import type { BranchDirectory } from './branch-directory.js';
 import { dashboardHtml, dashboardCss, dashboardJs } from './dashboard-ui.js';
 import { sendBranchText, sendHttpStatus, validTextRequest } from './send-text.js';
 import type { createMessageQueue } from './message-queue.js';
+import { qrPayloadToSvg } from './qr-svg.js';
 
 type Accounts = Awaited<ReturnType<typeof openDashboardAccounts>>;
 type Store = Awaited<ReturnType<typeof openSessionStore>>;
@@ -65,7 +66,14 @@ export function createDashboard(accounts: Accounts, store: Store, directory: Bra
     if (!directory || !await directory.find(id)) { const error = new Error('Directory unavailable') as NodeJS.ErrnoException; error.code = 'DIRECTORY_UNAVAILABLE'; throw error; }
     await accounts.runAuthorized(account, id, async () => {
       const currentPair = await store.getDashboardPair(sessionId);
-      if (!currentPair || currentPair.branch !== pair.branch || currentPair.actor !== pair.actor || currentPair.slot !== pair.slot) { const error = new Error('Pairing unavailable') as NodeJS.ErrnoException; error.code = 'PAIR_NOT_FOUND'; throw error; }
+      if (!currentPair || currentPair.branch !== pair.branch || currentPair.actor !== pair.actor || currentPair.slot !== pair.slot) {
+        // Penyimpanan otomatis/manual lain dapat mendahului dan membersihkan
+        // pair sesudah handler membaca pair. Bila sesi ini sudah terpetakan ke
+        // slot yang sama, penyelesaian sudah berhasil — bukan tidak ditemukan.
+        const existing = await store.getBranchMappingVersion(id);
+        if (existing.mapping[pair.slot] === sessionId) return;
+        const error = new Error('Pairing unavailable') as NodeJS.ErrnoException; error.code = 'PAIR_NOT_FOUND'; throw error;
+      }
       const linked = await store.getLinkStatus(sessionId);
       if (!linked.registered || !linked.structurally_linked || linked.retired || manager.status(sessionId) !== 'connected') { const error = new Error('Not linked') as NodeJS.ErrnoException; error.code = 'PAIR_NOT_READY'; throw error; }
       const state = await store.getBranchMappingVersion(id);
@@ -249,10 +257,11 @@ export function createDashboard(accounts: Accounts, store: Store, directory: Bra
   app.post<{ Params: { id: string } }>('/api/branches/:id/pair', async (request, reply) => {
     const account = await requireActor(request, reply); if (!account) return;
     const id = request.params.id;
-    if (!UUID.test(id) || !exact(request.body, 'phone,revision,slot')) return reply.code(400).send({ error: 'invalid_request' });
+    const qrMode = exact(request.body, 'method,revision,slot') && (request.body as { method?: unknown }).method === 'qrcode';
+    if (!UUID.test(id) || (!qrMode && !exact(request.body, 'phone,revision,slot'))) return reply.code(400).send({ error: 'invalid_request' });
     if (account.role === 'branch' && account.branchId !== id) return reply.code(403).send({ error: 'forbidden' });
-    const { phone, revision, slot } = request.body as { phone: unknown; revision: unknown; slot: unknown };
-    if (typeof phone !== 'string' || !/^[1-9]\d{7,14}$/.test(phone) || !Number.isSafeInteger(revision) || (revision as number) < 0 || (slot !== 'primary' && slot !== 'backup')) return reply.code(400).send({ error: 'invalid_request' });
+    const { phone, revision, slot } = request.body as { phone?: unknown; revision: unknown; slot: unknown };
+    if ((!qrMode && (typeof phone !== 'string' || !/^[1-9]\d{7,14}$/.test(phone))) || !Number.isSafeInteger(revision) || (revision as number) < 0 || (slot !== 'primary' && slot !== 'backup')) return reply.code(400).send({ error: 'invalid_request' });
     if (!manager || manager.isFenced()) return reply.code(503).send({ error: 'connections_disabled' });
     if (!directory) return reply.code(503).send({ error: 'directory_unavailable' });
     try { if (!await directory.find(id)) return reply.code(404).send({ error: 'branch_not_found' }); }
@@ -270,7 +279,14 @@ export function createDashboard(accounts: Accounts, store: Store, directory: Bra
       throw error;
     }
     try {
-      const code = await manager.startPairCode(sessionId, phone);
+      if (qrMode) {
+        manager.startPairQr(sessionId);
+        watchPair(sessionId);
+        const current = await actor(request);
+        if (!current || current.account.id !== account.id || current.account.version !== account.version) return reply.code(401).send({ error: 'session_expired' });
+        return reply.code(202).send({ session_id: sessionId, method: 'qrcode' });
+      }
+      const code = await manager.startPairCode(sessionId, phone as string);
       watchPair(sessionId);
       const current = await actor(request);
       if (!current || current.account.id !== account.id || current.account.version !== account.version) return reply.code(401).send({ error: 'session_expired' });
@@ -278,6 +294,17 @@ export function createDashboard(accounts: Accounts, store: Store, directory: Bra
     } catch {
       return reply.code(503).send({ error: 'pairing_unavailable', session_id: sessionId, stage: manager.pairingDiagnostic(sessionId) ?? 'unknown', disconnect_code: manager.pairingDisconnectCode(sessionId) });
     }
+  });
+  app.get<{ Params: { id: string; sessionId: string } }>('/api/branches/:id/pair/:sessionId/qrcode', async (request, reply) => {
+    const account = await requireActor(request, reply); if (!account) return;
+    const { id, sessionId } = request.params;
+    if (!UUID.test(id) || !USER_ID.test(sessionId)) return reply.code(400).send({ error: 'invalid_request' });
+    if (account.role === 'branch' && account.branchId !== id) return reply.code(403).send({ error: 'forbidden' });
+    const pair = await store.getDashboardPair(sessionId);
+    if (!pair || pair.branch !== id || (account.role !== 'admin' && pair.actor !== account.id)) return reply.code(404).send({ error: 'session_not_found' });
+    const qr = manager?.pairingQr(sessionId);
+    if (!qr) return reply.code(409).send({ error: 'pair_not_ready' });
+    return reply.type('image/svg+xml').send(qrPayloadToSvg(qr));
   });
   app.get<{ Params: { id: string } }>('/api/branches/:id/pair', async (request, reply) => {
     const account = await requireActor(request, reply); if (!account) return;
@@ -298,7 +325,16 @@ export function createDashboard(accounts: Accounts, store: Store, directory: Bra
     if (!UUID.test(id) || !USER_ID.test(sessionId)) return reply.code(400).send({ error: 'invalid_request' });
     if (account.role === 'branch' && account.branchId !== id) return reply.code(403).send({ error: 'forbidden' });
     const pair = await store.getDashboardPair(sessionId);
-    if (!pair || (account.role !== 'admin' && pair.actor !== account.id) || pair.branch !== id) return reply.code(404).send({ error: 'session_not_found' });
+    if (!pair) {
+      // Penyimpanan otomatis dapat mendahului finish manual dan membersihkan
+      // pair. Bila sesi sudah terpetakan pada ranting ini, finish berhasil.
+      try {
+        const state = await store.getBranchMappingVersion(id);
+        if (state.mapping.primary === sessionId || state.mapping.backup === sessionId) return { ok: true };
+      } catch { /* lanjut ke 404 di bawah */ }
+      return reply.code(404).send({ error: 'session_not_found' });
+    }
+    if ((account.role !== 'admin' && pair.actor !== account.id) || pair.branch !== id) return reply.code(404).send({ error: 'session_not_found' });
     if (!manager || manager.status(sessionId) !== 'connected') return reply.code(409).send({ error: 'pair_not_ready' });
     if (!directory) return reply.code(503).send({ error: 'directory_unavailable' });
     try { if (!await directory.find(id)) return reply.code(404).send({ error: 'branch_not_found' }); }

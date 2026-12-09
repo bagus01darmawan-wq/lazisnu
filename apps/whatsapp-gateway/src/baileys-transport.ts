@@ -47,20 +47,21 @@ function diagnosticCount(value: string | undefined): number | 'tidak_diketahui' 
 // Never use this experimental service with production sessions.
 export function createBaileysTransportFactory(guard: Guard, makeSocket: SocketMaker = makeWASocket,
   resolveVersion = makeSocket === makeWASocket ? () => fetchLatestWaWebVersion({ signal: AbortSignal.timeout(10000) }) : undefined) {
-  return async ({ auth, onCredentials, onConnection, onReceipt, onReceiptObservation, onMessage, mode = 'resume', onPairingReady }: {
+  return async ({ auth, onCredentials, onConnection, onReceipt, onReceiptObservation, onMessage, mode = 'resume', onPairingReady, onPairingQr }: {
     auth: AuthenticationState;
     onCredentials(update: Partial<AuthenticationCreds>): void;
     onConnection(state: 'connecting' | 'open' | 'close', reason?: 'restart_required', disconnectCode?: number): void;
     onReceipt?(messageId: string, receipt: DeliveryReceipt, traceId?: string): void;
     onReceiptObservation?(messageId: string | undefined, kind: string, traceId?: string): void;
     onMessage?(message: { id?: string; remoteJid?: string; fromMe?: boolean; text?: string }): void;
-    mode?: 'resume' | 'pair-code' | 'pair-resume';
+    mode?: 'resume' | 'pair-code' | 'pair-qrcode' | 'pair-resume';
     onPairingReady?(): void;
+    onPairingQr?(qr: string): void;
   }) => {
     if (!guard.isActive() || guard.isFailed()) throw new Error('Dependency guard unavailable');
     if (mode === 'resume' && (!auth.creds.registered || !auth.creds.me?.id || !auth.creds.account)) throw new Error('Session is not linked');
     if (mode === 'pair-resume' && (!auth.creds.me?.id || !auth.creds.account)) throw new Error('Session is not linked');
-    if (mode === 'pair-code' && (auth.creds.registered || auth.creds.me?.id || auth.creds.account || auth.creds.pairingCode)) throw new Error('Session is not new');
+    if ((mode === 'pair-code' || mode === 'pair-qrcode') && (auth.creds.registered || auth.creds.me?.id || auth.creds.account || auth.creds.pairingCode)) throw new Error('Session is not new');
 
     const resolved = resolveVersion ? await resolveVersion() : undefined;
     if (resolved && (!resolved.isLatest || !Array.isArray(resolved.version) || resolved.version.length !== 3 || !resolved.version.every((part) => Number.isSafeInteger(part) && part > 0))) throw new Error('WhatsApp Web version unavailable');
@@ -125,9 +126,11 @@ export function createBaileysTransportFactory(guard: Guard, makeSocket: SocketMa
         offlineSyncComplete = true;
         writeReceiptDiagnostic(`socket=${socketTag} tahap=sinkron_offline status=selesai`);
       }
-      // QR data is a secret. Treat it only as a readiness signal; never retain,
-      // forward, print, or store its contents when pairing with a code.
+      // QR data is a secret inference: it is only a readiness signal in
+      // code mode. In QR mode it goes solely to the manager's in-memory slot
+      // for the authorized dashboard poll; never log, print, or store it.
       if (mode === 'pair-code' && typeof update.qr === 'string' && update.qr.length > 0) onPairingReady?.();
+      if (mode === 'pair-qrcode' && typeof update.qr === 'string' && update.qr.length > 0) onPairingQr?.(update.qr);
       if (update.connection === 'connecting' || update.connection === 'open' || update.connection === 'close') {
         writeReceiptDiagnostic(`socket=${socketTag} tahap=koneksi status=${update.connection} listener=aktif`);
         const error = update.lastDisconnect?.error as { output?: { statusCode?: unknown } } | undefined;

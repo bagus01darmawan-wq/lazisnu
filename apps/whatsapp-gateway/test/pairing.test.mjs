@@ -431,6 +431,33 @@ test('status penautan menunjukkan kesiapan struktural tanpa mengungkap nomor', a
   await app.close();
 });
 
+test('penautan QR menyimpan QR terbaru hanya di memori dan membersihkannya setelah terhubung', async (t) => {
+  const f = await fixture(t);
+  const id = await f.store.create();
+  let callbacks;
+  const manager = createConnectionManager(f.store, async (options) => {
+    callbacks = options;
+    assert.equal(options.mode, 'pair-qrcode');
+    return { async close() {} };
+  });
+  manager.startPairQr(id);
+  await waitFor(() => !!callbacks);
+  assert.equal(manager.pairingQr(id), undefined);
+  callbacks.onPairingQr('QRDUMMY1');
+  assert.equal(manager.pairingQr(id), 'QRDUMMY1');
+  assert.equal(manager.status(id), 'pairing');
+  callbacks.onPairingQr('QRDUMMY2');
+  assert.equal(manager.pairingQr(id), 'QRDUMMY2');
+  const creds = await f.store.loadCredentials(id);
+  assert.equal(JSON.stringify(creds).includes('QRDUMMY'), false);
+  callbacks.onCredentials({ registered: true, me: { id: `${PHONE}@s.whatsapp.net` }, account: {} });
+  callbacks.onConnection('open');
+  await waitFor(() => manager.status(id) === 'connected');
+  assert.equal(manager.pairingQr(id), undefined);
+  await manager.stop(id);
+  await manager.close();
+});
+
 test('kegagalan koneksi mengembalikan tahap dan kode yang aman', async (t) => {
   const f = await fixture(t);
   const id = await f.store.create();
