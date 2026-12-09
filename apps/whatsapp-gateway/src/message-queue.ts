@@ -3,7 +3,7 @@ import { generateMessageID } from '@whiskeysockets/baileys';
 import type { openSessionStore } from './session-store.js';
 import type { createConnectionManager } from './connection-manager.js';
 import type { BranchDirectory } from './branch-directory.js';
-import type { QueueAttempt, QueueJob } from './queue-types.js';
+import type { QueueAttempt, QueueJob, RecipientStopState, ReplyPurpose } from './queue-types.js';
 import { applyDeliveryReceipt, jobReceipt } from './delivery-receipts.js';
 import { writeReceiptDiagnostic } from './receipt-trace.js';
 import { chooseSender } from './sender-selection.js';
@@ -26,6 +26,60 @@ export function isPrunableQueueJob(job: QueueJob, now = Date.now()): boolean {
   if (!terminal(job)) return false;
   const retentionMs = job.kind === 'otp' ? OTP_QUEUE_RETENTION_MS : TEXT_QUEUE_RETENTION_MS;
   return job.expires + retentionMs <= now;
+}
+
+// GW-09: teks balasan protokol berhenti. Wording butir 5/7 PRD dipakai apa adanya.
+export const STOP_REPLY_TEXT: Record<ReplyPurpose, string> = {
+  'verify-stop': 'Anda meminta berhenti menerima notifikasi dari ranting ini. Ketik SETUJU untuk melanjutkan, atau abaikan pesan ini bila tidak jadi berhenti.',
+  'stop-hint': 'Notifikasi dari ranting ini sudah berhenti. Untuk menerima kembali, ketik AKTIFKAN.',
+  'already-stopped': 'Notifikasi dari ranting ini sudah berhenti. Untuk menerima kembali, ketik AKTIFKAN.',
+  'already-active': 'Notifikasi dari ranting ini sudah aktif.',
+  activated: 'Notifikasi dari ranting ini sudah aktif kembali.',
+  'stop-guidance': 'Tidak ada permintaan berhenti yang menunggu konfirmasi. Jika ingin berhenti menerima notifikasi, ketik BERHENTI.',
+};
+
+export function normalizePhoneDigits(raw: string): string | undefined {
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return undefined;
+  const normalized = digits.startsWith('0') ? `62${digits.slice(1)}` : digits.startsWith('62') ? digits : `62${digits}`;
+  return /^\d{7,15}$/.test(normalized) ? normalized : undefined;
+}
+
+export function normalizeRecipientPhone(remoteJid?: string): string | undefined {
+  const match = remoteJid ? /^(\d+)@s\.whatsapp\.net$/.exec(remoteJid.trim()) : null;
+  return match ? normalizePhoneDigits(match[1]) : undefined;
+}
+
+export function stopCommandOf(text?: string): 'BERHENTI' | 'SETUJU' | 'AKTIFKAN' | 'OTHER' {
+  const value = text?.trim().toUpperCase();
+  return value === 'BERHENTI' || value === 'SETUJU' || value === 'AKTIFKAN' ? value : 'OTHER';
+}
+
+export function replyPurposeMatches(record: { stopped: boolean; pending: boolean } | undefined, purpose?: ReplyPurpose): boolean {
+  if (!purpose) return true;
+  const stopped = record?.stopped === true;
+  const pending = record?.pending === true;
+  switch (purpose) {
+    case 'verify-stop': return pending && !stopped;
+    case 'stop-hint': case 'already-stopped': return stopped;
+    case 'already-active': case 'activated': return !stopped && !pending;
+    case 'stop-guidance': return !stopped && !pending;
+  }
+}
+
+function voidPendingOnSentEvidence(stops: RecipientStopState, branch: string, phone: string): void {
+  const record = stops[branch]?.[phone];
+  if (record?.pending) record.pending = false;
+}
+
+function enqueueStopReply(jobs: QueueJob[], branch: string, phone: string, purpose: ReplyPurpose, now: number): QueueJob {
+  const job: QueueJob = {
+    id: randomUUID(), branch, phone, text: STOP_REPLY_TEXT[purpose], kind: 'service', replyPurpose: purpose,
+    created: now, expires: now + 86_400_000, status: 'queued', nextAt: 0,
+    activeSession: null, activeCount: 0, visited: [], eventSignature: '', eventSeen: false, attempts: [],
+  };
+  jobs.push(job);
+  return job;
 }
 
 /** Job layak hapus, paling tua lebih dulu; batas batch menjaga penghapusan bertahap. */
@@ -65,7 +119,16 @@ export function createMessageQueue(store: Store, manager: Manager, directory: Br
       writeReceiptDiagnostic(`tahap=queue_status keputusan=buang alasan=queue_ditutup korelasi=${traceId ?? 'tidak_ada'}`);
       return;
     }
-    const operation = store.mutateQueue((jobs) => applyDeliveryReceipt(jobs, sessionId, messageId, receipt, Date.now())).then((matched) => {
+    const operation = store.mutateQueue((jobs, stops) => {
+      const matched = applyDeliveryReceipt(jobs, sessionId, messageId, receipt, Date.now());
+      // GW-09/FR-07A(7): bukti terkirim yang diproses saat permintaan berhenti
+      // menunggu membuat permintaan itu hangus.
+      if (matched && receipt !== 'rejected') {
+        const job = jobs.find((entry) => entry.attempts.some((attempt) => attempt.session === sessionId && attempt.messageId === messageId));
+        if (job?.kind === 'text') voidPendingOnSentEvidence(stops, job.branch, job.phone);
+      }
+      return matched;
+    }).then((matched) => {
       writeReceiptDiagnostic(`tahap=queue_status status=${receipt} cocok=${matched ? 'ya' : 'tidak'} tersimpan=${matched ? 'ya' : 'tidak'} korelasi=${traceId ?? 'tidak_ada'}`);
     }).catch(() => { writeReceiptDiagnostic(`tahap=queue_status keputusan=gagal_simpan status=${receipt} korelasi=${traceId ?? 'tidak_ada'}`); }).finally(() => { receiptOperations.delete(operation); });
     receiptOperations.add(operation);
@@ -74,8 +137,8 @@ export function createMessageQueue(store: Store, manager: Manager, directory: Br
     const { mapping } = await store.getBranchMappingVersion(branch);
     return `${mapping.primary ?? '-'}:${mapping.primary ? manager.status(mapping.primary) : '-'}|${mapping.backup ?? '-'}:${mapping.backup ? manager.status(mapping.backup) : '-'}`;
   }
-  async function update(id: string, change: (job: QueueJob) => void) {
-    return store.mutateQueue((jobs) => { const job = jobs.find((entry) => entry.id === id); if (job) change(job); });
+  async function update(id: string, change: (job: QueueJob, stops: RecipientStopState) => void) {
+    return store.mutateQueue((jobs, stops) => { const job = jobs.find((entry) => entry.id === id); if (job) change(job, stops); });
   }
   async function pruneOldJobs(now = Date.now(), snapshot?: QueueJob[]): Promise<number> {
     const knownJobs = snapshot ?? await store.getQueue();
@@ -101,12 +164,80 @@ export function createMessageQueue(store: Store, manager: Manager, directory: Br
   }
 
   async function late(id: string, attemptId: string, result: 'submitted' | 'unknown') {
-    await update(id, (job) => {
+    await update(id, (job, stops) => {
       const attempt = job.attempts.find((item) => item.id === attemptId); if (!attempt) return;
       attempt.late = result; attempt.lateAt = Date.now();
+      if (result === 'submitted' && job.kind === 'text') voidPendingOnSentEvidence(stops, job.branch, job.phone);
       if (result === 'submitted' && (!terminal(job) || job.status === 'unknown')) { job.status = 'submitted'; job.nextAt = 0; }
     });
   }
+
+  async function handleInboundMessage(sessionId: string, message: { id?: string; remoteJid?: string; fromMe?: boolean; text?: string }): Promise<void> {
+    if (stopped || message.fromMe) return;
+    const phone = normalizeRecipientPhone(message.remoteJid);
+    if (!phone || !message.id || !message.text) return;
+    const branchId = await store.findBranchBySession(sessionId).catch(() => undefined);
+    if (!branchId) return;
+    const command = stopCommandOf(message.text);
+    const commandKey = `${sessionId}:${message.id}`;
+    let eligible = false;
+    const stopsSnapshot = await store.getStops().catch(() => undefined);
+    if (!stopsSnapshot) return;
+    const existingRecord = stopsSnapshot[branchId]?.[phone];
+    eligible = existingRecord?.stopped === true || existingRecord?.pending === true;
+    if (!eligible && command !== 'OTHER') {
+      const jobsSnapshot = await store.getQueue().catch(() => [] as QueueJob[]);
+      eligible = jobsSnapshot.some((job) => job.branch === branchId && job.phone === phone && job.kind === 'text');
+      if (!eligible && directory.recipientEligible) {
+        try { eligible = await directory.recipientEligible(branchId, phone); } catch { eligible = false; }
+      }
+    }
+    await store.mutateQueue((jobs, stops) => {
+      const branchStops = stops[branchId] ?? (stops[branchId] = {});
+      let record = branchStops[phone];
+      if (record?.lastCommand === commandKey) return;
+      const eligibleNow = eligible || record?.stopped === true || record?.pending === true;
+      const now = Date.now();
+      if (command === 'OTHER') {
+        if (record?.pending) { record.pending = false; record.lastCommand = commandKey; }
+        return;
+      }
+      if (!eligibleNow) return;
+      record ??= { stopped: false, pending: false };
+      branchStops[phone] = record;
+      record.lastCommand = commandKey;
+      if (command === 'BERHENTI') {
+        if (record.stopped) { enqueueStopReply(jobs, branchId, phone, 'already-stopped', now); return; }
+        record.pending = true;
+        enqueueStopReply(jobs, branchId, phone, 'verify-stop', now);
+        return;
+      }
+      if (command === 'SETUJU') {
+        if (record.pending && !record.stopped) {
+          record.pending = false;
+          record.stopped = true;
+          for (const job of jobs) {
+            if (job.branch === branchId && job.phone === phone && job.kind === 'text' && !terminal(job)) {
+              job.status = 'cancelled'; job.nextAt = 0;
+            }
+          }
+          enqueueStopReply(jobs, branchId, phone, 'stop-hint', now);
+          return;
+        }
+        enqueueStopReply(jobs, branchId, phone, record.stopped ? 'already-stopped' : 'stop-guidance', now);
+        return;
+      }
+      // AKTIFKAN: pending yang menunggu hangus sebagai pesan lain (butir 5).
+      const wasStopped = record.stopped;
+      record.pending = false;
+      record.stopped = false;
+      enqueueStopReply(jobs, branchId, phone, wasStopped ? 'activated' : 'already-active', now);
+    });
+  }
+
+  const unsubscribeMessage = manager.onMessage?.((sessionId, message) => {
+    void handleInboundMessage(sessionId, message).catch(() => {});
+  });
   async function waitForEvent(job: QueueJob, baseline: string) {
     const sig = await signature(job.branch);
     await update(job.id, (current) => { if (!terminal(current)) { current.status = 'waiting_event'; current.nextAt = Date.now() + 300_000; current.eventSignature = sig; current.eventSeen = relevantChange(baseline, sig); } });
@@ -161,9 +292,17 @@ export function createMessageQueue(store: Store, manager: Manager, directory: Br
       const sender = choice.sender;
       if ((await store.getBranchMappingVersion(job.branch)).revision !== state.revision) return;
       const attempt: QueueAttempt = { id: randomUUID(), session: sender, messageId: generateMessageID(), started: Date.now(), result: 'running' };
-      const allowed = await store.mutateQueue((jobs) => {
+      const allowed = await store.mutateQueue((jobs, stops) => {
         const current = jobs.find((entry) => entry.id === id);
         if (!current || terminal(current) || current.status === 'sending' || current.nextAt > Date.now() || current.expires <= Date.now()) return false;
+        // GW-09: pemeriksaan berhenti atomik dengan pembuatan attempt.
+        // OTP dikecualikan; balasan layanan wajib masih sesuai status terbaru.
+        const stopRecord = stops[current.branch]?.[current.phone];
+        if (current.kind === 'service') {
+          if (!replyPurposeMatches(stopRecord, current.replyPurpose)) { current.status = 'cancelled'; return false; }
+        } else if (current.kind === 'text' && stopRecord?.stopped) {
+          current.status = 'cancelled'; return false;
+        }
         if (current.activeSession !== sender) { current.activeSession = sender; current.activeCount = 0; }
         current.activeCount += 1; current.status = 'sending'; current.attempts.push(attempt); return true;
       });
@@ -184,9 +323,10 @@ export function createMessageQueue(store: Store, manager: Manager, directory: Br
         return;
       }
       const result = await manager.sendText(sender, job.phone, job.text, (outcome) => { void late(id, attempt.id, outcome).catch(() => {}); }, attempt.messageId);
-      await update(id, (current) => {
+      await update(id, (current, stops) => {
         const record = current.attempts.find((item) => item.id === attempt.id); if (!record) return;
         record.result = result === 'submitted' ? 'submitted' : result === 'unknown' ? 'unknown' : 'not_started'; record.finished = Date.now();
+        if (current.kind === 'text' && (result === 'submitted' || record.late === 'submitted')) voidPendingOnSentEvidence(stops, current.branch, current.phone);
         if (terminal(current)) return;
         if (result === 'submitted' || record.late === 'submitted') { current.status = 'submitted'; current.nextAt = 0; return; }
         if (result === 'busy' || result === 'unavailable') { current.activeCount = Math.max(0, current.activeCount - 1); current.status = 'queued'; current.nextAt = Date.now() + 2000; return; }
@@ -233,11 +373,13 @@ export function createMessageQueue(store: Store, manager: Manager, directory: Br
     },
     async submit(branch: string, data: Submission) {
       if (!ID.test(data.request_id) || !validTextRequest(branch, { phone: data.phone, text: data.text }) || !['otp', 'text'].includes(data.kind) || !Number.isSafeInteger(data.expires_at) || data.expires_at < 1) throw issue('INVALID_REQUEST');
-      const found = await store.mutateQueue((jobs) => {
+      const found = await store.mutateQueue((jobs, stops) => {
         const existing = jobs.find((item) => item.id === data.request_id);
         if (existing) { if (existing.branch !== branch || existing.phone !== data.phone || existing.text !== data.text || existing.kind !== data.kind || existing.expires !== data.expires_at) throw issue('REQUEST_CONFLICT'); return existing; }
         if (data.expires_at <= Date.now()) throw issue('INVALID_REQUEST');
-        const job: QueueJob = { id: data.request_id, branch, phone: data.phone, text: data.text, kind: data.kind, created: Date.now(), expires: data.expires_at, status: 'queued', nextAt: 0, activeSession: null, activeCount: 0, visited: [], eventSignature: '', eventSeen: false, attempts: [] };
+        const stopPhone = normalizePhoneDigits(data.phone);
+        const stopped = data.kind === 'text' && stopPhone !== undefined && stops[branch]?.[stopPhone]?.stopped === true;
+        const job: QueueJob = { id: data.request_id, branch, phone: data.phone, text: data.text, kind: data.kind, created: Date.now(), expires: data.expires_at, status: stopped ? 'cancelled' : 'queued', nextAt: 0, activeSession: null, activeCount: 0, visited: [], eventSignature: '', eventSeen: false, attempts: [] };
         jobs.push(job); return job;
       });
       void tick().catch(() => {}); return visible(found);
@@ -259,6 +401,6 @@ export function createMessageQueue(store: Store, manager: Manager, directory: Br
     async cancel(branch: string, id: string) {
       return store.mutateQueue((jobs) => { const job = jobs.find((item) => item.branch === branch && item.id === id); if (!job) throw issue('NOT_FOUND'); if (!terminal(job)) job.status = 'cancelled'; return visible(job); });
     },
-    async close() { stopped = true; unsubscribe(); unsubscribeObservation(); if (timer) clearInterval(timer); await Promise.allSettled([...operations, ...receiptOperations]); },
+    async close() { stopped = true; unsubscribe(); unsubscribeObservation(); unsubscribeMessage?.(); if (timer) clearInterval(timer); await Promise.allSettled([...operations, ...receiptOperations]); },
   };
 }

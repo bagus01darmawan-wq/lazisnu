@@ -47,12 +47,13 @@ function diagnosticCount(value: string | undefined): number | 'tidak_diketahui' 
 // Never use this experimental service with production sessions.
 export function createBaileysTransportFactory(guard: Guard, makeSocket: SocketMaker = makeWASocket,
   resolveVersion = makeSocket === makeWASocket ? () => fetchLatestWaWebVersion({ signal: AbortSignal.timeout(10000) }) : undefined) {
-  return async ({ auth, onCredentials, onConnection, onReceipt, onReceiptObservation, mode = 'resume', onPairingReady }: {
+  return async ({ auth, onCredentials, onConnection, onReceipt, onReceiptObservation, onMessage, mode = 'resume', onPairingReady }: {
     auth: AuthenticationState;
     onCredentials(update: Partial<AuthenticationCreds>): void;
     onConnection(state: 'connecting' | 'open' | 'close', reason?: 'restart_required', disconnectCode?: number): void;
     onReceipt?(messageId: string, receipt: DeliveryReceipt, traceId?: string): void;
     onReceiptObservation?(messageId: string | undefined, kind: string, traceId?: string): void;
+    onMessage?(message: { id?: string; remoteJid?: string; fromMe?: boolean; text?: string }): void;
     mode?: 'resume' | 'pair-code' | 'pair-resume';
     onPairingReady?(): void;
   }) => {
@@ -159,7 +160,24 @@ export function createBaileysTransportFactory(guard: Guard, makeSocket: SocketMa
     const upsert = (update: BaileysEventMap['messages.upsert']) => {
       if (closing) { writeReceiptDiagnostic(`socket=${socketTag} tahap=messages_upsert keputusan=abaikan alasan=transport_menutup`); return; }
       if (!Array.isArray(update.messages)) return;
-      for (const message of update.messages) if (message.key) reportStatus(message.key, message.status, 'upsert');
+      for (const message of update.messages) {
+        if (!message.key) continue;
+        reportStatus(message.key, message.status, 'upsert');
+        // GW-09: teruskan teks pesan masuk (privat) ke handler perintah.
+        // Isi pesan/nomor tidak pernah dicatat; hanya korelasi bertoken.
+        if (message.key.fromMe === true || !onMessage) continue;
+        const rawContent = (message.message as { ephemeralMessage?: { message?: unknown } } | undefined)?.ephemeralMessage?.message ?? message.message;
+        const content = rawContent as { conversation?: unknown; extendedTextMessage?: { text?: unknown } } | undefined;
+        const text = typeof content?.conversation === 'string' ? content.conversation
+          : typeof content?.extendedTextMessage?.text === 'string' ? content.extendedTextMessage.text : undefined;
+        const id = typeof message.key.id === 'string' && message.key.id ? message.key.id : undefined;
+        if (!text || !id) continue;
+        const altJid = (message.key as { remoteJidAlt?: unknown }).remoteJidAlt;
+        const remoteJid = typeof altJid === 'string' && altJid ? altJid : typeof message.key.remoteJid === 'string' ? message.key.remoteJid : undefined;
+        const traceId = receiptTraceId(id);
+        writeReceiptDiagnostic(`socket=${socketTag} tahap=pesan_masuk keputusan=teruskan korelasi=${traceId ?? 'tidak_ada'}`);
+        onMessage({ id, remoteJid, fromMe: false, text });
+      }
     };
     const messageReceiptUpdates = (updates: BaileysEventMap['message-receipt.update']) => {
       if (closing) { writeReceiptDiagnostic(`socket=${socketTag} tahap=message_receipt_update keputusan=abaikan alasan=transport_menutup`); return; }

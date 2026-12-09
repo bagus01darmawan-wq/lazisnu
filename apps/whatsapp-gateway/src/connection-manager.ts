@@ -14,9 +14,11 @@ type Factory = (options: {
   onConnection(state: 'connecting' | 'open' | 'close', reason?: 'restart_required', disconnectCode?: number): void;
   onReceipt?(messageId: string, receipt: DeliveryReceipt, traceId?: string): void;
   onReceiptObservation?(messageId: string | undefined, kind: string, traceId?: string): void;
+  onMessage?(message: { id?: string; remoteJid?: string; fromMe?: boolean; text?: string }): void;
   mode?: 'resume' | 'pair-code' | 'pair-resume';
   onPairingReady?(): void;
 }) => Promise<Transport>;
+export type IncomingMessage = { id?: string; remoteJid?: string; fromMe?: boolean; text?: string };
 type PairRequest = {
   phone?: string;
   ready: boolean;
@@ -48,6 +50,7 @@ export function createConnectionManager(store: Store, factory: Factory, {
   const reconnectAttempts = new Map<string, number>();
   const receiptListeners = new Set<(sessionId: string, messageId: string, receipt: DeliveryReceipt, traceId?: string) => void>();
   const observationListeners = new Set<(sessionId: string, messageId: string | undefined, kind: string, traceId?: string) => void>();
+  const messageListeners = new Set<(sessionId: string, message: IncomingMessage) => void>();
   let shuttingDown = false;
   const cannotContinue = (slot: Slot) => slot.status === 'failed' || slot.status === 'stopping' || shuttingDown;
   async function withDeadline(work: Promise<unknown>) {
@@ -228,6 +231,10 @@ export function createConnectionManager(store: Store, factory: Factory, {
             writeReceiptDiagnostic(`tahap=manager_stanza keputusan=teruskan korelasi=${traceId ?? 'tidak_ada'}`);
             for (const listener of observationListeners) listener(id, messageId, kind, traceId);
           },
+          onMessage(message) {
+            if (slot.generation !== generation || shuttingDown) return;
+            for (const listener of messageListeners) listener(id, message);
+          },
           onPairingReady() {
             if (!slot.pair || cannotContinue(slot)) return;
             slot.pair.ready = true;
@@ -368,6 +375,7 @@ export function createConnectionManager(store: Store, factory: Factory, {
     isFenced() { return shuttingDown; },
     onReceipt(listener: (sessionId: string, messageId: string, receipt: DeliveryReceipt, traceId?: string) => void) { receiptListeners.add(listener); return () => { receiptListeners.delete(listener); }; },
     onReceiptObservation(listener: (sessionId: string, messageId: string | undefined, kind: string, traceId?: string) => void) { observationListeners.add(listener); return () => { observationListeners.delete(listener); }; },
+    onMessage(listener: (sessionId: string, message: IncomingMessage) => void) { messageListeners.add(listener); return () => { messageListeners.delete(listener); }; },
     async sendText(id: string, phone: string, message: string, onLate?: (result: 'submitted' | 'unknown') => void, messageId?: string): Promise<'submitted' | 'unknown' | 'unavailable' | 'busy'> {
       const slot = slots.get(id);
       if (shuttingDown || !slot || slot.status !== 'connected' || !slot.transport?.sendText) return 'unavailable';
