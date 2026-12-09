@@ -21,7 +21,7 @@ async function linked(store, phone) {
 const directory = { async find(id) { return { id, name: 'Uji', code: 'UJI' }; }, async list() { return []; } };
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-test('API mengirim lewat utama dan berpindah ke cadangan ranting yang sama ketika utama terputus', async (t) => {
+test('API mengirim lewat utama dan memakai cadangan ranting yang sama ketika utama terputus, tanpa tukar slot', async (t) => {
   const store = await fixture(t); const branch = randomUUID();
   const primary = await linked(store, '628100000001'); const backup = await linked(store, '628100000002');
   await store.setBranchMapping(branch, { primary, backup });
@@ -37,17 +37,19 @@ test('API mengirim lewat utama dan berpindah ke cadangan ranting yang sama ketik
   assert.deepEqual(calls, [{ id: primary, phone: '628123456789', text: 'Pesan dummy' }]);
   assert.equal(response.body.includes('628123456789'), false); assert.equal(response.body.includes('Pesan dummy'), false);
   manager.status = (id) => id === primary ? 'disconnected' : 'connected';
-  const switched = await app.inject({ method: 'POST', url, headers, payload: { phone: '628123456789', text: 'uji' } });
-  assert.equal(switched.statusCode, 200); assert.deepEqual(switched.json(), { result: 'submitted', switched: true });
+  const auditBefore = await store.listMappingAudit();
+  const viaBackup = await app.inject({ method: 'POST', url, headers, payload: { phone: '628123456789', text: 'uji' } });
+  assert.equal(viaBackup.statusCode, 200); assert.deepEqual(viaBackup.json(), { result: 'submitted', used_backup: true });
   assert.equal(calls.length, 2); assert.equal(calls[1].id, backup);
-  assert.deepEqual(await store.getBranchMapping(branch), { primary: backup, backup: primary });
-  const audit = await store.listMappingAudit(); assert.equal(audit.at(-1).actor, 'service'); assert.equal(audit.at(-1).branch, branch);
+  // GW-08: failover tidak menukar slot dan tidak menulis audit pemetaan baru.
+  assert.deepEqual(await store.getBranchMapping(branch), { primary, backup });
+  assert.equal((await store.listMappingAudit()).length, auditBefore.length);
   manager.status = () => 'connected'; manager.sendText = async () => 'unknown';
   const unknown = await app.inject({ method: 'POST', url, headers, payload: { phone: '628123456789', text: 'uji' } });
   assert.equal(unknown.statusCode, 202); assert.equal(unknown.json().result, 'unknown');
 });
 
-test('kedua nomor terputus atau utama masih menghubungkan tidak memicu pengiriman maupun pertukaran', async (t) => {
+test('kedua nomor terputus tidak memicu pengiriman; utama masih menghubungkan memakai cadangan tanpa tukar slot', async (t) => {
   const store = await fixture(t); const branch = randomUUID(); const other = randomUUID();
   const primary = await linked(store, '628100000001'); const backup = await linked(store, '628100000002'); const unrelated = await linked(store, '628100000003');
   await store.setBranchMapping(branch, { primary, backup }); await store.setBranchMapping(other, { primary: unrelated, backup: null });
@@ -57,7 +59,8 @@ test('kedua nomor terputus atau utama masih menghubungkan tidak memicu pengirima
   const url = `/v1/branches/${branch}/messages`; const options = { method: 'POST', url, headers: { authorization: `Bearer ${token}` }, payload: { phone: '628123456789', text: 'uji' } };
   assert.equal((await app.inject(options)).json().error, 'primary_unavailable'); assert.equal(calls, 0);
   manager.status = (id) => id === primary ? primaryStatus : 'connected'; primaryStatus = 'connecting';
-  assert.equal((await app.inject(options)).json().error, 'primary_unavailable'); assert.equal(calls, 0);
+  const viaBackup = await app.inject(options);
+  assert.equal(viaBackup.json().result, 'submitted'); assert.equal(viaBackup.json().used_backup, true); assert.equal(calls, 1);
   assert.deepEqual(await store.getBranchMapping(branch), { primary, backup });
 });
 
@@ -67,8 +70,8 @@ test('hasil utama unknown saat koneksi terputus dilaporkan bersama percobaan cad
   const manager = { isFenced: () => false, status: (id) => id === primary ? primaryStatus : 'connected', async sendText(id) { calls.push(id); if (id === primary) { primaryStatus = 'failed'; return 'unknown'; } return 'submitted'; }, async close() {} };
   const token = randomBytes(32).toString('base64url'); const app = createApp(store, token, manager, directory); t.after(() => app.close());
   const response = await app.inject({ method: 'POST', url: `/v1/branches/${branch}/messages`, headers: { authorization: `Bearer ${token}` }, payload: { phone: '628123456789', text: 'uji' } });
-  assert.deepEqual(response.json(), { result: 'submitted', switched: true, previous_unknown: true });
-  assert.deepEqual(calls, [primary, backup]); assert.deepEqual(await store.getBranchMapping(branch), { primary: backup, backup: primary });
+  assert.deepEqual(response.json(), { result: 'submitted', used_backup: true, previous_unknown: true });
+  assert.deepEqual(calls, [primary, backup]); assert.deepEqual(await store.getBranchMapping(branch), { primary, backup });
 });
 
 test('direktori yang tidak tersedia saat failover tidak mengubah pemetaan atau mengirim', async (t) => {

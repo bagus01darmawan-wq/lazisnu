@@ -3,6 +3,13 @@ import { config } from '../config/env';
 export type DeliveryStatus = 'waiting' | 'sending' | 'submitted' | 'server' | 'delivered' | 'read' | 'rejected' | 'unknown' | 'expired' | 'cancelled' | 'blocked';
 type GatewayJob = { id: string; status: string; receipt?: string | null; unknown?: boolean };
 
+// GW-08/GW-07: batas respons daftar job per ranting harus menampung
+// retensi penuh gateway (10.000 job). Tanpa ini, ranting dengan lebih
+// dari 1000 job tertahan akan selalu gagal dibaca dan status WA Monitor
+// menjadi basi (stale) untuk seluruh ranting itu.
+export const MAX_GATEWAY_BRANCH_JOBS = 10_000;
+export const MAX_GATEWAY_RESPONSE_BYTES = 16 * 1024 * 1024;
+
 /** Tanda terima memiliki prioritas dibanding hasil percobaan pengiriman. */
 export function deliveryStatus(job: GatewayJob): DeliveryStatus {
   if (job.receipt === 'read') return 'read';
@@ -26,10 +33,10 @@ export async function fetchGatewayBranchJobs(branchId: string): Promise<Map<stri
   const response = await fetch(url, { headers: { authorization: `Bearer ${config.WA_GATEWAY_QUEUE_TOKEN}`, accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(4000) });
   if (!response.ok || !response.body) throw new Error('Gateway unavailable');
   const reader = response.body.getReader(); const chunks: Uint8Array[] = []; let bytes = 0;
-  try { for (;;) { const chunk = await reader.read(); if (chunk.done) break; bytes += chunk.value.byteLength; if (bytes > 2 * 1024 * 1024) throw new Error('Gateway response too large'); chunks.push(chunk.value); } }
+  try { for (;;) { const chunk = await reader.read(); if (chunk.done) break; bytes += chunk.value.byteLength; if (bytes > MAX_GATEWAY_RESPONSE_BYTES) throw new Error('Gateway response too large'); chunks.push(chunk.value); } }
   finally { await reader.cancel().catch(() => {}); }
   const data = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { jobs?: unknown };
-  if (!Array.isArray(data.jobs) || data.jobs.length > 1000) throw new Error('Invalid gateway response');
+  if (!Array.isArray(data.jobs) || data.jobs.length > MAX_GATEWAY_BRANCH_JOBS) throw new Error('Invalid gateway response');
   const result = new Map<string, DeliveryStatus>();
   const states = new Set(['queued', 'sending', 'waiting_retry', 'waiting_event', 'waiting_directory', 'blocked', 'submitted', 'unknown', 'expired', 'cancelled']);
   for (const raw of data.jobs) {
