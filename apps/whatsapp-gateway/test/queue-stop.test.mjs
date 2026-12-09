@@ -39,7 +39,7 @@ function makeJob(branch, phone, overrides = {}) {
   };
 }
 
-function fakeManager() {
+function fakeManager(sendBehavior) {
   let inbound;
   const calls = [];
   return {
@@ -50,7 +50,7 @@ function fakeManager() {
     onMessage(listener) { inbound = listener; return () => { inbound = undefined; }; },
     status() { return 'connected'; },
     isFenced() { return false; },
-    async sendText(id, phone, text) { calls.push({ id, phone, text }); return 'submitted'; },
+    async sendText(id, phone, text) { calls.push({ id, phone, text }); return sendBehavior ? sendBehavior(id, phone, text) : 'submitted'; },
     async close() {},
   };
 }
@@ -73,6 +73,30 @@ test('normalisasi nomor dan perintah berhenti', () => {
   assert.equal(stopCommandOf('Setuju'), 'SETUJU');
   assert.equal(stopCommandOf('AKTIFKAN '), 'AKTIFKAN');
   assert.equal(stopCommandOf('tolong berhenti'), 'OTHER');
+});
+
+test('OTP: unknown di utama langsung failover ke cadangan dalam siklus yang sama (GW-10)', async (t) => {
+  const store = await fixture(t);
+  const branch = randomUUID();
+  const primary = await linked(store, '628100000001');
+  const backup = await linked(store, '628100000002');
+  await store.setBranchMapping(branch, { primary, backup });
+  const otpJob = makeJob(branch, '6281234567890', { kind: 'otp', text: 'Kode OTP Lazisnu Anda: *123456*', status: 'queued', nextAt: 0 });
+  await store.mutateQueue((jobs) => { jobs.push(otpJob); });
+  const manager = fakeManager(async (id) => (id === primary ? 'unknown' : 'submitted'));
+  const directory = { async find(id) { return { id }; }, async list() { return []; } };
+  const queue = createMessageQueue(store, manager, directory);
+  try {
+    await queue.start();
+    await waitFor(async () => (await store.getQueue()).find((job) => job.id === otpJob.id)?.status === 'submitted', 8000);
+    assert.deepEqual(manager.calls.map((call) => call.id), [primary, backup]);
+    const saved = (await store.getQueue()).find((job) => job.id === otpJob.id);
+    assert.equal(saved.attempts.length, 2);
+    assert.equal(saved.attempts[0].result, 'unknown');
+    assert.deepEqual(await store.getBranchMapping(branch), { primary, backup });
+  } finally {
+    await queue.close();
+  }
 });
 
 test('transport meneruskan teks pesan masuk pribadi tanpa mencatat isi ke log', async () => {

@@ -46,6 +46,46 @@ export async function fetchGatewayBranchJobs(branchId: string): Promise<Map<stri
   return result;
 }
 
+export type GatewayOtpSubmitOutcome = 'accepted' | 'rejected' | 'unknown';
+
+/**
+ * GW-10: serahkan job OTP ke antrean gateway (kind otp). 'accepted' hanya
+ * bila gateway membalas 202; respons HTTP lain adalah penolakan pasti
+ * ('rejected'); error jaringan/timeout setelah kemungkinan diterima adalah
+ * 'unknown' (pemanggil tidak boleh menganggap pasti gagal). Isi teks OTP
+ * hanya dikirim ke gateway dan tidak dicatat di sini.
+ */
+export async function submitGatewayOtpJob(input: {
+  branchId: string;
+  phone: string;
+  text: string;
+  expiresAt: number;
+  requestId: string;
+}): Promise<GatewayOtpSubmitOutcome> {
+  if (!config.WA_GATEWAY_QUEUE_URL || !config.WA_GATEWAY_QUEUE_TOKEN) return 'rejected';
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(input.branchId)) return 'rejected';
+  try {
+    const url = new URL(`/v1/branches/${input.branchId}/jobs`, config.WA_GATEWAY_QUEUE_URL);
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${config.WA_GATEWAY_QUEUE_TOKEN}`, 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({
+        request_id: input.requestId,
+        phone: input.phone,
+        text: input.text,
+        kind: 'otp',
+        expires_at: input.expiresAt,
+      }),
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
+    });
+    await response.body?.cancel().catch(() => {});
+    return response.status === 202 ? 'accepted' : 'rejected';
+  } catch {
+    return 'unknown';
+  }
+}
+
 /**
  * GW-05: minta gateway membatalkan satu job yang belum terminal (nominal
  * lama yang sudah dikoreksi). Mengembalikan true hanya bila gateway
