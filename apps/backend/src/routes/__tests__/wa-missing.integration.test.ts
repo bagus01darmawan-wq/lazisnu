@@ -221,7 +221,7 @@ suite('transaksi tanpa catatan WA: SQL dan otorisasi wilayah', () => {
             id: '70000000-0000-4000-8000-000000000001', branch_id: '10000000-0000-4000-8000-000000000001',
             version: 3, outcome: 'saved', retain_until: Date.parse('2026-04-30T12:30:00.000Z'),
           }] });
-          await tx.execute(sql`update collections set recipient_phone_snapshot = '0899999999999',
+          await tx.execute(sql`update collections set recipient_phone_snapshot = '089999999999',
             collected_at = '2026-03-01 12:00:00'
             where id = '40000000-0000-4000-8000-000000000009'`);
           await tx.execute(sql`insert into notifications (
