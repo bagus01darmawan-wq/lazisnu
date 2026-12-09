@@ -330,6 +330,13 @@ export function createMessageQueue(store: Store, manager: Manager, directory: Br
         if (terminal(current)) return;
         if (result === 'submitted' || record.late === 'submitted') { current.status = 'submitted'; current.nextAt = 0; return; }
         if (result === 'busy' || result === 'unavailable') { current.activeCount = Math.max(0, current.activeCount - 1); current.status = 'queued'; current.nextAt = Date.now() + 2000; return; }
+        // GW-10: OTP hanya satu percobaan per pengirim per siklus dalam TTL
+        // 5 menit. Tandai pengirim ini habis agar siklus berikut langsung
+        // failover ke pengirim lain, bukan menunggu jeda retry teks 60 detik.
+        if (current.kind === 'otp' && result === 'unknown') {
+          current.activeCount = Math.max(current.activeCount, 3);
+          current.status = 'waiting_retry'; current.nextAt = Date.now(); return;
+        }
         current.status = 'waiting_retry'; current.nextAt = current.activeCount >= 3 || manager.status(sender) !== 'connected' ? Date.now() : Date.now() + 60_000;
       });
     } finally { release(); }

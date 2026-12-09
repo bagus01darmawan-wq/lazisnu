@@ -383,17 +383,25 @@ export default {
   sendOtpMessage,
 };
 
+export function buildOtpMessage(otp: string): string {
+  return `Kode OTP Lazisnu Anda: *${otp}*\n\nKode berlaku 5 menit. JANGAN berikan kode ini kepada siapa pun, termasuk pihak Lazisnu.`;
+}
+
+export function isOtpDirectProviderConfigured(): boolean {
+  return WA_PROVIDER === 'fonnte' ? Boolean(ACCESS_TOKEN) : Boolean(PHONE_NUMBER_ID && ACCESS_TOKEN);
+}
+
 /**
- * Kirim pesan OTP via WhatsApp Business API.
- * DIPANGGIL LANGSUNG (bukan via queue) — OTP time-sensitive (TTL 5 menit).
- * OTP TIDAK PERNAH di-log.
+ * Kirim pesan OTP via WhatsApp Business API (jalur direct).
+ * Jalur utama OTP adalah antrean gateway (kind otp); jalur ini hanya
+ * fallback bila gateway tidak dikonfigurasi. OTP TIDAK PERNAH di-log.
  */
 export async function sendOtpMessage(
   phone: string,
   otp: string,
 ): Promise<WhatsAppResponse> {
   const formattedPhone = formatPhoneNumber(phone);
-  const messageContent = `Kode OTP Lazisnu Anda: *${otp}*\n\nKode berlaku 5 menit. JANGAN berikan kode ini kepada siapa pun, termasuk pihak Lazisnu.`;
+  const messageContent = buildOtpMessage(otp);
 
   // Development mode: skip actual API call
   if ((WA_PROVIDER === 'fonnte' && !ACCESS_TOKEN) || (WA_PROVIDER !== 'fonnte' && (!PHONE_NUMBER_ID || !ACCESS_TOKEN))) {
