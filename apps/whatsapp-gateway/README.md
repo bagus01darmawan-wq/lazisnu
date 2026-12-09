@@ -31,6 +31,14 @@ perubahan relevan dengan jeda minimum 5 menit. Endpoint direct
 pengirim untuk uji/dashboard, bukan jalur retry antrean, dan juga tidak
 menukar slot (`used_backup`/`previous_unknown`).
 
+Penerima dapat membalas `BERHENTI` lalu `SETUJU` pada pesan pribadi untuk
+menghentikan notifikasi ranting itu, dan `AKTIFKAN` untuk memulihkannya.
+Status berhenti disimpan per nomor+ranting di file antrean yang sama,
+diperiksa atomik sebelum percobaan teks berikutnya, membatalkan job teks
+tertunda saat SETUJU berlaku, dan tidak memengaruhi OTP/balasan layanan.
+Balasan verifikasi/petunjuk dikirim sebagai job layanan internal dengan
+kedaluwarsa 24 jam.
+
 ## Build dan tes
 
 Paket memerlukan Node.js 22 atau lebih baru:

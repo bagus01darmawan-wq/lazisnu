@@ -15,6 +15,13 @@ export function reserveBranch(store: Store, branch: string): (() => void) | unde
   active.add(branch); return () => { active!.delete(branch); };
 }
 const BRANCH_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// GW-09: kunci status berhenti dinormalisasi 62 seperti pada message-queue.
+function normalizeStopPhone(phone: string): string | undefined {
+  const digits = phone.replace(/\D/g, '');
+  if (!digits) return undefined;
+  const normalized = digits.startsWith('0') ? `62${digits.slice(1)}` : digits.startsWith('62') ? digits : `62${digits}`;
+  return /^\d{7,15}$/.test(normalized) ? normalized : undefined;
+}
 export function validTextRequest(branch: string, body: unknown): body is { phone: string; text: string } {
   if (!BRANCH_ID.test(branch) || !body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).sort().join(',') !== 'phone,text') return false;
   const { phone, text } = body as { phone: unknown; text: unknown };
@@ -38,6 +45,11 @@ export async function sendBranchText(store: Store, manager: Manager | undefined,
   catch { return { result: 'directory_unavailable' as const }; }
   const initial = await store.getBranchMappingVersion(branch); const { mapping } = initial;
   if (!mapping.primary && !mapping.backup) return { result: 'primary_unavailable' as const };
+  const stopPhone = normalizeStopPhone(input.phone);
+  if (stopPhone) {
+    const stopRecord = await store.getRecipientStop?.(branch, stopPhone).catch(() => undefined);
+    if (stopRecord?.stopped) return { result: 'stopped' as const };
+  }
   const eligible = async (id: string) => {
     const link = await store.getLinkStatus(id);
     return link.registered && link.structurally_linked && !link.retired && manager.status(id) === 'connected';
@@ -85,6 +97,10 @@ export async function sendBranchText(store: Store, manager: Manager | undefined,
   }
   const selected = await selectBackup();
   if (selected !== 'available') return previousUnknown ? { result: 'unknown' as const, previous_unknown: true, ...trackedResult() } : { result: selected === 'unavailable' ? 'primary_unavailable' as const : selected, ...trackedResult() };
+  if (stopPhone) {
+    const stopRecord = await store.getRecipientStop?.(branch, stopPhone).catch(() => undefined);
+    if (stopRecord?.stopped) return previousUnknown ? { result: 'unknown' as const, previous_unknown: true, ...trackedResult() } : { result: 'stopped' as const, ...trackedResult() };
+  }
   const result = await attempt(mapping.backup!);
   return { result: previousUnknown && (result === 'unavailable' || result === 'busy') ? 'unknown' as const : result, used_backup: true, ...(previousUnknown ? { previous_unknown: true } : {}), ...trackedResult() };
   } finally { release(); }
@@ -95,6 +111,6 @@ export function sendHttpStatus(result: string) {
   if (result === 'unknown') return 202;
   if (result === 'invalid_request') return 400;
   if (result === 'branch_not_found') return 404;
-  if (result === 'busy' || result === 'mapping_stale' || result === 'mapping_conflict' || result === 'primary_unavailable' || result === 'unavailable') return 409;
+  if (result === 'busy' || result === 'mapping_stale' || result === 'mapping_conflict' || result === 'primary_unavailable' || result === 'unavailable' || result === 'stopped') return 409;
   return 503;
 }

@@ -65,6 +65,9 @@ Semoga  setiap rupiah yang disedekahkan menjadi amal jariyah, membawa keberkahan
     message += '\n\n_*Catatan:* Pesan ini menggantikan pesan sebelumnya sebagai data yang berlaku._';
   }
 
+  // GW-09: petunjuk berhenti wajib ada pada setiap ucapan/koreksi.
+  message += '\n\nUntuk berhenti menerima pesan dari ranting ini, balas BERHENTI.';
+
   return message;
 }
 

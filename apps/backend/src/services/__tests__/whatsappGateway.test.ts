@@ -95,6 +95,11 @@ describe('identitas notifikasi gateway', () => {
     ).rejects.toThrow('Gateway request identity conflicts with existing notification');
   });
 
+  it('template ucapan memuat petunjuk BERHENTI (GW-09)', () => {
+    const text = gateway.buildCollectionMessage('Pemilik Uji', 50000, 'Petugas Uji', '2026-12-04T08:00:00.000Z', false, 'Ranting Uji');
+    expect(text).toContain('Untuk berhenti menerima pesan dari ranting ini, balas BERHENTI.');
+  });
+
   it('menolak notifikasi tanpa ranting sebelum menulis ke database', async () => {
     await expect(
       gateway.prepareGatewayNotification('collection-job-1', Date.now(), {

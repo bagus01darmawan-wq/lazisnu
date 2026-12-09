@@ -4,7 +4,7 @@ import { lstat, open, readdir, realpath, rename, unlink } from 'node:fs/promises
 import path from 'node:path';
 import { BufferJSON, initAuthCreds, proto } from '@whiskeysockets/baileys';
 import { acquireOwnershipLease } from './ownership-lease.js';
-import type { QueueJob } from './queue-types.js';
+import type { QueueJob, RecipientStopState } from './queue-types.js';
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const BRANCH_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -17,6 +17,7 @@ const MAX_BYTES = 8 * 1024 * 1024;
 // GW-07: plafon antrean khusus, terpisah dari plafon file sesi di atas.
 export const QUEUE_MAX_JOBS = 10_000;
 export const QUEUE_MAX_BYTES = 32 * 1024 * 1024;
+const QUEUE_MAX_STOP_ENTRIES = 10_000;
 const QUEUE_CAPACITY_WARNING_BYTES = Math.floor(QUEUE_MAX_BYTES * 0.7);
 type Recovery = { enabled: boolean; dirty: boolean; retired?: boolean; paused?: boolean };
 type DashboardPair = { actor: string; branch: string; slot: 'primary' | 'backup' };
@@ -172,9 +173,34 @@ export async function openSessionStore(directory: string, encryptionKey: Buffer)
   const queuePath = path.join(root, '.gateway-queue');
   let queueCapacityWarningSent = false;
   async function readQueue(): Promise<QueueJob[]> {
+    return (await readQueueFile()).jobs;
+  }
+  function parseStops(raw: unknown): RecipientStopState {
+    if (raw === undefined) return {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid queue');
+    const stops: RecipientStopState = {};
+    let entries = 0;
+    for (const [branch, byPhone] of Object.entries(raw as Record<string, unknown>)) {
+      if (!BRANCH_ID.test(branch) || !byPhone || typeof byPhone !== 'object' || Array.isArray(byPhone)) throw new Error('Invalid queue');
+      const records: RecipientStopState[string] = {};
+      for (const [phone, record] of Object.entries(byPhone as Record<string, unknown>)) {
+        entries += 1;
+        if (entries > QUEUE_MAX_STOP_ENTRIES || !/^\d{7,15}$/.test(phone) || !record || typeof record !== 'object' || Array.isArray(record)) throw new Error('Invalid queue');
+        const rec = record as Record<string, unknown>;
+        const keys = Object.keys(rec).sort().join(',');
+        const allowed = keys === 'pending,stopped' || keys === 'lastCommand,pending,stopped';
+        if (!allowed || typeof rec.stopped !== 'boolean' || typeof rec.pending !== 'boolean'
+          || (rec.lastCommand !== undefined && (typeof rec.lastCommand !== 'string' || rec.lastCommand.length === 0 || rec.lastCommand.length > 200))) throw new Error('Invalid queue');
+        records[phone] = { stopped: rec.stopped, pending: rec.pending, ...(typeof rec.lastCommand === 'string' ? { lastCommand: rec.lastCommand } : {}) };
+      }
+      if (Object.keys(records).length) stops[branch] = records;
+    }
+    return stops;
+  }
+  async function readQueueFile(): Promise<{ jobs: QueueJob[]; stops: RecipientStopState }> {
     let handle;
     try { handle = await open(queuePath, constants.O_RDONLY | constants.O_NOFOLLOW); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { jobs: [], stops: {} }; throw error; }
     try {
       const info = await handle.stat(); if (!info.isFile() || info.size > QUEUE_MAX_BYTES || (info.mode & 0o077) !== 0) throw new Error('Invalid queue store');
       const envelope = JSON.parse(await handle.readFile('utf8')) as { v: unknown; iv: string; tag: string; data: string };
@@ -183,13 +209,20 @@ export async function openSessionStore(directory: string, encryptionKey: Buffer)
       if (iv.length !== 12 || tag.length !== 16) throw new Error('Invalid queue store');
       const decipher = createDecipheriv('aes-256-gcm', key, iv); decipher.setAAD(Buffer.from('lazisnu-wa-queue:v1')); decipher.setAuthTag(tag);
       const plaintext = Buffer.concat([decipher.update(Buffer.from(envelope.data, 'base64')), decipher.final()]);
-      try { const data = JSON.parse(plaintext.toString('utf8')) as { jobs?: unknown }; if (!Array.isArray(data.jobs) || data.jobs.length > QUEUE_MAX_JOBS) throw new Error('Invalid queue'); return data.jobs as QueueJob[]; }
+      try {
+        const data = JSON.parse(plaintext.toString('utf8')) as { jobs?: unknown; stops?: unknown };
+        if (!Array.isArray(data.jobs) || data.jobs.length > QUEUE_MAX_JOBS) throw new Error('Invalid queue');
+        return { jobs: data.jobs as QueueJob[], stops: parseStops(data.stops) };
+      }
       finally { plaintext.fill(0); }
     } finally { await handle.close(); }
   }
-  async function saveQueue(jobs: QueueJob[]) {
+  async function saveQueue(jobs: QueueJob[], stops: RecipientStopState) {
     if (jobs.length > QUEUE_MAX_JOBS) throw new Error('Queue full');
-    const plaintext = Buffer.from(JSON.stringify({ jobs })); const iv = randomBytes(12); const cipher = createCipheriv('aes-256-gcm', key, iv);
+    let stopEntries = 0;
+    for (const byPhone of Object.values(stops)) stopEntries += Object.keys(byPhone).length;
+    if (stopEntries > QUEUE_MAX_STOP_ENTRIES) throw new Error('Queue full');
+    const plaintext = Buffer.from(JSON.stringify({ jobs, stops })); const iv = randomBytes(12); const cipher = createCipheriv('aes-256-gcm', key, iv);
     cipher.setAAD(Buffer.from('lazisnu-wa-queue:v1')); let encrypted: Buffer;
     try { encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]); } finally { plaintext.fill(0); }
     const data = JSON.stringify({ v: 1, iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: encrypted.toString('base64') });
@@ -307,8 +340,25 @@ export async function openSessionStore(directory: string, encryptionKey: Buffer)
   }
   return {
     getQueue(): Promise<QueueJob[]> { return serialize(async () => structuredClone(await readQueue())); },
-    mutateQueue<T>(work: (jobs: QueueJob[]) => T): Promise<T> {
-      return serialize(async () => { const jobs = await readQueue(); const result = work(jobs); await saveQueue(jobs); return structuredClone(result); });
+    getStops(): Promise<RecipientStopState> { return serialize(async () => structuredClone((await readQueueFile()).stops)); },
+    getRecipientStop(branchId: string, phone: string) {
+      return serialize(async () => {
+        const { stops } = await readQueueFile();
+        const record = stops[branchId]?.[phone];
+        return record ? { ...record } : undefined;
+      });
+    },
+    findBranchBySession(id: string) {
+      return serialize(async () => {
+        const state = await readMappingState();
+        for (const [branch, mapping] of Object.entries(state.mappings)) {
+          if (mapping.primary === id || mapping.backup === id) return branch;
+        }
+        return undefined;
+      });
+    },
+    mutateQueue<T>(work: (jobs: QueueJob[], stops: RecipientStopState) => T): Promise<T> {
+      return serialize(async () => { const { jobs, stops } = await readQueueFile(); const result = work(jobs, stops); await saveQueue(jobs, stops); return structuredClone(result); });
     },
     createDashboardPair(branch: string, slot: 'primary' | 'backup', actor: string, revision: number): Promise<string> {
       if (!BRANCH_ID.test(branch) || !ID.test(actor) || !['primary', 'backup'].includes(slot) || !Number.isSafeInteger(revision) || revision < 0) return Promise.reject(mappingError('INVALID_MAPPING'));

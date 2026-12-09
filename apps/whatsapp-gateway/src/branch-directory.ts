@@ -1,5 +1,9 @@
 export type DirectoryBranch = { id: string; name: string; code: string };
-export type BranchDirectory = { list(): Promise<DirectoryBranch[]>; find(id: string): Promise<DirectoryBranch | undefined> };
+export type BranchDirectory = {
+  list(): Promise<DirectoryBranch[]>;
+  find(id: string): Promise<DirectoryBranch | undefined>;
+  recipientEligible?(branchId: string, phone: string): Promise<boolean>;
+};
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const MAX_BYTES = 256 * 1024;
@@ -36,6 +40,7 @@ export function createBranchDirectory(baseUrl: string, token: string): BranchDir
   if (base.protocol !== 'http:' || base.hostname !== '127.0.0.1' || !base.port || base.username || base.password ||
       base.pathname !== '/' || base.search || base.hash || !TOKEN.test(token)) throw failure('DIRECTORY_CONFIG', 'Invalid directory configuration');
   const endpoint = new URL('/v1/internal/whatsapp-gateway/branches', base);
+  const eligibilityEndpoint = new URL('/v1/internal/whatsapp-gateway/recipient-eligibility', base);
   async function list(): Promise<DirectoryBranch[]> {
     const response = await fetch(endpoint, {
       headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
@@ -76,5 +81,30 @@ export function createBranchDirectory(baseUrl: string, token: string): BranchDir
       return { id: row.id, name: row.name, code: row.code };
     });
   }
-  return { list, async find(id) { return (await list()).find((branch) => branch.id === id); } };
+  async function recipientEligible(branchId: string, phone: string): Promise<boolean> {
+    if (!ID.test(branchId) || !/^\d{7,15}$/.test(phone)) throw failure('DIRECTORY_INVALID', 'Invalid eligibility request');
+    const response = await fetch(eligibilityEndpoint, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'content-type': 'application/json' },
+      body: JSON.stringify({ branch_id: branchId, phone }),
+      redirect: 'error', signal: AbortSignal.timeout(3000),
+    });
+    if (!response.ok) {
+      let reason: unknown;
+      if (response.status === 503 && response.body && response.headers.get('content-type')?.toLowerCase().startsWith('application/json')) {
+        try { reason = (JSON.parse(await readBounded(response, 1024)) as { error?: unknown })?.error; } catch { /* generik */ }
+      } else {
+        await response.body?.cancel().catch(() => {});
+      }
+      if ([401, 403, 404].includes(response.status) || reason === 'not_configured') throw failure('DIRECTORY_CONFIG', 'Directory rejected credentials or peer');
+      throw failure('DIRECTORY_UNAVAILABLE', 'Directory unavailable');
+    }
+    if (!response.body || !response.headers.get('content-type')?.toLowerCase().startsWith('application/json')) throw failure('DIRECTORY_INVALID', 'Invalid directory response');
+    const payload = JSON.parse(await readBounded(response, 1024)) as { eligible?: unknown };
+    if (!payload || typeof payload !== 'object' || Object.keys(payload).join(',') !== 'eligible' || typeof payload.eligible !== 'boolean') {
+      throw failure('DIRECTORY_INVALID', 'Invalid directory response');
+    }
+    return payload.eligible;
+  }
+  return { list, async find(id) { return (await list()).find((branch) => branch.id === id); }, recipientEligible };
 }
