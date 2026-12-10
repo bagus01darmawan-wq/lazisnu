@@ -1,0 +1,105 @@
+rule_files:
+  - alerts-staging.yml
+
+evaluation_interval: 15s
+
+tests:
+  - interval: 15s
+    input_series:
+      - series: 'lazisnu_wa_gateway_snapshot_timestamp_seconds{environment="staging"}'
+        values: '0+15x20'
+      - series: 'lazisnu_wa_gateway_sessions_observable{environment="staging"}'
+        values: '1x20'
+      - series: 'lazisnu_wa_gateway_branch_both_linked_offline{environment="staging",branch="fixture"}'
+        values: '1x7 0x12'
+      - series: 'lazisnu_wa_gateway_branch_connected{environment="staging",branch="fixture"}'
+        values: '0x7 1x12'
+    alert_rule_test:
+      - eval_time: 45s
+        alertname: LazisnuGatewayBranchBothOffline
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: LazisnuGatewayBranchBothOffline
+        exp_alerts:
+          - exp_labels: {environment: staging, branch: fixture, severity: warning, notification: gateway_branch_event}
+            exp_annotations:
+              summary: 'WhatsApp staging: kedua nomor ranting fixture terputus.'
+              description: 'Kedua slot tertaut terpantau tidak terhubung terus selama minimal 1 menit.'
+      - eval_time: 2m30s
+        alertname: LazisnuGatewayBranchBothOffline
+        exp_alerts: []
+      - eval_time: 2m30s
+        alertname: LazisnuGatewayBranchRecovered
+        exp_alerts:
+          - exp_labels: {environment: staging, branch: fixture, severity: info, notification: gateway_branch_event}
+            exp_annotations:
+              summary: 'WhatsApp staging: setidaknya satu nomor ranting fixture terpantau pulih.'
+              description: 'Pemulihan didasarkan pada status terhubung yang benar-benar teramati, bukan hilangnya metrik.'
+  - interval: 15s
+    input_series:
+      - series: 'lazisnu_wa_gateway_snapshot_timestamp_seconds{environment="staging"}'
+        values: '0+15x20'
+      - series: 'lazisnu_wa_gateway_sessions_observable{environment="staging"}'
+        values: '1x20'
+      - series: 'lazisnu_wa_gateway_branch_both_linked_offline{environment="staging",branch="fixture"}'
+        values: '1x2 0x1 1x3 0x12'
+      - series: 'lazisnu_wa_gateway_branch_connected{environment="staging",branch="fixture"}'
+        values: '0x2 1x1 0x3 1x12'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: LazisnuGatewayBranchBothOffline
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: LazisnuGatewayBranchRecovered
+        exp_alerts: []
+  - interval: 15s
+    input_series:
+      # Host may keep scraping a frozen textfile even though the gateway is down.
+      - series: 'lazisnu_wa_gateway_snapshot_timestamp_seconds{environment="staging"}'
+        values: '0+15x6 90x24'
+      - series: 'lazisnu_wa_gateway_sessions_observable{environment="staging"}'
+        values: '1x31'
+      - series: 'lazisnu_wa_gateway_branch_both_linked_offline{environment="staging",branch="fixture"}'
+        values: '1x31'
+      - series: 'lazisnu_wa_gateway_branch_connected{environment="staging",branch="fixture"}'
+        values: '0x31'
+    alert_rule_test:
+      - eval_time: 1m15s
+        alertname: LazisnuGatewayBranchBothOffline
+        exp_alerts:
+          - exp_labels: {environment: staging, branch: fixture, severity: warning, notification: gateway_branch_event}
+            exp_annotations:
+              summary: 'WhatsApp staging: kedua nomor ranting fixture terputus.'
+              description: 'Kedua slot tertaut terpantau tidak terhubung terus selama minimal 1 menit.'
+      - eval_time: 5m
+        alertname: LazisnuGatewayBranchBothOffline
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: LazisnuGatewayBranchRecovered
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: LazisnuGatewayTelemetryUnavailable
+        exp_alerts:
+          - exp_labels: {environment: staging, severity: warning, notification: gateway_infrastructure}
+            exp_annotations:
+              summary: 'Telemetri gateway WhatsApp staging tidak tersedia.'
+              description: 'Periksa VM, timer pengumpul, remote write, dan status gateway. Jangan anggap semua ranting terputus.'
+  - interval: 15s
+    input_series:
+      - series: 'lazisnu_wa_gateway_snapshot_timestamp_seconds{environment="staging"}'
+        values: '0+15x20'
+      - series: 'lazisnu_wa_gateway_sessions_observable{environment="staging"}'
+        values: '0x20'
+      - series: 'lazisnu_wa_gateway_branch_both_linked_offline{environment="staging",branch="fixture"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 1m45s
+        alertname: LazisnuGatewayBranchBothOffline
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: LazisnuGatewayTelemetryUnavailable
+        exp_alerts:
+          - exp_labels: {environment: staging, severity: warning, notification: gateway_infrastructure}
+            exp_annotations:
+              summary: 'Telemetri gateway WhatsApp staging tidak tersedia.'
+              description: 'Periksa VM, timer pengumpul, remote write, dan status gateway. Jangan anggap semua ranting terputus.'

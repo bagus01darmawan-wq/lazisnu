@@ -41,6 +41,7 @@ services:
       WA_SESSION_DIR: /data/sessions
       WA_DASHBOARD_DIR: /data/accounts
       WA_GATEWAY_PORT: '3100'
+      WA_GATEWAY_MONITOR_ENV: staging
       WA_DASHBOARD_PORT: '3175'
       WA_GATEWAY_DIRECTORY_URL: http://127.0.0.1:4001
       WA_GATEWAY_EXPERIMENTAL_SOCKET: '1'

@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh Lazisnu staging WhatsApp gateway metrics
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=15s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

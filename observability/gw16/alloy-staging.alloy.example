@@ -1,0 +1,24 @@
+// Add to the existing Alloy config; replace the forward_to component with
+// the already configured Grafana Cloud remote writer. Do not add credentials here.
+prometheus.exporter.unix "lazisnu_gw16" {
+  set_collectors = ["textfile"]
+  textfile {
+    directory = "/var/lib/lazisnu-gw16"
+  }
+}
+
+prometheus.scrape "lazisnu_gw16" {
+  targets         = prometheus.exporter.unix.lazisnu_gw16.targets
+  scrape_interval = "15s"
+  scrape_timeout  = "5s"
+  forward_to      = [prometheus.relabel.lazisnu_gw16.receiver]
+}
+
+prometheus.relabel "lazisnu_gw16" {
+  rule {
+    source_labels = ["__name__"]
+    regex         = "lazisnu_wa_.*"
+    action        = "keep"
+  }
+  forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+}

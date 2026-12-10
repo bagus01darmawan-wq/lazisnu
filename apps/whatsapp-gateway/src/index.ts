@@ -8,6 +8,7 @@ import { createBranchDirectory } from './branch-directory.js';
 import { openDashboardAccounts } from './dashboard-accounts.js';
 import { createDashboard } from './dashboard.js';
 import { createMessageQueue } from './message-queue.js';
+import { isMonitoringEnvironment } from './monitoring.js';
 import path from 'node:path';
 
 async function main() {
@@ -26,6 +27,8 @@ async function main() {
   if (!directory || !encodedKey || !/^[A-Za-z0-9+/]{43}=$/.test(encodedKey) || !token || !/^\d{1,5}$/.test(portValue) || !['0', '1'].includes(experimental) || !['0', '1'].includes(autoRecover) || (autoRecover === '1' && experimental !== '1')) {
     throw new Error('Invalid configuration');
   }
+  const monitoringEnvironment = process.env.WA_GATEWAY_MONITOR_ENV;
+  if (monitoringEnvironment !== undefined && !isMonitoringEnvironment(monitoringEnvironment)) throw new Error('Invalid monitoring environment');
   assertGatewayApiTokens(token, queueToken, directoryToken);
   if (!!directoryUrl !== !!directoryToken || (directoryToken && directoryToken === token)) throw new Error('Invalid directory configuration');
   const branchDirectory = directoryUrl && directoryToken ? createBranchDirectory(directoryUrl, directoryToken) : undefined;
@@ -58,7 +61,7 @@ async function main() {
   }) : undefined;
   if (guard) manager = createConnectionManager(store, createBaileysTransportFactory(guard));
   const queue = manager && branchDirectory ? createMessageQueue(store, manager, branchDirectory) : undefined;
-  const app = createApp(store, token, manager, branchDirectory, queue, queueToken);
+  const app = createApp(store, token, manager, branchDirectory, queue, queueToken, monitoringEnvironment);
   const dashboard = dashboardAccounts && dashboardPort ? createDashboard(dashboardAccounts, store, branchDirectory, manager, dashboardPort, queue) : undefined;
   let stopping = false;
   const startupAbort = new AbortController();

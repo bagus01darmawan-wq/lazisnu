@@ -5,6 +5,7 @@ import type { createConnectionManager } from './connection-manager.js';
 import type { BranchDirectory } from './branch-directory.js';
 import { sendBranchText, sendHttpStatus, validTextRequest } from './send-text.js';
 import type { createMessageQueue } from './message-queue.js';
+import { renderGatewayMetrics, type MonitoringEnvironment } from './monitoring.js';
 
 type Store = Awaited<ReturnType<typeof openSessionStore>>;
 type Manager = ReturnType<typeof createConnectionManager>;
@@ -26,7 +27,7 @@ export function assertGatewayApiTokens(admin: string, queue?: string, directory?
 }
 
 // Service credentials only; neither token represents a dashboard user.
-export function createApp(store: Store, token: string, manager?: Manager, directory?: BranchDirectory, queue?: ReturnType<typeof createMessageQueue>, queueToken?: string) {
+export function createApp(store: Store, token: string, manager?: Manager, directory?: BranchDirectory, queue?: ReturnType<typeof createMessageQueue>, queueToken?: string, monitoringEnvironment?: MonitoringEnvironment) {
   assertGatewayApiTokens(token, queueToken);
   const tokenHash = digest(token);
   const queueTokenHash = queueToken === undefined ? undefined : digest(queueToken);
@@ -106,6 +107,17 @@ export function createApp(store: Store, token: string, manager?: Manager, direct
     try { return await store.getQueueOperationsSummary(); }
     catch { return reply.code(503).send({ error: 'unavailable' }); }
   });
+  if (monitoringEnvironment) {
+    let inflight: Promise<string> | undefined;
+    app.get('/v1/ops/metrics', async (_request, reply) => {
+      try {
+        inflight ??= renderGatewayMetrics(store, monitoringEnvironment, manager, () => queue?.isRunning() === true)
+          .finally(() => { inflight = undefined; });
+        const metrics = await inflight;
+        return reply.type('text/plain; version=0.0.4; charset=utf-8').send(metrics);
+      } catch { return reply.code(503).send({ error: 'unavailable' }); }
+    });
+  }
   app.get('/v1/branches', async (_request, reply) => {
     if (!directory) return reply.code(503).send({ error: 'directory_unavailable' });
     try { return { branches: await directory.list() }; }

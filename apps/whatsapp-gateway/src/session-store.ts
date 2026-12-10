@@ -231,10 +231,10 @@ export async function openSessionStore(directory: string, encryptionKey: Buffer)
     }
     return archives;
   }
-  async function readQueueFile(): Promise<{ jobs: QueueJob[]; stops: RecipientStopState; archives: ArchivedJobHistory[] }> {
+  async function readQueueFile(): Promise<{ jobs: QueueJob[]; stops: RecipientStopState; archives: ArchivedJobHistory[]; fileBytes: number }> {
     let handle;
     try { handle = await open(queuePath, constants.O_RDONLY | constants.O_NOFOLLOW); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { jobs: [], stops: {}, archives: [] }; throw error; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { jobs: [], stops: {}, archives: [], fileBytes: 0 }; throw error; }
     try {
       const info = await handle.stat(); if (!info.isFile() || info.size > QUEUE_MAX_BYTES || (info.mode & 0o077) !== 0) throw new Error('Invalid queue store');
       const envelope = JSON.parse(await handle.readFile('utf8')) as { v: unknown; iv: string; tag: string; data: string };
@@ -246,7 +246,7 @@ export async function openSessionStore(directory: string, encryptionKey: Buffer)
       try {
         const data = JSON.parse(plaintext.toString('utf8')) as { jobs?: unknown; stops?: unknown; archives?: unknown };
         if (!Array.isArray(data.jobs) || data.jobs.length > QUEUE_MAX_JOBS) throw new Error('Invalid queue');
-        return { jobs: data.jobs as QueueJob[], stops: parseStops(data.stops), archives: parseArchives(data.archives) };
+        return { jobs: data.jobs as QueueJob[], stops: parseStops(data.stops), archives: parseArchives(data.archives), fileBytes: info.size };
       }
       finally { plaintext.fill(0); }
     } finally { await handle.close(); }
@@ -373,37 +373,41 @@ export async function openSessionStore(directory: string, encryptionKey: Buffer)
       throw error;
     }
   }
+  async function readQueueObservation() {
+    const { jobs, archives, fileBytes } = await readQueueFile();
+    let pendingJobs = 0;
+    let runningAttempts = 0;
+    let unconfirmedJobs = 0;
+    let oldestPendingAt: number | null = null;
+    for (const entry of [...jobs, ...archives]) {
+      if (PENDING_QUEUE_STATES.has(entry.status)) {
+        pendingJobs++;
+        if (!Number.isSafeInteger(entry.created) || entry.created < 0) throw new Error('Invalid pending job timestamp');
+        oldestPendingAt = Math.min(oldestPendingAt ?? entry.created, entry.created);
+      } else if (!SETTLED_QUEUE_STATES.has(entry.status)) throw new Error('Invalid operational queue state');
+      let unconfirmed = entry.status === 'unknown';
+      for (const attempt of entry.attempts) {
+        if (!KNOWN_ATTEMPT_RESULTS.has(attempt.result)) throw new Error('Invalid operational queue attempt');
+        if (attempt.result === 'running') runningAttempts++;
+        if (attempt.result === 'unknown' && !CONFIRMED_RECEIPTS.has(attempt.receipt ?? '')) unconfirmed = true;
+      }
+      if (unconfirmed) unconfirmedJobs++;
+    }
+    return { fileBytes, oldestPendingAt, summary: {
+      live_jobs: jobs.length,
+      archived_jobs: archives.length,
+      pending_jobs: pendingJobs,
+      running_attempts: runningAttempts,
+      unconfirmed_jobs: unconfirmedJobs,
+      pending_archive_handoffs: archives.filter((item) => item.acknowledgedVersion !== item.version).length,
+    } };
+  }
   return {
     getQueue(): Promise<QueueJob[]> { return serialize(async () => structuredClone(await readQueue())); },
     getArchives(): Promise<ArchivedJobHistory[]> { return serialize(async () => structuredClone((await readQueueFile()).archives)); },
     /** Global, read-only snapshot; unlike branch lists this includes orphaned jobs. */
-    getQueueOperationsSummary() {
-      return serialize(async () => {
-        const { jobs, archives } = await readQueueFile();
-        let pendingJobs = 0;
-        let runningAttempts = 0;
-        let unconfirmedJobs = 0;
-        for (const entry of [...jobs, ...archives]) {
-          if (PENDING_QUEUE_STATES.has(entry.status)) pendingJobs++;
-          else if (!SETTLED_QUEUE_STATES.has(entry.status)) throw new Error('Invalid operational queue state');
-          let unconfirmed = entry.status === 'unknown';
-          for (const attempt of entry.attempts) {
-            if (!KNOWN_ATTEMPT_RESULTS.has(attempt.result)) throw new Error('Invalid operational queue attempt');
-            if (attempt.result === 'running') runningAttempts++;
-            if (attempt.result === 'unknown' && !CONFIRMED_RECEIPTS.has(attempt.receipt ?? '')) unconfirmed = true;
-          }
-          if (unconfirmed) unconfirmedJobs++;
-        }
-        return {
-          live_jobs: jobs.length,
-          archived_jobs: archives.length,
-          pending_jobs: pendingJobs,
-          running_attempts: runningAttempts,
-          unconfirmed_jobs: unconfirmedJobs,
-          pending_archive_handoffs: archives.filter((item) => item.acknowledgedVersion !== item.version).length,
-        };
-      });
-    },
+    getQueueOperationsSummary() { return serialize(async () => (await readQueueObservation()).summary); },
+    getQueueMonitoringSnapshot() { return serialize(readQueueObservation); },
     getStops(): Promise<RecipientStopState> { return serialize(async () => structuredClone((await readQueueFile()).stops)); },
     getRecipientStop(branchId: string, phone: string) {
       return serialize(async () => {
@@ -555,7 +559,7 @@ export async function openSessionStore(directory: string, encryptionKey: Buffer)
         return { candidates: candidates.sort(), blocked };
       });
     },
-    listMappedLinkedSessions(): Promise<Array<{ id: string; branch: string; slot: 'primary' | 'backup' }>> {
+    listMappedLinkedSessions({ includePaused = false } = {}): Promise<Array<{ id: string; branch: string; slot: 'primary' | 'backup' }>> {
       return serialize(async () => {
         const state = await readMappingState();
         const result: Array<{ id: string; branch: string; slot: 'primary' | 'backup' }> = [];
@@ -563,7 +567,8 @@ export async function openSessionStore(directory: string, encryptionKey: Buffer)
           for (const slot of ['primary', 'backup'] as const) {
             const id = mapping[slot]; if (!id) continue;
             const session = await read(id);
-            if (accountNumber(session) && !recoveryOf(session).retired && !recoveryOf(session).paused) result.push({ id, branch, slot });
+            const recovery = recoveryOf(session);
+            if (accountNumber(session) && !recovery.retired && (includePaused || !recovery.paused)) result.push({ id, branch, slot });
           }
         }
         return result;
