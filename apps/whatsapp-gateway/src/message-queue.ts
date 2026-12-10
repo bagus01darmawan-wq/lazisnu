@@ -640,6 +640,7 @@ export function createMessageQueue(store: Store, manager: Manager, directory: Br
     } finally { ticking = false; }
   }
   return {
+    isRunning() { return started && !stopped; },
     async start() {
       if (started || stopped) return;
       await store.mutateQueue((jobs) => { for (const job of jobs) if (job.status === 'sending') { const last = job.attempts.at(-1); if (last?.result === 'running') { last.result = 'unknown'; last.finished = Date.now(); } job.status = job.direct ? 'unknown' : 'waiting_retry'; job.nextAt = job.direct ? 0 : Math.max(Date.now(), (last?.started ?? Date.now()) + 60_000); } });

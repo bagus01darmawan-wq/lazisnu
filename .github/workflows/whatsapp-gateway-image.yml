@@ -5,6 +5,7 @@ on:
     branches: [main, master, staging]
     paths:
       - 'apps/whatsapp-gateway/**'
+      - 'observability/gw16/**'
       - '.dockerignore'
       - 'docker-compose.staging.yml'
       - 'docker-compose.gateway-staging.yml'
@@ -44,11 +45,24 @@ jobs:
         working-directory: apps/whatsapp-gateway
         run: |
           npm run build
-          node --test test/recovery.test.mjs test/branch-directory.test.mjs test/ownership.test.mjs test/queue-api.test.mjs test/operations-restore.test.mjs test/queue-retention.test.mjs test/queue-shutdown.test.mjs test/startup-readiness.test.mjs test/send-text.test.mjs test/sender-selection.test.mjs test/queue-stop.test.mjs test/recipient-stop-monitor.test.mjs test/adapter.test.mjs test/pairing.test.mjs test/dashboard.test.mjs test/dashboard-ui.test.mjs test/safe-operation.test.mjs
+          node --test test/recovery.test.mjs test/branch-directory.test.mjs test/ownership.test.mjs test/queue-api.test.mjs test/operations-restore.test.mjs test/monitoring.test.mjs test/queue-retention.test.mjs test/queue-shutdown.test.mjs test/startup-readiness.test.mjs test/send-text.test.mjs test/sender-selection.test.mjs test/queue-stop.test.mjs test/recipient-stop-monitor.test.mjs test/adapter.test.mjs test/pairing.test.mjs test/dashboard.test.mjs test/dashboard-ui.test.mjs test/safe-operation.test.mjs
       - name: Test isolated Compose recreate and health
         run: |
           bash scripts/test-staging-compose-config.sh
           bash scripts/test-staging-compose-smoke.sh
+
+  monitoring-rules:
+    name: Gateway monitoring rule regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify gateway alert cases and collector syntax
+        run: |
+          bash -n observability/gw16/publish-staging.sh
+          docker run --rm --network none --entrypoint /bin/promtool \
+            -v "$PWD/observability/gw16:/rules:ro" -w /rules \
+            prom/prometheus:v3.5.0 test rules alerts-staging.test.yml
 
   image-smoke:
     name: Build and smoke test gateway image

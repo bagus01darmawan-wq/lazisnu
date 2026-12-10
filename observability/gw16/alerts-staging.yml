@@ -1,0 +1,84 @@
+# Data-source managed Prometheus/Mimir rules, staging only. Import once, not
+# into both local and cloud rulers. See the runbook for Discord routing.
+groups:
+  - name: lazisnu-gw16-staging
+    interval: 15s
+    rules:
+      - record: lazisnu_wa_gateway:fresh_snapshot_seconds
+        expr: |
+          max by (environment) (
+            (lazisnu_wa_gateway_snapshot_timestamp_seconds{environment="staging"} > time() - 45)
+            and (lazisnu_wa_gateway_snapshot_timestamp_seconds{environment="staging"} <= time() + 5)
+          )
+      - record: lazisnu_wa_gateway:observable_snapshot_seconds
+        expr: |
+          lazisnu_wa_gateway:fresh_snapshot_seconds
+          and on (environment) (max by (environment) (lazisnu_wa_gateway_sessions_observable{environment="staging"}) == 1)
+      - alert: LazisnuGatewayBranchBothOffline
+        expr: |
+          (max by (environment, branch) (lazisnu_wa_gateway_branch_both_linked_offline{environment="staging"}) == 1)
+          and on (environment) lazisnu_wa_gateway:observable_snapshot_seconds
+        for: 1m
+        labels:
+          severity: warning
+          notification: gateway_branch_event
+        annotations:
+          summary: 'WhatsApp staging: kedua nomor ranting {{ $labels.branch }} terputus.'
+          description: 'Kedua slot tertaut terpantau tidak terhubung terus selama minimal 1 menit.'
+      # Only observations of a genuinely connected slot can close the incident.
+      # Do not rely on default alert resolution (stale or deleted series also resolve).
+      - record: lazisnu_wa_gateway:branch_connected_at_seconds
+        expr: |
+          (max by (environment, branch) (lazisnu_wa_gateway_branch_connected{environment="staging"}) == 1)
+          * on (environment) group_left lazisnu_wa_gateway:observable_snapshot_seconds
+      - record: lazisnu_wa_gateway:branch_alert_firing_at_seconds
+        expr: |
+          max by (environment, branch) (
+            timestamp(ALERTS{alertname="LazisnuGatewayBranchBothOffline",alertstate="firing",environment="staging"})
+          )
+      - alert: LazisnuGatewayBranchRecovered
+        expr: |
+          last_over_time(lazisnu_wa_gateway:branch_connected_at_seconds[24h])
+          > on (environment, branch) last_over_time(lazisnu_wa_gateway:branch_alert_firing_at_seconds[24h])
+        labels:
+          severity: info
+          notification: gateway_branch_event
+        annotations:
+          summary: 'WhatsApp staging: setidaknya satu nomor ranting {{ $labels.branch }} terpantau pulih.'
+          description: 'Pemulihan didasarkan pada status terhubung yang benar-benar teramati, bukan hilangnya metrik.'
+      - alert: LazisnuGatewayTelemetryUnavailable
+        expr: absent(lazisnu_wa_gateway:observable_snapshot_seconds{environment="staging"})
+        for: 2m
+        labels:
+          severity: warning
+          notification: gateway_infrastructure
+        annotations:
+          summary: 'Telemetri gateway WhatsApp staging tidak tersedia.'
+          description: 'Periksa VM, timer pengumpul, remote write, dan status gateway. Jangan anggap semua ranting terputus.'
+      - alert: LazisnuGatewayQueueUnavailable
+        expr: |
+          (
+            (max by (environment) (lazisnu_wa_gateway_queue_running{environment="staging"}) == 0)
+            or (max by (environment) (lazisnu_wa_backend_worker_container_running{environment="staging"}) == 0)
+          ) and on (environment) lazisnu_wa_gateway:observable_snapshot_seconds
+        for: 2m
+        labels:
+          severity: warning
+          notification: gateway_infrastructure
+        annotations:
+          summary: 'Runner antrean atau container worker WhatsApp staging tidak berjalan.'
+          description: 'Ini pemeriksaan keadaan proses, bukan bukti pengiriman; periksa antrean sebelum tindakan.'
+      - alert: LazisnuGatewayQueueCapacityWarning
+        expr: |
+          (
+            max by (environment) (lazisnu_wa_gateway_queue_file_bytes{environment="staging"})
+              / max by (environment) (lazisnu_wa_gateway_queue_file_limit_bytes{environment="staging"}) >= 0.7
+            or max by (environment) (lazisnu_wa_gateway_live_jobs{environment="staging"}) >= 7000
+          ) and on (environment) lazisnu_wa_gateway:observable_snapshot_seconds
+        for: 5m
+        labels:
+          severity: warning
+          notification: gateway_infrastructure
+        annotations:
+          summary: 'Antrean WhatsApp staging mendekati batas penyimpanan.'
+          description: 'Berkas sudah mencapai 70% plafon atau job live mencapai 7.000. Jangan hapus job; periksa retensi dan backlog.'
