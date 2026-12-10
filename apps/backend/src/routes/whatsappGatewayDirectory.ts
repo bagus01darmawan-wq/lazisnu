@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { and, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { config } from '../config/env';
 import { db } from '../config/database';
 import { branches, cans, collections, notifications } from '../database/schema';
@@ -36,14 +36,14 @@ const MAX_HISTORY_SYNC_ITEMS = 100;
 const hash = (value: string) => createHash('sha256').update(value).digest();
 const isLoopback = (address?: string) => address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
 
-// GW-09 eligibility (a)/(b): nomor profil terkini pada kaleng ranting itu,
-// atau snapshot/metadata tujuan ranting dalam retensi 3 bulan.
+// GW-09: nomor profil kanonis pada kaleng ranting itu, atau
+// snapshot/metadata tujuan ranting dalam retensi 3 bulan.
 export async function isRecipientEligible(branchId: string, phone: string, now = new Date()): Promise<boolean> {
   const variants = getPhoneLookupVariants(phone);
   if (!Number.isFinite(now.getTime())) throw new Error('Invalid recipient lookup time');
   const timestamp = now.toISOString();
   const [canRow] = await db.select({ id: cans.id }).from(cans)
-    .where(and(eq(cans.branchId, branchId), or(inArray(cans.ownerWhatsapp, variants), inArray(cans.ownerPhone, variants))))
+    .where(and(eq(cans.branchId, branchId), inArray(cans.ownerWhatsapp, variants)))
     .limit(1);
   if (canRow) return true;
   const [snapshotRow] = await db.select({ id: collections.id }).from(collections)

@@ -181,7 +181,6 @@ export const cans = pgTable('cans', {
   branchId: uuid('branch_id').references(() => branches.id).notNull(),
   dukuhId: uuid('dukuh_id').references(() => dukuhs.id),
   ownerName: varchar('owner_name', { length: 100 }).notNull(),
-  ownerPhone: varchar('owner_phone', { length: 20 }),
   ownerAddress: text('owner_address'),
   dukuh: varchar('dukuh', { length: 100 }),
   rt: varchar('rt', { length: 10 }),

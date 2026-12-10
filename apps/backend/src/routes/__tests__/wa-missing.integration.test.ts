@@ -232,6 +232,15 @@ suite('transaksi tanpa catatan WA: SQL dan otorisasi wilayah', () => {
           )`);
           const lastDay = new Date('2026-05-31T12:00:00.000Z'); // 91 hari, masih dalam 3 bulan.
           const deadline = new Date('2026-06-01T12:00:00.000Z');
+          const branchA = '10000000-0000-4000-8000-000000000001';
+          const branchB = '10000000-0000-4000-8000-000000000002';
+          // Kaleng tanpa riwayat; sengaja isi dua kolom dengan nomor berbeda.
+          await tx.execute(sql`insert into cans (id, branch_id, owner_whatsapp, owner_phone, owner_name) values (
+            '30000000-0000-4000-8000-000000000003', ${branchA}, '082222222222', '083333333333', 'Donatur fixture'
+          )`);
+          expect(await isRecipientEligible(branchA, '6282222222222', lastDay)).toBe(true);
+          expect(await isRecipientEligible(branchA, '6283333333333', lastDay)).toBe(false);
+          expect(await isRecipientEligible(branchB, '6282222222222', lastDay)).toBe(false);
           expect(await isRecipientEligible('10000000-0000-4000-8000-000000000001', '6289999999999', lastDay)).toBe(true);
           expect(await isRecipientEligible('10000000-0000-4000-8000-000000000002', '6289999999999', lastDay)).toBe(false);
           expect(await isRecipientEligible('10000000-0000-4000-8000-000000000001', '6289999999999', deadline)).toBe(false);

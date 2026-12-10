@@ -12,7 +12,7 @@ interface CanScanData {
   id: string;
   qrCode: string;
   ownerName: string;
-  ownerPhone: string;
+  ownerWhatsapp: string;
   ownerAddress: string;
   latitude: string | null;
   longitude: string | null;
@@ -52,7 +52,7 @@ function buildScanResponse(
     can_id: can.id,
     qr_code: can.qrCode,
     owner_name: can.ownerName,
-    owner_phone: can.ownerPhone,
+    owner_whatsapp: can.ownerWhatsapp,
     owner_address: can.ownerAddress,
     latitude: can.latitude,
     longitude: can.longitude,
@@ -67,7 +67,7 @@ const mockCan: CanScanData = {
   id: 'can-123',
   qrCode: 'LAZ-JKT-00001',
   ownerName: 'Pak Budi',
-  ownerPhone: '081234567890',
+  ownerWhatsapp: '081234567890',
   ownerAddress: 'Jl. Merdeka No. 1, RT 03/04',
   latitude: '-6.200000',
   longitude: '106.800000',
@@ -97,11 +97,11 @@ describe('TC-QR-01: Scan QR kaleng milik sendiri', () => {
     expect(result.status).toBe('ACTIVE');
   });
 
-  it('return owner_name, owner_phone, owner_address saat assignment milik sendiri', () => {
+  it('return owner_name, owner_whatsapp, owner_address saat assignment milik sendiri', () => {
     const result = buildScanResponse(mockCan, mockAssignment, mockLastCollection);
 
     expect(result).toHaveProperty('owner_name', 'Pak Budi');
-    expect(result).toHaveProperty('owner_phone', '081234567890');
+    expect(result).toHaveProperty('owner_whatsapp', '081234567890');
     expect(result).toHaveProperty('owner_address', 'Jl. Merdeka No. 1, RT 03/04');
   });
 
@@ -146,10 +146,10 @@ describe('TC-QR-02: Scan QR bukan penugasan — tidak bocor data owner', () => {
     expect(result).not.toHaveProperty('owner_name');
   });
 
-  it('TIDAK mengandung owner_phone saat QR_NOT_ASSIGNED', () => {
+  it('TIDAK mengandung owner_whatsapp saat QR_NOT_ASSIGNED', () => {
     const result = buildScanResponse(mockCan, null, null);
 
-    expect(result).not.toHaveProperty('owner_phone');
+    expect(result).not.toHaveProperty('owner_whatsapp');
   });
 
   it('TIDAK mengandung owner_address saat QR_NOT_ASSIGNED', () => {
@@ -180,7 +180,7 @@ describe('TC-QR-02: Scan QR bukan penugasan — tidak bocor data owner', () => {
       id: 'can-999',
       qrCode: 'LAZ-BGR-00999',
       ownerName: 'Bu Rahasia',
-      ownerPhone: '08999999999',
+      ownerWhatsapp: '08999999999',
       ownerAddress: 'Alamat Rahasia',
       latitude: '-7.000000',
       longitude: '107.000000',
@@ -189,7 +189,7 @@ describe('TC-QR-02: Scan QR bukan penugasan — tidak bocor data owner', () => {
     const result = buildScanResponse(canWithFullData, null, null);
 
     expect(result).not.toHaveProperty('owner_name');
-    expect(result).not.toHaveProperty('owner_phone');
+    expect(result).not.toHaveProperty('owner_whatsapp');
     expect(result).not.toHaveProperty('owner_address');
     expect(result).not.toHaveProperty('latitude');
     expect(result).not.toHaveProperty('longitude');

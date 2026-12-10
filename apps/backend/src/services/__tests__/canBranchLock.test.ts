@@ -23,7 +23,7 @@ const branchB = 'branch-b';
 const district = 'district-a';
 const can = {
   id: 'can-1', branchId: branchA, ownerName: 'Pemilik',
-  ownerPhone: '081234567890', ownerWhatsapp: '081234567890', ownerAddress: '',
+  ownerWhatsapp: '081234567890', ownerAddress: '',
   dukuhId: null, dukuh: null, rt: '', rw: '', latitude: null, longitude: null,
   locationNotes: null, lifecycleStatus: 'AKTIF', physicalCondition: 'BAIK',
   physicalConditionSource: 'OBSERVED', condition: 'AKTIF', isActive: true,

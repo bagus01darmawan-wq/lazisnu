@@ -14,7 +14,7 @@ const task = {
   can_id: '22222222-2222-4222-8222-222222222222',
   qr_code: 'QR-COLLECTION-1',
   owner_name: 'Donatur Uji',
-  owner_phone: '081234567890',
+  owner_whatsapp: '081234567890',
   owner_address: 'Dukuh Uji',
   status: 'ACTIVE' as const,
   assigned_at: '2026-11-01T00:00:00.000Z',

@@ -63,7 +63,7 @@ integration('snapshot job dan edit profil dengan database dan Redis terisolasi',
     const created = await service.createCan({ owner_name: 'Uji', owner_whatsapp: '081111111111', qr_code: `SNAP-${tag}` }, actor);
     canId = created.id;
     // Edit sebelum pembacaan seharusnya memengaruhi nomor untuk job baru.
-    await service.updateCan(canId, { owner_phone: '082222222222' }, actor);
+    await service.updateCan(canId, { owner_whatsapp: '082222222222' }, actor);
     const readBeforeEnqueue = await database.db.query.cans.findFirst({ where: eq(schema.cans.id, canId) });
     expect(readBeforeEnqueue?.ownerWhatsapp).toBe('082222222222');
     // Edit setelah pembacaan tetapi sebelum enqueue tidak mengubah nilai snapshot di memori.

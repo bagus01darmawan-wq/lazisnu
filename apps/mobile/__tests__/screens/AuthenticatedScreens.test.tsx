@@ -28,7 +28,7 @@ const mockTask = {
   can_id: 'can-1',
   qr_code: 'LAZ-PNG-25-00001',
   owner_name: 'Ibu Siti Aminah',
-  owner_phone: '081234567890',
+  owner_whatsapp: '081234567890',
   owner_address: 'Dukuh Krajan, Paninggaran',
   address: 'Dukuh Krajan, Paninggaran',
   period: 'Juli 2026',

@@ -178,7 +178,7 @@
         "dukuh_name": "BOJONGIRENG",
         "rt": "001",
         "rw": "002",
-        "owner_phone": "081234567890",
+        "owner_whatsapp": "081234567890",
         "latitude": -6.200000,
         "longitude": 106.820000,
         "status": "ACTIVE",
@@ -218,7 +218,7 @@ mengembalikan detail ketika assignment aktif dimiliki petugas pada periode berja
     "can_id": "can-uuid",
     "qr_code": "LZNU-KC01-00001",
     "owner_name": "Bapak Ahmad",
-    "owner_phone": "081234567890",
+    "owner_whatsapp": "081234567890",
     "owner_address": "Jl. Contoh No. 1",
     "dukuh_name": "BOJONGIRENG",
     "rt": "001",
@@ -554,7 +554,6 @@ pdf_hash, reused }`. Idempoten: versi sama + berkas sudah ada → `reused: true`
 ```json
 {
   "owner_name": "Bapak Ahmad",
-  "owner_phone": "081234567890",
   "owner_address": "Jl. Contoh No. 1",
   "owner_whatsapp": "081234567890",
   "latitude": -6.200000,
@@ -570,7 +569,7 @@ pdf_hash, reused }`. Idempoten: versi sama + berkas sudah ada → `reused: true`
 ```json
 {
   "owner_name": "Bapak Ahmad (Updated)",
-  "owner_phone": "081234567891"
+  "owner_whatsapp": "081234567891"
 }
 ```
 

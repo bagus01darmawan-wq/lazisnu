@@ -20,7 +20,7 @@ const item = {
   can: {
     qr_code: 'LAZ-QR-001',
     owner_name: 'Siti Aminah',
-    owner_phone: '081234567890',
+    owner_whatsapp: '081234567890',
     owner_address: 'Dukuh Krajan',
   },
 } as const;
