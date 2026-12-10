@@ -5,6 +5,9 @@ services:
   backend-staging:
     env_file:
       - .secrets/wa-gateway-backend.staging.env
+      # Do not put the FCM sender key in the shared backend/worker/web env file.
+      - path: .secrets/fcm-backend.staging.env
+        required: false
     environment:
       WA_GATEWAY_QUEUE_URL: http://127.0.0.1:3100
     # Gateway must not race the backend directory on a fresh deploy.
