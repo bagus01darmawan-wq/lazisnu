@@ -56,57 +56,24 @@ integration('integrasi nomor pemilik dengan PostgreSQL terisolasi', () => {
     }
   });
 
-  it('buat, edit alias lama, konflik, dan pencarian memakai nomor kanonis', async () => {
+  it('buat, edit, dan cari nomor kanonis tanpa kolom lama', async () => {
     const created = await service.createCan({ owner_name: 'Pemilik uji', owner_whatsapp: '081234567890', qr_code: `OWNER-${tag}` }, actor);
     ids.push(created.id);
-    expect(created).toMatchObject({ ownerPhone: '081234567890', ownerWhatsapp: '081234567890' });
-    await service.updateCan(created.id, { owner_phone: '082345678901' }, actor);
+    expect(created).toMatchObject({ ownerWhatsapp: '081234567890' });
+    expect(created).not.toHaveProperty('ownerPhone');
+    await service.updateCan(created.id, { owner_whatsapp: '082345678901' }, actor);
     const updated = await db.query.cans.findFirst({ where: eq(schema.cans.id, created.id) });
-    expect(updated).toMatchObject({ ownerPhone: '082345678901', ownerWhatsapp: '082345678901' });
-    await expect(service.updateCan(created.id, { owner_phone: '083456789012', owner_whatsapp: '084567890123' }, actor)).rejects.toThrow();
-    expect(await db.query.cans.findFirst({ where: eq(schema.cans.id, created.id) })).toMatchObject({ ownerWhatsapp: '082345678901' });
+    expect(updated).toMatchObject({ ownerWhatsapp: '082345678901' });
     expect((await queryService.buildCollectionsQuery({ search: '082345678901', scope: { branchId } })).emptyResult).toBe(false);
   });
 
-  it('simulasi cutover/rollback: penulis lama perlu dibekukan, dual-write saja tidak cukup', async () => {
-    const created = await service.createCan({ owner_name: 'Cutover uji', owner_whatsapp: '081111111111', qr_code: `CUT-${tag}` }, actor);
-    ids.push(created.id);
-    let freezeWrites = false;
-    // Model penulis lama yang hanya memperbarui owner_phone, bukan image lama.
-    const legacyWrite = async (phone: string) => {
-      if (freezeWrites) throw new Error('Penulisan profil dibekukan');
-      await db.update(schema.cans).set({ ownerPhone: phone }).where(eq(schema.cans.id, created.id));
-    };
-    const pair = async () => (await db.query.cans.findFirst({ where: eq(schema.cans.id, created.id) }))!;
-    const isAligned = async () => { const row = await pair(); return row.ownerPhone === row.ownerWhatsapp; };
-
-    // Tanpa pembatasan, versi lama yang masih hidup dapat merusak paritas.
-    await legacyWrite('082222222222');
-    expect(await isAligned()).toBe(false);
-    // Data ambigu ditahan, tidak direkonsiliasi otomatis. Fixture dipulihkan
-    // secara eksplisit hanya untuk melanjutkan simulasi lokal.
-    freezeWrites = true;
-    await expect(legacyWrite('083333333333')).rejects.toThrow('dibekukan');
-    await db.update(schema.cans).set({ ownerPhone: '081111111111' }).where(eq(schema.cans.id, created.id));
-    expect(await isAligned()).toBe(true);
-    // Hanya versi baru yang ditulis setelah penulis lama dipastikan berhenti.
-    await service.updateCan(created.id, { owner_whatsapp: '084444444444' }, actor);
-    expect(await isAligned()).toBe(true);
-    // Simulasi rollback: pembekuan harus tetap berlaku saat versi lama kembali.
-    await expect(legacyWrite('085555555555')).rejects.toThrow('dibekukan');
-    expect(await isAligned()).toBe(true);
-    freezeWrites = false;
-    await legacyWrite('085555555555');
-    expect(await isAligned()).toBe(false);
-  });
-
-  it('impor mempertahankan nomor dan placeholder yang sama pada kedua kolom', async () => {
+  it('impor menyimpan nomor kanonis dan mempertahankan placeholder', async () => {
     const imported = await service.createBulkCans(branchId, [
       { qr_code: `IM1-${tag}`, owner_name: 'Uji 1', owner_whatsapp: '085678901234' },
       { qr_code: `IM2-${tag}`, owner_name: 'Uji 2' },
     ], actor);
     ids.push(...imported.map((row) => row.id));
-    expect(imported[0]).toMatchObject({ ownerPhone: '085678901234', ownerWhatsapp: '085678901234' });
-    expect(imported[1]).toMatchObject({ ownerPhone: '0000000000', ownerWhatsapp: '0000000000' });
+    expect(imported[0]).toMatchObject({ ownerWhatsapp: '085678901234' });
+    expect(imported[1]).toMatchObject({ ownerWhatsapp: '0000000000' });
   });
 });

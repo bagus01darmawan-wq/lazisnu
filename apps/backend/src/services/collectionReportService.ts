@@ -25,7 +25,7 @@ export async function getCollectionDetail(id: string) {
 
   return {
     id: collection.id,
-    can: { qr_code: collection.can.qrCode, owner_name: collection.can.ownerName, owner_address: collection.can.ownerAddress, owner_phone: collection.can.ownerWhatsapp },
+    can: { qr_code: collection.can.qrCode, owner_name: collection.can.ownerName, owner_address: collection.can.ownerAddress, owner_whatsapp: collection.can.ownerWhatsapp },
     officer: { name: collection.officer.fullName, phone: collection.officer.phone, code: collection.officer.employeeCode },
     nominal: Number(collection.nominal),
     collected_at: collection.collectedAt, submitted_at: collection.submittedAt,

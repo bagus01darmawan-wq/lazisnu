@@ -13,6 +13,6 @@ describe('nomor pemilik pada laporan', () => {
       officer: { fullName: 'Petugas' },
     });
     (db.query.notifications.findFirst as jest.Mock).mockResolvedValue(null);
-    expect(await getCollectionDetail('c1')).toMatchObject({ can: { owner_phone: '082222222222' } });
+    expect(await getCollectionDetail('c1')).toMatchObject({ can: { owner_whatsapp: '082222222222' } });
   });
 });

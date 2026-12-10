@@ -22,7 +22,7 @@ integration('pemisahan role pemilik dan aplikasi untuk freeze', () => {
     oldOwner = owners[0].owner;
     await admin`insert into districts (id, code, name, region_code) values (${district}, ${`RI${code}`}, 'Role test', '33')`;
     await admin`insert into branches (id, district_id, code, name) values (${branch}, ${district}, ${`RB${code}`}, 'Role test')`;
-    await admin`insert into cans (id, branch_id, qr_code, owner_name, owner_phone, owner_whatsapp) values (${can}, ${branch}, ${`ROLE-${code}`}, 'Role test', '081111111111', '081111111111')`;
+    await admin`insert into cans (id, branch_id, qr_code, owner_name, owner_whatsapp) values (${can}, ${branch}, ${`ROLE-${code}`}, 'Role test', '081111111111')`;
     // All interpolated role identifiers and password are generated ASCII hex.
     await admin.unsafe(`create role ${ownerRole} nologin`); ownerCreated = true;
     await admin.unsafe(`create role ${appRole} login password '${password}'`); appCreated = true;
@@ -49,18 +49,18 @@ integration('pemisahan role pemilik dan aplikasi untuk freeze', () => {
       pg_has_role(r.oid,c.relowner,'MEMBER') as owner_member
       from pg_roles r cross join pg_class c where r.rolname = current_user and c.oid = 'public.cans'::regclass`;
     expect(info[0]).toMatchObject({ rolsuper: false, rolcreaterole: false, rolbypassrls: false, owner: false, owner_member: false });
-    await app`update cans set owner_phone = '082222222222' where id = ${can}`;
+    await app`update cans set owner_whatsapp = '082222222222' where id = ${can}`;
     await admin.unsafe(`revoke insert, update, delete on public.cans from ${appRole}`);
-    await expect(app`update cans set owner_phone = '083333333333' where id = ${can}`).rejects.toMatchObject({ code: '42501' });
+    await expect(app`update cans set owner_whatsapp = '083333333333' where id = ${can}`).rejects.toMatchObject({ code: '42501' });
     // PostgreSQL may return a warning rather than an error when no privilege
     // can be granted; check effective rights, not just command success.
     await app.unsafe(`grant update on public.cans to ${appRole}`);
     expect((await app`select has_table_privilege(current_user, 'public.cans', 'UPDATE') as allowed`)[0].allowed).toBe(false);
-    await expect(app`update cans set owner_phone = '083333333333' where id = ${can}`).rejects.toMatchObject({ code: '42501' });
+    await expect(app`update cans set owner_whatsapp = '083333333333' where id = ${can}`).rejects.toMatchObject({ code: '42501' });
     await expect(app.unsafe(`alter table public.cans owner to ${appRole}`)).rejects.toMatchObject({ code: '42501' });
     expect((await app`select count(*)::int as total from cans where id = ${can}`)[0].total).toBe(1);
     // Only restore this known synthetic fixture's previous grants.
     await admin.unsafe(`grant insert, update, delete on public.cans to ${appRole}`);
-    await app`update cans set owner_phone = '084444444444' where id = ${can}`;
+    await app`update cans set owner_whatsapp = '084444444444' where id = ${can}`;
   });
 });

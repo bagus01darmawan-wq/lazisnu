@@ -8,7 +8,7 @@ const serverTask = (id: string, owner: string): Task =>
     can_id: `can_${id}`,
     qr_code: `QR-${id}`,
     owner_name: owner,
-    owner_phone: '',
+    owner_whatsapp: '',
     owner_address: 'Jl. Uji 1',
     status: 'UNCOLLECTED',
     assigned_at: '2026-10-01T00:00:00.000Z',

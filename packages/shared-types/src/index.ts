@@ -356,7 +356,6 @@ export interface Can {
   branch_id: string;
   dukuh_id?: string;
   owner_name: string;
-  owner_phone?: string;
   owner_address?: string;
   dukuh?: string;
   rt?: string;
@@ -454,7 +453,7 @@ export interface Collection {
   can?: {
     qr_code: string;
     owner_name: string;
-    owner_phone?: string | null;
+    owner_whatsapp?: string | null;
     owner_address: string;
     /** Wilayah administratif kaleng; dipakai kartu mobile untuk alamat. */
     dukuh_name?: string;
@@ -510,7 +509,7 @@ export interface Task {
   can_id: string;
   qr_code: string;
   owner_name: string;
-  owner_phone: string;
+  owner_whatsapp: string;
   owner_address: string;
   /** Wilayah administratif kaleng (diutamakan untuk tampilan alamat). */
   dukuh_name?: string;
@@ -887,7 +886,7 @@ export interface HistoryItem {
   can_id: string;
   qr_code: string;
   owner_name: string;
-  owner_phone?: string | null;
+  owner_whatsapp?: string | null;
   owner_address: string;
   dukuh_name?: string;
   rt?: string | null;

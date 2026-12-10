@@ -8,7 +8,7 @@ const mockTask = {
   id: 'task-1',
   qr_code: 'LZS-PT-2026-0842',
   owner_name: 'H. Ahmad Fauzi',
-  owner_phone: '081234567890',
+  owner_whatsapp: '081234567890',
   owner_address: 'Dukuh Krajan, Paninggaran',
   dukuh_name: 'KRAJAN',
   rt: '003',

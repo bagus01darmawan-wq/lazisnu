@@ -11,7 +11,7 @@ jest.mock('../canStateHistory', () => ({
 
 const can = {
   id: 'can-1', branchId: 'branch-1', ownerName: 'Pemilik',
-  ownerPhone: '081111111111', ownerWhatsapp: '082222222222', ownerAddress: '',
+  ownerWhatsapp: '082222222222', ownerAddress: '',
   dukuhId: null, dukuh: null, rt: '', rw: '', latitude: null, longitude: null,
   locationNotes: null, lifecycleStatus: 'AKTIF', physicalCondition: 'BAIK',
   physicalConditionSource: 'OBSERVED', condition: 'AKTIF', isActive: true,
@@ -28,16 +28,13 @@ describe('update nomor pemilik', () => {
     (db.transaction as jest.Mock).mockImplementation(async (fn) => fn({ update: () => ({ set }) }));
   });
 
-  it('memetakan input lama ke kedua kolom selama transisi', async () => {
-    await updateCan(can.id, { owner_phone: '083333333333' }, actor);
-    expect(set).toHaveBeenCalledWith(expect.objectContaining({ ownerPhone: '083333333333', ownerWhatsapp: '083333333333' }));
+  it('hanya menulis nomor kanonis', async () => {
+    await updateCan(can.id, { owner_whatsapp: '083333333333' }, actor);
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ ownerWhatsapp: '083333333333' }));
+    expect(set.mock.calls[0][0]).not.toHaveProperty('ownerPhone');
   });
-  it('tidak menimpa konflik lama ketika nomor tidak diedit', async () => {
+  it('tidak mengubah nomor ketika tidak diedit', async () => {
     await updateCan(can.id, { owner_name: 'Baru' }, actor);
-    expect(set).toHaveBeenCalledWith(expect.objectContaining({ ownerPhone: can.ownerPhone, ownerWhatsapp: can.ownerWhatsapp }));
-  });
-  it('menolak dua nomor yang bertentangan sebelum menulis', async () => {
-    await expect(updateCan(can.id, { owner_phone: '083333333333', owner_whatsapp: '084444444444' }, actor)).rejects.toThrow();
-    expect(set).not.toHaveBeenCalled();
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ ownerWhatsapp: can.ownerWhatsapp }));
   });
 });
