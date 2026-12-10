@@ -23,21 +23,17 @@ describe('buat dan impor nomor pemilik', () => {
     mockDb.transaction.mockImplementation(async (fn: any) => fn({ insert: () => ({ values }) }));
   });
 
-  it('buat menggunakan nomor kanonis di kedua kolom', async () => {
+  it('buat hanya menulis nomor kanonis', async () => {
     await createCan({ owner_name: 'Pemilik', owner_whatsapp: '081234567890', qr_code: 'TEST' }, actor);
-    expect(values).toHaveBeenCalledWith(expect.objectContaining({ ownerPhone: '081234567890', ownerWhatsapp: '081234567890' }));
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({ ownerWhatsapp: '081234567890' }));
+    expect(values.mock.calls[0][0]).not.toHaveProperty('ownerPhone');
   });
 
-  it('menolak input bertentangan sebelum insert', async () => {
-    await expect(createCan({ owner_name: 'Pemilik', owner_whatsapp: '081234567890', owner_phone: '089999999999', qr_code: 'TEST' }, actor)).rejects.toThrow();
-    expect(values).not.toHaveBeenCalled();
-  });
-
-  it('impor tetap mempertahankan placeholder yang sudah berlaku pada kedua kolom', async () => {
+  it('impor mempertahankan placeholder yang sudah berlaku', async () => {
     await createBulkCans('branch-1', [{ owner_name: 'A', owner_whatsapp: '081234567890' }, { owner_name: 'B' }], actor);
     expect(values).toHaveBeenCalledWith([
-      expect.objectContaining({ ownerPhone: '081234567890', ownerWhatsapp: '081234567890' }),
-      expect.objectContaining({ ownerPhone: '0000000000', ownerWhatsapp: '0000000000' }),
+      expect.objectContaining({ ownerWhatsapp: '081234567890' }),
+      expect.objectContaining({ ownerWhatsapp: '0000000000' }),
     ]);
   });
 });

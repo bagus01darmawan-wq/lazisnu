@@ -177,6 +177,10 @@ export async function cansRoutes(fastify: FastifyInstance) {
         return sendError(reply, 400, 'INVALID_ITEMS', 'Data kaleng kosong');
       }
 
+      if (items.some(item => item && Object.prototype.hasOwnProperty.call(item, 'owner_phone'))) {
+        return sendError(reply, 400, 'VALIDATION_ERROR', 'Gunakan owner_whatsapp; owner_phone tidak lagi didukung');
+      }
+
       const inserted = await canService.createBulkCans(branch_id, items, user);
 
       request.auditContext = { newData: inserted };

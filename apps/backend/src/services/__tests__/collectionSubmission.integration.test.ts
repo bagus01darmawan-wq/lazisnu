@@ -5,6 +5,17 @@ import { and, eq, sql } from 'drizzle-orm';
 import { ErrorCode } from '../../utils/errorCatalog';
 import Fastify from 'fastify';
 import { collectionsRoutes } from '../../routes/mobile/collections';
+import { syncRoutes } from '../../routes/mobile/sync';
+import { currentOperationalPeriod } from '../../utils/operationalTimeZone';
+import { sendWhatsAppNotification } from '../whatsapp';
+import { cancelGatewayBranchJob } from '../gatewayDeliveryStatus';
+
+// Uji DB dan HTTP sungguhan; jangan pernah menghubungi antrean/layanan WhatsApp.
+jest.mock('../whatsapp', () => ({
+  sendWhatsAppNotification: jest.fn(),
+  gatewayRequestId: jest.fn((key: string) => `test-${key}`),
+}));
+jest.mock('../gatewayDeliveryStatus', () => ({ cancelGatewayBranchJob: jest.fn() }));
 
 /**
  * RULE immutable koleksi (migration 0004) memblokir DELETE/UPDATE pada collections.
@@ -51,6 +62,7 @@ describe('Collection Submission Integration Test', () => {
         columns: { id: true },
       });
       for (const o of oldOfficers) {
+        await db.delete(schema.activityLogs).where(eq(schema.activityLogs.officerId, o.id));
         await db.delete(schema.assignments).where(eq(schema.assignments.officerId, o.id));
         await db.delete(schema.officers).where(eq(schema.officers.id, o.id));
       }
@@ -131,6 +143,7 @@ describe('Collection Submission Integration Test', () => {
     await withImmutableRulesDisabled(async () => {
       await db.delete(schema.collections).where(eq(schema.collections.canId, canId));
       await db.delete(schema.assignments).where(eq(schema.assignments.id, assignmentId));
+      await db.delete(schema.activityLogs).where(eq(schema.activityLogs.officerId, officerId));
       await db.delete(schema.officers).where(eq(schema.officers.id, officerId));
       await db.delete(schema.users).where(eq(schema.users.id, userId));
       await db.delete(schema.cans).where(eq(schema.cans.id, canId));
@@ -317,5 +330,97 @@ describe('Collection Submission Integration Test', () => {
       ),
     });
     expect(seq1After?.recipientPhoneSnapshot).toBe('081234567890');
+  });
+
+  it('GW-19: batch offline membekukan profil saat sinkron, replay dan koreksi menjaga baris asal', async () => {
+    jest.clearAllMocks();
+    const phoneA = '081111111111';
+    const phoneB = '082222222222';
+    const phoneC = '083333333333';
+    const collectedAt = new Date();
+    const period = currentOperationalPeriod(collectedAt);
+    const [can] = await db.insert(schema.cans).values({
+      branchId, qrCode: 'TEST-QR-GW19', ownerName: 'Profil A', ownerWhatsapp: phoneA,
+    }).returning();
+    const app = Fastify();
+    try {
+      const [assignment] = await db.insert(schema.assignments).values({
+        officerId, canId: can.id, periodYear: period.year, periodMonth: period.month, status: 'ACTIVE',
+      }).returning();
+      app.addHook('onRequest', async request => {
+        request.currentUser = { userId, officerId, role: 'PETUGAS' };
+      });
+      await app.register(syncRoutes, { prefix: '/mobile' });
+      await app.register(collectionsRoutes, { prefix: '/mobile' });
+
+      // Payload dari perangkat dibuat saat profil masih A. Ia tidak membawa nomor tujuan.
+      const item = {
+        offline_id: `gw19-${can.id}`, assignment_id: assignment.id, can_id: can.id,
+        nominal: 15000, collected_at: collectedAt.toISOString(), physical_condition: 'BAIK',
+      };
+      const submit = () => app.inject({
+        method: 'POST', url: '/mobile/collections/batch', payload: { collections: [item] },
+      });
+      const rows = () => db.query.collections.findMany({ where: eq(schema.collections.canId, can.id) });
+      const editProfile = (ownerWhatsapp: string, ownerName: string) => db.update(schema.cans)
+        .set({ ownerWhatsapp, ownerName }).where(eq(schema.cans.id, can.id));
+
+      await editProfile(phoneB, 'Profil B');
+      const first = await submit();
+      expect(first.statusCode).toBe(200);
+      expect(first.json().data.results).toEqual([
+        { offline_id: item.offline_id, status: 'COMPLETED', server_id: expect.any(String) },
+      ]);
+      const id = first.json().data.results[0].server_id;
+      const original = {
+        id, offlineId: item.offline_id, nominal: BigInt(item.nominal), collectedAt,
+        recipientPhoneSnapshot: phoneB, recipientNameSnapshot: 'Profil B', submitSequence: 1,
+      };
+      expect(await rows()).toEqual([expect.objectContaining(original)]);
+      expect(sendWhatsAppNotification).toHaveBeenCalledWith(phoneB, 'Profil B', item.nominal,
+        expect.any(String), expect.objectContaining({ collectionId: id, branchId }));
+
+      await editProfile(phoneC, 'Profil C');
+      const history = await app.inject({ method: 'GET', url: '/mobile/history' });
+      expect(history.statusCode).toBe(200);
+      expect(history.json().data.items).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id, owner_whatsapp: phoneC, owner_name: 'Profil C' }),
+      ]));
+
+      const replay = await submit();
+      expect(replay.statusCode).toBe(200);
+      expect(replay.json().data.results).toEqual([
+        { offline_id: item.offline_id, status: 'ALREADY_SYNCED', server_id: id },
+      ]);
+      expect(await rows()).toEqual([expect.objectContaining(original)]);
+      expect(sendWhatsAppNotification).toHaveBeenCalledTimes(1);
+
+      const corrected = await app.inject({
+        method: 'POST', url: `/mobile/collections/${id}/resubmit`,
+        payload: { nominal: 16000, alasan_resubmit: 'Fixture GW-19', operation_id: 'gw19-correction' },
+      });
+      expect(corrected.statusCode).toBe(200);
+      const correctionId = corrected.json().data.id;
+      const finalRows = await rows();
+      expect(finalRows).toEqual(expect.arrayContaining([
+        expect.objectContaining(original),
+        expect.objectContaining({
+          id: correctionId, submitSequence: 2, nominal: BigInt(16000), collectedAt,
+          recipientPhoneSnapshot: phoneC, recipientNameSnapshot: 'Profil C',
+        }),
+      ]));
+      expect(finalRows).toHaveLength(2);
+      expect(sendWhatsAppNotification).toHaveBeenCalledTimes(2);
+      expect(sendWhatsAppNotification).toHaveBeenNthCalledWith(2, phoneC, 'Profil C', 16000,
+        expect.any(String), expect.objectContaining({ collectionId: correctionId, isResubmit: true }));
+      expect(cancelGatewayBranchJob).toHaveBeenCalledWith(branchId, `test-collection-${id}`);
+    } finally {
+      await app.close();
+      await withImmutableRulesDisabled(async () => {
+        await db.delete(schema.collections).where(eq(schema.collections.canId, can.id));
+        await db.delete(schema.assignments).where(eq(schema.assignments.canId, can.id));
+        await db.delete(schema.cans).where(eq(schema.cans.id, can.id));
+      });
+    }
   });
 });

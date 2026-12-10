@@ -19,7 +19,7 @@ integration('eksperimen kunci tabel cans pada database lokal khusus', () => {
     reader = postgres(process.env.DATABASE_URL!, { max: 1 });
     await owner`insert into districts (id, code, name, region_code) values (${district}, ${`LI${tag}`}, 'Lock test', '33')`;
     await owner`insert into branches (id, district_id, code, name) values (${branch}, ${district}, ${`LB${tag}`}, 'Lock test')`;
-    await owner`insert into cans (id, branch_id, qr_code, owner_name, owner_phone, owner_whatsapp) values (${can}, ${branch}, ${`LOCK-${tag}`}, 'Lock test', '081111111111', '081111111111')`;
+    await owner`insert into cans (id, branch_id, qr_code, owner_name, owner_whatsapp) values (${can}, ${branch}, ${`LOCK-${tag}`}, 'Lock test', '081111111111')`;
   });
   afterAll(async () => {
     if (!owner) return;
@@ -30,7 +30,7 @@ integration('eksperimen kunci tabel cans pada database lokal khusus', () => {
     } finally { await Promise.all([owner.end(), writer.end(), reader.end()]); }
   });
 
-  it('menahan penulis lama, penulis baru dan status; SELECT tetap dapat berjalan', async () => {
+  it('menahan penulisan nomor dan status; SELECT tetap dapat berjalan', async () => {
     await owner.begin(async tx => {
       await tx`lock table cans in share mode`;
       const rows = await reader`select count(*)::int as total from cans where id = ${can}`;
@@ -41,15 +41,14 @@ integration('eksperimen kunci tabel cans pada database lokal khusus', () => {
           await operation(w);
         })).rejects.toMatchObject({ code: '55P03' });
       };
-      await blocked(w => w`update cans set owner_phone = '082222222222' where id = ${can}`);
-      await blocked(w => w`update cans set owner_phone = '083333333333', owner_whatsapp = '083333333333' where id = ${can}`);
+      await blocked(w => w`update cans set owner_whatsapp = '082222222222' where id = ${can}`);
       await blocked(w => w`update cans set condition = 'RUSAK' where id = ${can}`);
       await blocked(w => w`insert into cans (branch_id, qr_code, owner_name, owner_whatsapp) values (${branch}, ${`BLOCK-${tag}`}, 'Blocked', '081111111111')`);
     });
     // Transaction ends => lock disappears. There is no fail-closed protection.
-    await writer`update cans set owner_phone = '082222222222' where id = ${can}`;
-    const rows = await reader`select owner_phone = owner_whatsapp as aligned from cans where id = ${can}`;
-    expect(rows[0].aligned).toBe(false);
+    await writer`update cans set owner_whatsapp = '082222222222' where id = ${can}`;
+    const rows = await reader`select owner_whatsapp from cans where id = ${can}`;
+    expect(rows[0].owner_whatsapp).toBe('082222222222');
   });
 
   it('koneksi pengunci terputus melepas lock dan penulis yang menunggu dapat lanjut', async () => {
@@ -68,7 +67,7 @@ integration('eksperimen kunci tabel cans pada database lokal khusus', () => {
     let completed = false;
     const waiting = writer.begin(async tx => {
       await tx`set local lock_timeout = '5s'`;
-      await tx`update cans set owner_phone = '086666666666' where id = ${can}`;
+      await tx`update cans set owner_whatsapp = '086666666666' where id = ${can}`;
       completed = true;
     });
     try {
@@ -90,7 +89,7 @@ integration('eksperimen kunci tabel cans pada database lokal khusus', () => {
     const started = new Promise<void>(resolve => { writerHasLock = resolve; });
     const release = new Promise<void>(resolve => { finishWriter = resolve; });
     const priorWriter = writer.begin(async w => {
-      await w`update cans set owner_phone = owner_whatsapp where id = ${can}`;
+      await w`update cans set owner_whatsapp = owner_whatsapp where id = ${can}`;
       writerHasLock();
       await release;
     });

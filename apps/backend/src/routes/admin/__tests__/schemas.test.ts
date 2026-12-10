@@ -1,4 +1,4 @@
-import { createCanSchema, createAssignmentSchema, createOfficerSchema } from '../schemas';
+import { createCanSchema, updateCanSchema, createAssignmentSchema, createOfficerSchema } from '../schemas';
 
 describe('createCanSchema', () => {
   const validBody = {
@@ -24,6 +24,15 @@ describe('createCanSchema', () => {
       location_notes: 'Dekat masjid',
     });
     expect(result.success).toBe(true);
+  });
+
+  it('menolak nama field nomor lama saat membuat atau mengubah profil', () => {
+    expect(() => createCanSchema.parse({ ...validBody, owner_phone: '081234567890' }))
+      .toThrow('Gunakan owner_whatsapp');
+    expect(() => updateCanSchema.parse({ owner_phone: '081234567890' }))
+      .toThrow('Gunakan owner_whatsapp');
+    expect(updateCanSchema.parse({ owner_whatsapp: '081234567890' }))
+      .toMatchObject({ owner_whatsapp: '081234567890' });
   });
 
   it('menormalisasi owner_address kosong menjadi string kosong', () => {

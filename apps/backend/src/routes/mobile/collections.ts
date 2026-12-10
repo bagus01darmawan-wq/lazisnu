@@ -55,7 +55,7 @@ export function toMobileHistoryItem(collection: MobileHistoryCollection) {
     can_id: collection.canId,
     qr_code: collection.can.qrCode || '',
     owner_name: collection.can.ownerName,
-    owner_phone: collection.can.ownerWhatsapp || '',
+    owner_whatsapp: collection.can.ownerWhatsapp || '',
     owner_address: collection.can.ownerAddress || '',
     dukuh_name: collection.can.dukuhDetails?.name || collection.can.dukuh || '',
     rt: collection.can.rt ?? null,

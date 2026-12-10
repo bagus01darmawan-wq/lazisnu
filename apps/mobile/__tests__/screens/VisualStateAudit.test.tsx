@@ -51,7 +51,7 @@ const taskWithAddress = {
   can_id: 'can-1',
   qr_code: 'LAZ-PNG-25-00009-533',
   owner_name: 'Ayam Kremes',
-  owner_phone: '081234567890',
+  owner_whatsapp: '081234567890',
   owner_address: 'Jl. Merdeka No. 10, Pekalongan',
   dukuh_name: 'BOJONGIRENG',
   rt: '001',

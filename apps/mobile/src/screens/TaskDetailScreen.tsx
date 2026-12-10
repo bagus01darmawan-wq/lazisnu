@@ -34,7 +34,7 @@ const TaskDetailScreen: React.FC = () => {
   const [visiting, setVisiting] = useState(false);
   const [serverDetails, setServerDetails] = useState<{
     key: string;
-    owner_phone: string;
+    owner_whatsapp: string;
     period: string;
   } | null>(null);
   const [proposal, setProposal] = useState<NonNullable<ProposalStatusResponse['proposal']> | null>(
@@ -52,12 +52,12 @@ const TaskDetailScreen: React.FC = () => {
   const isVisitTaskWithoutAssignment = !!(isVisitTask && task.id.startsWith('visit-'));
   const detailKey = `${task.id}:${task.qr_code}:${task.period}`;
 
-  // Task lama/offline kadang belum membawa owner_phone atau period. Ambil ulang
+  // Task lama/offline kadang belum membawa owner_whatsapp atau period. Ambil ulang
   // detail dari endpoint scan milik petugas; bila jaringan gagal, konteks periode
   // tampilan tetap menjadi fallback dan nomor ditandai jelas sebagai belum ada.
   useEffect(() => {
     let cancelled = false;
-    if (task.owner_phone?.trim() && task.period?.trim()) {
+    if (task.owner_whatsapp?.trim() && task.period?.trim()) {
       return () => {
         cancelled = true;
       };
@@ -69,7 +69,7 @@ const TaskDetailScreen: React.FC = () => {
         if (!cancelled && res.success && res.data) {
           setServerDetails({
             key: detailKey,
-            owner_phone: res.data.owner_phone,
+            owner_whatsapp: res.data.owner_whatsapp,
             period: res.data.period,
           });
         }
@@ -79,13 +79,14 @@ const TaskDetailScreen: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [detailKey, task.owner_phone, task.period, task.qr_code]);
+  }, [detailKey, task.owner_whatsapp, task.period, task.qr_code]);
 
   const currentServerDetails = serverDetails?.key === detailKey ? serverDetails : null;
 
   const detailTask: Task = {
     ...task,
-    owner_phone: task.owner_phone?.trim() || currentServerDetails?.owner_phone?.trim() || '',
+    owner_whatsapp:
+      task.owner_whatsapp?.trim() || currentServerDetails?.owner_whatsapp?.trim() || '',
     period:
       task.period?.trim() ||
       currentServerDetails?.period?.trim() ||

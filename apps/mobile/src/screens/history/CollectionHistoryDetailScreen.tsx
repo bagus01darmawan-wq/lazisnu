@@ -39,7 +39,7 @@ export const CollectionHistoryDetailScreen: React.FC<CollectionHistoryDetailScre
       can_id: item.can_id,
       qr_code: qrCode,
       owner_name: item.can?.owner_name || 'Donatur',
-      owner_phone: item.can?.owner_phone?.trim() || '',
+      owner_whatsapp: item.can?.owner_whatsapp?.trim() || '',
       owner_address: item.can?.owner_address || '',
       dukuh_name: item.can?.dukuh_name,
       rt: item.can?.rt,

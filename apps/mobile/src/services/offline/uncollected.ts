@@ -45,7 +45,7 @@ export function composeUncollectedOffline(
         can_id: action.can_id ?? '',
         qr_code: action.qr_code ?? '',
         owner_name: action.owner_name || action.qr_code || 'Kaleng (offline)',
-        owner_phone: '',
+        owner_whatsapp: '',
         owner_address: '',
         dukuh_name: cached?.dukuh_name,
         rt: cached?.rt,

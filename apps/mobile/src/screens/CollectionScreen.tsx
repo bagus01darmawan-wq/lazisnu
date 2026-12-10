@@ -179,13 +179,6 @@ const CollectionScreen: React.FC<Props> = ({navigation, route}) => {
             <SummaryRow label={'Nominal'} value={formatCurrency(Number(nominal))} accent last />
           </AppCard>
 
-          <View style={styles.whatsappInfo}>
-            <Icon name={'whatsapp'} size={22} color={Colors.brand.whatsapp} />
-            <Text style={styles.whatsappText}>
-              Pesan konfirmasi akan dikirim ke {task.owner_phone}.
-            </Text>
-          </View>
-
           <View style={styles.successActions}>
             <AppButton
               label={'Kembali ke Beranda'}
@@ -257,7 +250,7 @@ const CollectionScreen: React.FC<Props> = ({navigation, route}) => {
             <Icon name="phone" size={20} color={Colors.brand.emerald} />
             <View style={styles.detailContent}>
               <Text style={styles.detailLabel}>Nomor HP</Text>
-              <Text style={styles.detailValue}>{task.owner_phone || '-'}</Text>
+              <Text style={styles.detailValue}>{task.owner_whatsapp || '-'}</Text>
             </View>
           </View>
 
@@ -520,21 +513,6 @@ const styles = StyleSheet.create({
     textAlign: 'right',
   },
   summaryValueAccent: {color: Colors.brand.emerald, fontSize: 17},
-  whatsappInfo: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.surface.successSoft,
-    borderRadius: Radius.lg,
-    padding: Spacing.md,
-    marginTop: Spacing.md,
-  },
-  whatsappText: {
-    flex: 1,
-    ...Typography.bodySmall,
-    color: Colors.brand.deepGreen,
-    marginLeft: Spacing.sm,
-  },
   successActions: {width: '100%', gap: Spacing.sm, marginTop: Spacing.lg},
 });
 
