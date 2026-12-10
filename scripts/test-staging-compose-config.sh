@@ -19,6 +19,31 @@ dashboard=$(node -e 'process.stdout.write(Buffer.alloc(32, 2).toString("base64")
 printf 'WA_GATEWAY_QUEUE_TOKEN=%s\nWA_GATEWAY_DIRECTORY_TOKEN=%s\n' "$queue" "$directory" > "$tmp/.secrets/wa-gateway-backend.staging.env"
 printf 'WA_GATEWAY_TOKEN=%s\nWA_GATEWAY_DIRECTORY_TOKEN=%s\nWA_SESSION_KEY=%s\nWA_DASHBOARD_KEY=%s\n' \
   "$queue" "$directory" "$session" "$dashboard" > "$tmp/.secrets/wa-gateway.staging.env"
-docker compose --project-directory "$tmp" -f "$tmp/docker-compose.staging.yml" \
-  -f "$tmp/docker-compose.gateway-staging.yml" config --format json 2>/dev/null |
-  python3 scripts/staging_gateway_config.py
+compose_config() {
+  docker compose --project-directory "$tmp" -f "$tmp/docker-compose.staging.yml" \
+    -f "$tmp/docker-compose.gateway-staging.yml" config --format json 2>/dev/null
+}
+
+# The config still works when the optional Firebase file is absent.
+compose_config | python3 scripts/staging_gateway_config.py
+
+# A staging sender key must never be inherited by the worker, web, or gateway.
+printf '%s\n' "FIREBASE_PROJECT_ID=fixture-project" "FIREBASE_CLIENT_EMAIL=fixture@example.invalid" \
+  "FIREBASE_PRIVATE_KEY='fixture-first\nfixture-last'" > "$tmp/.secrets/fcm-backend.staging.env"
+compose_config | python3 -c '
+import json
+import sys
+services = json.load(sys.stdin)["services"]
+expected = {
+    "FIREBASE_PROJECT_ID": "fixture-project",
+    "FIREBASE_CLIENT_EMAIL": "fixture@example.invalid",
+    "FIREBASE_PRIVATE_KEY": r"fixture-first\nfixture-last",
+}
+backend = services["backend-staging"]["environment"]
+if not all(backend.get(key) == value for key, value in expected.items()):
+    sys.exit("staging backend FCM env missing or altered")
+if any(set(expected).intersection(s.get("environment", {}))
+       for name, s in services.items() if name != "backend-staging"):
+    sys.exit("staging FCM env inherited by an unexpected service")
+print("staging_fcm_env_scope=ok")
+'
