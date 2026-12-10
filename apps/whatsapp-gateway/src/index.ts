@@ -1,4 +1,4 @@
-import { createApp } from './app.js';
+import { assertGatewayApiTokens, createApp } from './app.js';
 import { openSessionStore } from './session-store.js';
 import { installDependencyGuard } from './dependency-guard.js';
 import { createBaileysTransportFactory } from './baileys-transport.js';
@@ -14,6 +14,7 @@ async function main() {
   const directory = process.env.WA_SESSION_DIR;
   const encodedKey = process.env.WA_SESSION_KEY;
   const token = process.env.WA_GATEWAY_TOKEN;
+  const queueToken = process.env.WA_GATEWAY_QUEUE_TOKEN;
   const portValue = process.env.WA_GATEWAY_PORT ?? '3100';
   const experimental = process.env.WA_GATEWAY_EXPERIMENTAL_SOCKET ?? '0';
   const autoRecover = process.env.WA_GATEWAY_AUTO_RECOVER ?? '0';
@@ -22,9 +23,10 @@ async function main() {
   const dashboardPortValue = process.env.WA_DASHBOARD_PORT;
   const dashboardDir = process.env.WA_DASHBOARD_DIR;
   const dashboardKeyValue = process.env.WA_DASHBOARD_KEY;
-  if (!directory || !encodedKey || !/^[A-Za-z0-9+/]{43}=$/.test(encodedKey) || !token || !/^[A-Za-z0-9_-]{43}$/.test(token) || !/^\d{1,5}$/.test(portValue) || !['0', '1'].includes(experimental) || !['0', '1'].includes(autoRecover) || (autoRecover === '1' && experimental !== '1')) {
+  if (!directory || !encodedKey || !/^[A-Za-z0-9+/]{43}=$/.test(encodedKey) || !token || !/^\d{1,5}$/.test(portValue) || !['0', '1'].includes(experimental) || !['0', '1'].includes(autoRecover) || (autoRecover === '1' && experimental !== '1')) {
     throw new Error('Invalid configuration');
   }
+  assertGatewayApiTokens(token, queueToken, directoryToken);
   if (!!directoryUrl !== !!directoryToken || (directoryToken && directoryToken === token)) throw new Error('Invalid directory configuration');
   const branchDirectory = directoryUrl && directoryToken ? createBranchDirectory(directoryUrl, directoryToken) : undefined;
   const key = Buffer.from(encodedKey, 'base64');
@@ -56,7 +58,7 @@ async function main() {
   }) : undefined;
   if (guard) manager = createConnectionManager(store, createBaileysTransportFactory(guard));
   const queue = manager && branchDirectory ? createMessageQueue(store, manager, branchDirectory) : undefined;
-  const app = createApp(store, token, manager, branchDirectory, queue);
+  const app = createApp(store, token, manager, branchDirectory, queue, queueToken);
   const dashboard = dashboardAccounts && dashboardPort ? createDashboard(dashboardAccounts, store, branchDirectory, manager, dashboardPort, queue) : undefined;
   let stopping = false;
   const startupAbort = new AbortController();

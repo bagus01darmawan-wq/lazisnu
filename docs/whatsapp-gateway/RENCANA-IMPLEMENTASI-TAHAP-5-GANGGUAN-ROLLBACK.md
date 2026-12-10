@@ -104,4 +104,12 @@ Kasus yang dikecualikan tersebut memerlukan rencana, isolasi, dan persetujuan te
 
 ## Status kalibrasi — 5 Desember 2026
 
-Tahap 5 **belum dijalankan**. Workflow staging kini memberi tag image rollback sebelum pull/build, tetapi rehearsal rollback, uji gateway tidak tersedia, pemulihan status stale, dan jaminan tidak ada pengiriman ulang belum dibuktikan. Tahap ini juga bergantung pada Tahap 4 yang belum selesai. Rincian: [STATUS-KALIBRASI-2026-12-05.md](./STATUS-KALIBRASI-2026-12-05.md).
+Pada 5 Desember, Tahap 5 **belum dijalankan**. Workflow staging kini memberi tag image rollback sebelum pull/build, tetapi rehearsal rollback, uji gateway tidak tersedia, pemulihan status stale, dan jaminan tidak ada pengiriman ulang belum dibuktikan. Rincian historis: [STATUS-KALIBRASI-2026-12-05.md](./STATUS-KALIBRASI-2026-12-05.md).
+
+**Pembaruan 10 Desember — sebagian, belum lulus live.** Tahap 4 sudah
+punya bukti normal API [GW-13](../HASIL-VERIFIKASI-GW-13-2026-12-10.md).
+Audit baca-saja staging, perlindungan kredensial, uji stale/pemulihan lokal,
+restore sintetis, dan uji baca format oleh sumber gateway sebelumnya
+dicatat di [runbook GW-14](RUNBOOK-GW-14-STAGING.md). Uji staging yang
+memutus layanan, memutar token, atau mengubah/restore data tetap perlu
+persetujuan terpisah sesuai gerbang.

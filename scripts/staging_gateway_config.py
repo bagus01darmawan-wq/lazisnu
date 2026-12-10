@@ -42,13 +42,21 @@ def validate(config):
         return ["invalid_compose"]
 
     errors = []
-    queue = gateway_env.get("WA_GATEWAY_TOKEN")
+    admin = gateway_env.get("WA_GATEWAY_TOKEN")
+    scoped = "WA_GATEWAY_QUEUE_TOKEN" in gateway_env
+    queue = gateway_env.get("WA_GATEWAY_QUEUE_TOKEN") if scoped else admin
     directory = gateway_env.get("WA_GATEWAY_DIRECTORY_TOKEN")
     consumers = [backend_env, worker_env]
-    if not _token(queue) or any(
-        not _token(env.get("WA_GATEWAY_QUEUE_TOKEN"))
-        or not hmac.compare_digest(queue, env["WA_GATEWAY_QUEUE_TOKEN"])
-        for env in consumers
+    if not _token(admin):
+        errors.append("invalid_admin_token")
+    if (
+        not _token(queue)
+        or (scoped and _token(admin) and hmac.compare_digest(queue, admin))
+        or any(
+            not _token(env.get("WA_GATEWAY_QUEUE_TOKEN"))
+            or not hmac.compare_digest(queue, env["WA_GATEWAY_QUEUE_TOKEN"])
+            for env in consumers
+        )
     ):
         errors.append("queue_token_mismatch")
     if (
@@ -56,8 +64,11 @@ def validate(config):
         or not _token(backend_env.get("WA_GATEWAY_DIRECTORY_TOKEN"))
         or not hmac.compare_digest(directory, backend_env["WA_GATEWAY_DIRECTORY_TOKEN"])
         or (_token(queue) and hmac.compare_digest(directory, queue))
+        or (_token(admin) and hmac.compare_digest(directory, admin))
     ):
         errors.append("directory_token_mismatch")
+    if scoped and any(env.get("WA_GATEWAY_TOKEN") for env in consumers):
+        errors.append("admin_token_in_consumer")
     if any(env.get("WA_GATEWAY_QUEUE_URL") != "http://127.0.0.1:3100" for env in consumers):
         errors.append("invalid_queue_url")
     if gateway_env.get("WA_GATEWAY_DIRECTORY_URL") != "http://127.0.0.1:4001":

@@ -20,6 +20,10 @@ export const QUEUE_MAX_ARCHIVES = 10_000;
 export const QUEUE_MAX_BYTES = 32 * 1024 * 1024;
 const QUEUE_MAX_STOP_ENTRIES = 10_000;
 const QUEUE_CAPACITY_WARNING_BYTES = Math.floor(QUEUE_MAX_BYTES * 0.7);
+const SETTLED_QUEUE_STATES = new Set(['submitted', 'unknown', 'expired', 'cancelled']);
+const PENDING_QUEUE_STATES = new Set(['queued', 'sending', 'waiting_retry', 'waiting_event', 'waiting_directory', 'blocked']);
+const KNOWN_ATTEMPT_RESULTS = new Set(['running', 'submitted', 'unknown', 'not_started']);
+const CONFIRMED_RECEIPTS = new Set(['server', 'delivered', 'read']);
 type Recovery = { enabled: boolean; dirty: boolean; retired?: boolean; paused?: boolean };
 type DashboardPair = { actor: string; branch: string; slot: 'primary' | 'backup' };
 type Session = { credentials: ReturnType<typeof initAuthCreds>; keys: Record<string, Record<string, unknown>>; recovery?: Recovery; dashboardPair?: DashboardPair };
@@ -372,6 +376,34 @@ export async function openSessionStore(directory: string, encryptionKey: Buffer)
   return {
     getQueue(): Promise<QueueJob[]> { return serialize(async () => structuredClone(await readQueue())); },
     getArchives(): Promise<ArchivedJobHistory[]> { return serialize(async () => structuredClone((await readQueueFile()).archives)); },
+    /** Global, read-only snapshot; unlike branch lists this includes orphaned jobs. */
+    getQueueOperationsSummary() {
+      return serialize(async () => {
+        const { jobs, archives } = await readQueueFile();
+        let pendingJobs = 0;
+        let runningAttempts = 0;
+        let unconfirmedJobs = 0;
+        for (const entry of [...jobs, ...archives]) {
+          if (PENDING_QUEUE_STATES.has(entry.status)) pendingJobs++;
+          else if (!SETTLED_QUEUE_STATES.has(entry.status)) throw new Error('Invalid operational queue state');
+          let unconfirmed = entry.status === 'unknown';
+          for (const attempt of entry.attempts) {
+            if (!KNOWN_ATTEMPT_RESULTS.has(attempt.result)) throw new Error('Invalid operational queue attempt');
+            if (attempt.result === 'running') runningAttempts++;
+            if (attempt.result === 'unknown' && !CONFIRMED_RECEIPTS.has(attempt.receipt ?? '')) unconfirmed = true;
+          }
+          if (unconfirmed) unconfirmedJobs++;
+        }
+        return {
+          live_jobs: jobs.length,
+          archived_jobs: archives.length,
+          pending_jobs: pendingJobs,
+          running_attempts: runningAttempts,
+          unconfirmed_jobs: unconfirmedJobs,
+          pending_archive_handoffs: archives.filter((item) => item.acknowledgedVersion !== item.version).length,
+        };
+      });
+    },
     getStops(): Promise<RecipientStopState> { return serialize(async () => structuredClone((await readQueueFile()).stops)); },
     getRecipientStop(branchId: string, phone: string) {
       return serialize(async () => {

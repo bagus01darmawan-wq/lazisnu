@@ -13,10 +13,23 @@ const BRANCH_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const digest = (value: string) => createHash('sha256').update(value).digest();
 
-// Administrative service API only. Not a dashboard user/RBAC API.
-export function createApp(store: Store, token: string, manager?: Manager, directory?: BranchDirectory, queue?: ReturnType<typeof createMessageQueue>) {
-  if (!TOKEN.test(token)) throw new Error('API token must be a 32-byte base64url value');
+// Unmarked routes are admin-only, including any new route by default.
+declare module 'fastify' {
+  interface FastifyContextConfig { queueTokenAccess?: boolean }
+}
+const queueRoute = { config: { queueTokenAccess: true } };
+
+export function assertGatewayApiTokens(admin: string, queue?: string, directory?: string) {
+  if (!TOKEN.test(admin) || (queue !== undefined && (!TOKEN.test(queue) || queue === admin || queue === directory))) {
+    throw new Error('Invalid gateway API token configuration');
+  }
+}
+
+// Service credentials only; neither token represents a dashboard user.
+export function createApp(store: Store, token: string, manager?: Manager, directory?: BranchDirectory, queue?: ReturnType<typeof createMessageQueue>, queueToken?: string) {
+  assertGatewayApiTokens(token, queueToken);
   const tokenHash = digest(token);
+  const queueTokenHash = queueToken === undefined ? undefined : digest(queueToken);
   const sessionLocks = new Map<string, Promise<void>>();
   async function withSessionLock<T>(id: string, work: () => Promise<T>): Promise<T> {
     const previous = sessionLocks.get(id) ?? Promise.resolve();
@@ -37,13 +50,18 @@ export function createApp(store: Store, token: string, manager?: Manager, direct
     if (request.url === '/health/live' && request.method === 'GET') return;
     const auth = request.headers.authorization;
     const candidate = typeof auth === 'string' && auth.startsWith('Bearer ') ? auth.slice(7) : '';
-    if (!timingSafeEqual(tokenHash, digest(candidate)) || !TOKEN.test(candidate)) {
-      return reply.code(401).send({ error: 'unauthorized' });
+    if (!TOKEN.test(candidate)) return reply.code(401).send({ error: 'unauthorized' });
+    const candidateHash = digest(candidate);
+    if (timingSafeEqual(tokenHash, candidateHash)) return;
+    if (queueTokenHash && timingSafeEqual(queueTokenHash, candidateHash)) {
+      if (request.routeOptions.config?.queueTokenAccess === true) return;
+      return reply.code(403).send({ error: 'forbidden' });
     }
+    return reply.code(401).send({ error: 'unauthorized' });
   });
   app.get('/health/live', async () => ({ status: 'live' }));
-  app.get('/v1/status', async () => ({ status: 'available', whatsapp: !manager ? 'not_implemented' : manager.isFenced() ? 'fenced' : 'experimental' }));
-  app.post<{ Params: { id: string } }>('/v1/branches/:id/jobs', async (request, reply) => {
+  app.get('/v1/status', queueRoute, async () => ({ status: 'available', whatsapp: !manager ? 'not_implemented' : manager.isFenced() ? 'fenced' : 'experimental' }));
+  app.post<{ Params: { id: string } }>('/v1/branches/:id/jobs', queueRoute, async (request, reply) => {
     if (!BRANCH_ID.test(request.params.id) || !request.body || typeof request.body !== 'object' || Array.isArray(request.body) || Object.keys(request.body).sort().join(',') !== 'expires_at,kind,phone,request_id,text') return reply.code(400).send({ error: 'invalid_request' });
     if (!queue || !directory) return reply.code(503).send({ error: 'unavailable' });
     try {
@@ -51,13 +69,13 @@ export function createApp(store: Store, token: string, manager?: Manager, direct
       const job = await queue.submit(request.params.id, request.body as Parameters<typeof queue.submit>[1]); return reply.code(202).send(job);
     } catch (error) { const code = (error as NodeJS.ErrnoException).code; if (code === 'INVALID_REQUEST') return reply.code(400).send({ error: 'invalid_request' }); if (code === 'REQUEST_CONFLICT') return reply.code(409).send({ error: 'request_conflict' }); return reply.code(503).send({ error: 'unavailable' }); }
   });
-  app.get<{ Params: { id: string } }>('/v1/branches/:id/jobs', async (request, reply) => {
+  app.get<{ Params: { id: string } }>('/v1/branches/:id/jobs', queueRoute, async (request, reply) => {
     if (!BRANCH_ID.test(request.params.id)) return reply.code(400).send({ error: 'invalid_request' });
     if (!queue) return reply.code(503).send({ error: 'unavailable' }); return { jobs: await queue.list(request.params.id) };
   });
   // GW-11: pembacaan status berhenti untuk daftar nomor yang sudah diotorisasi
   // backend. Tidak mengubah status dan tidak mengembalikan nomor dalam respons.
-  app.post<{ Params: { id: string } }>('/v1/branches/:id/recipients/stopped', async (request, reply) => {
+  app.post<{ Params: { id: string } }>('/v1/branches/:id/recipients/stopped', queueRoute, async (request, reply) => {
     const body = request.body as { phones?: unknown } | null;
     if (!BRANCH_ID.test(request.params.id) || !body || typeof body !== 'object' || Array.isArray(body)
       || Object.keys(body).join(',') !== 'phones' || !Array.isArray(body.phones)
@@ -72,7 +90,7 @@ export function createApp(store: Store, token: string, manager?: Manager, direct
       return reply.code(503).send({ error: 'unavailable' });
     }
   });
-  app.post<{ Params: { id: string; jobId: string } }>('/v1/branches/:id/jobs/:jobId/cancel', async (request, reply) => {
+  app.post<{ Params: { id: string; jobId: string } }>('/v1/branches/:id/jobs/:jobId/cancel', queueRoute, async (request, reply) => {
     if (!BRANCH_ID.test(request.params.id) || !SESSION_ID.test(request.params.jobId) || request.body != null) return reply.code(400).send({ error: 'invalid_request' });
     if (!queue) return reply.code(503).send({ error: 'unavailable' });
     try { return await queue.cancel(request.params.id, request.params.jobId); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'NOT_FOUND') return reply.code(404).send({ error: 'not_found' }); throw error; }
@@ -82,6 +100,11 @@ export function createApp(store: Store, token: string, manager?: Manager, direct
     const result = await sendBranchText(store, manager, directory, request.params.id, request.body, undefined, 'service', undefined, queue);
     const status = sendHttpStatus(result.result);
     return reply.code(status).send(status < 300 ? result : { error: result.result, ...('used_backup' in result && result.used_backup ? { used_backup: true } : {}), ...('request_id' in result && result.request_id ? { request_id: result.request_id } : {}) });
+  });
+  // Operator snapshot, not a maintenance lock. It never starts or pauses a job.
+  app.get('/v1/ops/queue-summary', async (_request, reply) => {
+    try { return await store.getQueueOperationsSummary(); }
+    catch { return reply.code(503).send({ error: 'unavailable' }); }
   });
   app.get('/v1/branches', async (_request, reply) => {
     if (!directory) return reply.code(503).send({ error: 'directory_unavailable' });

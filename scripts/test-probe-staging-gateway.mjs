@@ -43,6 +43,26 @@ test('probe gateway memisahkan health, readiness dan autentikasi direktori', asy
   });
 });
 
+test('probe scoped membuktikan akses status dan penolakan akses admin', async () => {
+  const env = { WA_GATEWAY_DIRECTORY_TOKEN: directoryToken, WA_GATEWAY_TOKEN: 'a'.repeat(43), WA_GATEWAY_QUEUE_TOKEN: queueToken };
+  function gateway(adminStatus) {
+    return async (url, options) => {
+      if (url === 'http://127.0.0.1:3100/v1/branches') {
+        assert.equal(options.headers.authorization, `Bearer ${queueToken}`);
+        return new Response(null, { status: adminStatus });
+      }
+      if (url === 'http://127.0.0.1:3100/v1/status') {
+        assert.equal(options.headers.authorization, `Bearer ${queueToken}`);
+        return Response.json({ status: 'available', whatsapp: 'experimental' });
+      }
+      return Response.json({ status: 'ok' });
+    };
+  }
+  assert.equal((await probe('gateway', env, gateway(403))).gateway_queue_scope, true);
+  assert.equal((await probe('gateway', env, gateway(200))).gateway_queue_scope, false);
+  assert.equal((await probe('gateway', env, gateway(401))).gateway_queue_scope, false);
+});
+
 test('galat fetch tidak meneruskan detail atau token ke hasil', async () => {
   const result = await probe('consumer', {
     WA_GATEWAY_QUEUE_URL: 'http://127.0.0.1:3100', WA_GATEWAY_QUEUE_TOKEN: queueToken,
