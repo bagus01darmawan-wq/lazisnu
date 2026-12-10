@@ -15,6 +15,7 @@ import {
   submitCollection,
   assertCollectedAtInWindow,
   hashCollectionOperationPayload,
+  readCommittedCollection,
 } from './collectionSubmission';
 import { isOrdinaryBatchCondition, type CanConditionValue } from './conditionRules';
 import { evaluateEmptyStreakForCan } from './conditionProposalService';
@@ -281,7 +282,7 @@ async function processSyncItem(
   // collected_at (§14.3) + submit collection. Kunci/jendela melempar AppError
   // non-retryable → item batch jadi FAILED can_retry=false → antrean HP
   // memindah ke gagal permanen yang terlihat (tidak spam, tidak hilang).
-  const collection = await db.transaction(async (tx) => {
+  const collectionId = await db.transaction(async (tx) => {
     const visitAssignment = item.visit_outcome
       ? await resolveVisitAssignment(tx, item, officerId, visitPeriod)
       : undefined;
@@ -360,16 +361,11 @@ async function processSyncItem(
     // Evaluasi ambang ikut transaksi yang sama. Kegagalan proposal/evaluasi
     // membatalkan collection, bukan menghasilkan commit yang tidak lengkap.
     await evaluateEmptyStreakForCan(item.can_id, tx);
-    return result;
+    return result.id;
   });
 
-  const [can, officer] = await Promise.all([
-    db.query.cans.findFirst({ 
-      where: eq(schema.cans.id, item.can_id),
-      with: { branch: true }
-    }),
-    db.query.officers.findFirst({ where: eq(schema.officers.id, officerId) }),
-  ]);
+  const collection = await readCommittedCollection(collectionId);
+  const { can, officer } = collection;
 
   // Nominal Rp 0 tidak memicu WA ke pemilik — cukup dicatat sistem.
   // GW-06: tujuan memakai snapshot penerima dari transaksi penjemputan,

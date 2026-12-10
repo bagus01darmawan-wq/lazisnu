@@ -47,20 +47,113 @@ terpisah pada sesi ini.
 
 ## Anomali yang diamati (perlu tindak lanjut terpisah)
 
-Percobaan sync pertama menjawab `COMPLETED`, tetapi transaksi koleksinya
-rollback: baris koleksi dan assignment tidak tersimpan, job worker
+Percobaan sync pertama menjawab `COMPLETED`, tetapi baris koleksi tidak
+tersimpan dan perubahan status assignment tidak bertahan. Job worker
 berkali-kali gagal pada insert notifikasi karena foreign key koleksi
 tidak ada, dan gateway tidak pernah menerima request tersebut
-(terverifikasi dari daftar job gateway). Penyebab rollback tidak
-terbentuk dari log yang tersedia; waktu kejadian berdekatan dengan
-pembuatan ulang container staging. Pengulangan dengan `offline_id` yang
-sama berhasil dan tersimpan permanen.
+(terverifikasi dari daftar job gateway). Gejala ini konsisten dengan
+rollback, tetapi log yang tersedia tidak merekam hasil `COMMIT`.
+Pengulangan dengan `offline_id` yang sama berhasil dan tersimpan permanen.
 
 Risikonya nyata bila terulang: API menjawab sukses padahal penjemputan
 tidak tersimpan, dan rekonsiliasi GW-04 tidak dapat memulihkannya karena
 koleksinya sendiri yang hilang. Ini dicatat sebagai temuan lanjutan
 terpisah di luar penutupan GW-13; penyebabnya belum ditetapkan dan tidak
 boleh diasumsikan sebagai kegagalan kode aplikasi semata.
+
+### Tindak lanjut investigasi (branch `fix/gw13-collection-commit`)
+
+- Log yang dikumpulkan Codex: request pertama yang menjawab HTTP 200
+  berlangsung 10 Desember pukul 00:20:44–00:20:48 WIB; kegagalan insert
+  worker pertama pukul 00:20:49 WIB. Backend dan worker mulai dari container
+  baru pada 9 Desember sekitar 23:10 WIB, sekitar 70 menit sebelumnya.
+  Konfigurasi kedua proses saat diperiksa menunjuk endpoint dan database
+  yang sama (port transaction pooler 6543); pemeriksaan baca saja tidak
+  menemukan koleksi dan notifikasi pertama. Data ini tidak membuktikan
+  bahwa recreate container atau pooler memicu kegagalan.
+- Mekanisme yang **direproduksi lokal, bukan akar insiden**: di PGlite in-memory
+  dengan Postgres.js 3.4.9, `COMMIT` atas transaksi yang sudah gagal bisa
+  membalas dengan tag `ROLLBACK` tanpa exception pada perintah `COMMIT`.
+  `postgres.begin()` meneruskan error query jika driver mengetahuinya,
+  bahkan jika callback menangkap error. Tetapi saat abort disuntikkan pada
+  backend tanpa terlihat driver, `begin()` mengembalikan hasil callback walau
+  baris tidak ada: hasil perintah commit tidak diperiksa oleh versi ini.
+  Uji ini tidak menyertakan Supavisor dan tidak menjelaskan apa yang
+  membatalkan transaksi staging.
+- Pengaman lokal: batch sync dan submit online membaca ulang koleksi dari
+  luar transaksi sebelum memberi status `COMPLETED` atau membuat job WA.
+  Batch yang belum dapat mengonfirmasi baris menjadi `FAILED` dengan
+  `can_retry: true`; HP tidak menghapus item itu. Jika commit sebenarnya
+  berhasil tetapi pembacaan ulang gagal, retry batch dengan `offline_id`
+  dan payload yang sama mengenali baris sebagai `ALREADY_SYNCED`, tanpa
+  insert ulang. Penjemputan yang tersimpan tetapi notifikasinya belum
+  dibuat tetap menjadi tanggung jawab rekonsiliasi GW-04 bila memenuhi
+  syaratnya. Jika baris tidak ada, GW-04 tidak bisa memulihkan penjemputan.
+- Pembacaan ulang `docker logs` staging (9 Desember pukul 17:18–17:28
+  UTC) menguatkan urutan: request `req-e4` mulai 17:20:44.770, HTTP 200
+  pada 17:20:48.804, lalu kegagalan insert `notifications` pertama pada
+  17:20:49.165 (sekitar 360 ms setelah respons). Log backend juga
+  memperlihatkan retry atas **ID koleksi yang sama** pada 17:20:52–17:21:35;
+  itu bukan empat request penjemputan baru. Log gagal worker menyimpan
+  `err.message`, bukan `err.cause`/SQLSTATE. Request `req-e4` tidak mencatat
+  error SQL atau tag `COMMIT`; HTTP 200 untuk batch juga tidak merekam
+  hasil per item. Bukti `COMPLETED` tetap berasal dari laporan uji awal.
+- Log Supabase staging akhirnya dapat dibaca lewat Logs API read-only.
+  Pada **9 Desember 17:20:48.115 UTC** (10 Desember 00:20:48.115 WIB),
+  Postgres mencatat **`26000`** (*prepared statement does not exist*),
+  dengan sesi berstatus `idle in transaction`. PID backend itu sama dengan
+  PID yang tercatat pada koneksi Supavisor `mode=transaction` pukul
+  17:20:45.059. Pada 17:20:48.582 lalu 17:20:49.108, Postgres mencatat
+  **`23503`** saat insert `notifications` pada PID lain. Foreign key
+  itu cocok dengan ID koleksi yang sama pada log gagal worker, tanpa
+  menyimpan atau menampilkan ID tersebut. FK pertama sudah terlihat
+  sebelum respons HTTP 200; persiapan baris notifikasi memang dapat
+  dijalankan backend dan worker. `26000` tidak memuat SQL yang gagal
+  atau hasil `COMMIT`, sehingga korelasi dengan request `req-e4` kuat
+  tetapi belum langsung terikat melalui request ID/statement.
+- Reproduksi terarah lokal (PGlite in-memory + Postgres.js 3.4.9 melalui
+  socket loopback, bukan Supavisor): hangatkan cache `COMMIT` lewat satu
+  transaksi. Pada transaksi berikutnya, setelah insert, hilangkan
+  prepared statement di sisi server (`DEALLOCATE ALL`) tanpa memberi tahu
+  driver. Dengan `prepare: true`, protokol merekam `26000` pada rutin
+  `FetchPreparedStatement` → transaksi gagal (`ReadyForQuery=E`) → retry
+  driver → tag `ROLLBACK`. `begin()` tetap mengembalikan ID dari callback
+  meskipun baris hilang. Kontrol dengan `prepare: false` dan gangguan
+  buatan yang sama menerima tag `COMMIT` dan baris tersimpan. Ini
+  mereproduksi jalur dugaan, bukan membuktikan kenapa prepared statement
+  hilang di staging atau bahwa `26000` historis terjadi tepat pada `COMMIT`.
+- **Kandidat penyebab terkuat:** pemakaian prepared statement di Supavisor
+  transaction mode, mode yang menurut [dokumentasi Supabase](https://supabase.com/docs/guides/database/connecting-to-postgres#transaction-mode-limitations)
+  tidak mendukungnya. Ref staging yang diperiksa tidak menetapkan
+  `prepare: false`.
+- **Patch dan verifikasi lokal:** `apps/backend/src/config/database.ts`
+  menonaktifkan `prepare` hanya untuk URL PostgreSQL dengan host
+  `*.pooler.supabase.com` dan port `6543` (shared Supavisor transaction
+  pooler). Mode sesi (`5432`), host lain, dan opsi driver yang sudah ada
+  pada koneksi lain tetap tidak diubah. Pengaman baca ulang sebelum
+  ACK/job WhatsApp tetap dipertahankan pada batch dan submit online.
+  Uji sintetis PGlite diulang dengan opsi efektif dari patch: kontrol
+  lama mengembalikan ID tanpa menyimpan baris (`26000 → ROLLBACK`),
+  sedangkan opsi patch menerima `COMMIT` dan baris tersimpan.
+  Enam tes konfigurasi, 13 tes batch sync, dan dua tes route submit online
+  lulus; TypeScript dan `git diff --check` lulus. Termasuk skenario baris
+  hilang (tidak ada ACK sukses/job) dan retry batch setelah baca ulang
+  gagal meski baris sudah commit (tanpa duplikasi).
+- **Validasi Supavisor staging — 10 Desember 2026 (disetujui pemilik):**
+  jalankan konfigurasi patch dalam proses Node terpisah di container
+  backend staging, tanpa menimpa file runtime. Target Supabase staging
+  dan mode transaction pooler terverifikasi; nilai efektif `prepare`
+  adalah `false`. Klien pertama menyimpan satu baris dummy dalam tabel
+  pada skema uji bernama unik. Sesudah transaksi selesai, klien kedua
+  membaca baris yang sama dalam transaksi terpisah. Supavisor memakai
+  ulang PID Postgres yang sama untuk kedua sesi klien; tidak diklaim
+  memakai dua proses Postgres berbeda. Tabel/skema uji dibuang dan
+  diverifikasi sudah tidak ada. Proses keluar dengan kode 0.
+- Probe staging membuktikan penyimpanan dengan opsi baru pada pooler nyata,
+  bukan pengulangan gangguan historis atau pengujian endpoint staging.
+  Pengaman respons saat data hilang tetap dibuktikan oleh tes lokal.
+  Tidak ada commit, deploy, restart, perubahan koleksi, job gateway,
+  atau pesan WhatsApp.
 
 ## Batas dan sisa
 

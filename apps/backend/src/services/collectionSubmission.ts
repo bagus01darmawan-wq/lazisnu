@@ -1,9 +1,11 @@
 import { createHash } from 'crypto';
 import { db } from '../config/database';
+import { logger } from '../config/logger';
 import * as schema from '../database/schema';
 import { eq, and, or, inArray, sql, ExtractTablesWithRelations } from 'drizzle-orm';
 import { alias, PgTransaction } from 'drizzle-orm/pg-core';
 import { Errors } from '../utils/errorCatalog';
+import { getPostgresError } from '../utils/error-guards';
 import {
   buildPeriodBoundaries,
   periodKey,
@@ -34,6 +36,33 @@ type Transaction = PgTransaction<
   typeof schema,
   ExtractTablesWithRelations<typeof schema>
 >;
+
+/** Baca dari luar transaksi agar keberhasilan callback saja tidak menjadi bukti commit. */
+export async function readCommittedCollection(collectionId: string) {
+  let collection;
+  try {
+    collection = await db.query.collections.findFirst({
+      where: eq(schema.collections.id, collectionId),
+      columns: { id: true, recipientPhoneSnapshot: true, recipientNameSnapshot: true },
+      with: {
+        can: {
+          columns: { branchId: true, ownerWhatsapp: true, ownerName: true },
+          with: { branch: { columns: { name: true } } },
+        },
+        officer: { columns: { fullName: true } },
+      },
+    });
+  } catch (error) {
+    logger.error({ collectionId, databaseCode: getPostgresError(error)?.code }, 'Gagal membaca ulang koleksi setelah transaksi');
+    throw Errors.INTERNAL_ERROR('Penyimpanan penjemputan belum dapat dikonfirmasi. Silakan coba lagi.');
+  }
+
+  if (!collection) {
+    logger.error({ collectionId }, 'Koleksi tidak ditemukan setelah transaksi selesai');
+    throw Errors.INTERNAL_ERROR('Penyimpanan penjemputan belum dapat dikonfirmasi. Silakan coba lagi.');
+  }
+  return collection;
+}
 
 // ---------------------------------------------------------------------------
 // C1-T12 (§2.2) — agregat uang per PERIODE ASSIGNMENT (bukan collected_at).
