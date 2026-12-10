@@ -18,6 +18,10 @@ test('sends app push and records no WhatsApp request', async () => {
   const result = await dispatchNotif({ ...input, recipients: [{ ...recipient, fcmToken: 'token' }] });
   expect(result).toEqual({ push_ok: 1, push_fail: 0, wa_queued: 0, skipped: 0 });
   expect(push).toHaveBeenCalledTimes(1);
+  expect(push).toHaveBeenCalledWith({
+    fcmToken: 'token', title: 'Pemberitahuan Lazisnu', body: 'Buka aplikasi untuk melihat pemberitahuan.',
+    data: { recipient_user_id: recipient.userId, template: input.template, entity: input.entityId },
+  });
   expect(audit).toHaveBeenCalledWith(expect.objectContaining({ newData: expect.objectContaining({ wa_queued: 0 }) }));
 });
 

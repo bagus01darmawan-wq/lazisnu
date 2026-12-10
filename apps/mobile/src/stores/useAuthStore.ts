@@ -447,6 +447,14 @@ export const useAuthStore = create<AuthState>(set => ({
   },
 
   logout: async () => {
+    // Push ownership is separate from the refresh token used for biometrics.
+    // Try while the current access token is still available; logout still
+    // succeeds if the network is offline or the backend is older.
+    try {
+      await require('../services/push/pushNotifications').unregisterPushToken();
+    } catch {
+      // Firebase or the network might not be available.
+    }
     // JANGAN revoke sesi di server jika biometrik aktif: refresh token yang
     // tersimpan di Keychain (dilindungi sidik jari) harus tetap hidup agar
     // "login biometrik setelah logout" berfungsi. Logout adalah aksi lokal;
@@ -471,6 +479,13 @@ export const useAuthStore = create<AuthState>(set => ({
   },
 
   forceLogout: reason => {
+    // No authenticated request is possible, but late callbacks must not
+    // bind the next account before React unmounts the authenticated UI.
+    try {
+      require('../services/push/pushNotifications').stopPushRegistration();
+    } catch {
+      // Firebase might not be available in this build.
+    }
     // Dipanggil saat SESSION_EXPIRED dari api.ts — HANYA untuk penolakan
     // bisnis eksplisit (revoked/disabled). Tidak panggil backend — token sudah tidak valid.
     // Crashlytics: telemetri untuk monitoring post-rollout

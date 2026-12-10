@@ -8,7 +8,7 @@
  */
 import {getApps} from '@react-native-firebase/app';
 import {PermissionsAndroid, Platform} from 'react-native';
-import {c1Service} from '../api';
+import {c1Service, getToken as getAccessToken} from '../api';
 
 type RemoteMessageLike = {data?: Record<string, string>};
 
@@ -60,6 +60,51 @@ async function canRegisterPush({
 }
 
 let tokenRefreshUnsubscribe: (() => void) | null = null;
+let lastAttemptedToken: string | null = null;
+let registrationEpoch = 0;
+let writes: Promise<void> = Promise.resolve();
+
+function enqueueWrite(work: () => Promise<unknown>): Promise<void> {
+  const next = writes.then(work).then(() => undefined);
+  writes = next.catch(() => undefined);
+  return next;
+}
+
+export function stopPushRegistration(): void {
+  registrationEpoch += 1;
+  tokenRefreshUnsubscribe?.();
+  tokenRefreshUnsubscribe = null;
+  lastAttemptedToken = null;
+}
+
+async function bindToken(token: string, epoch: number): Promise<void> {
+  const accessToken = await getAccessToken();
+  if (!token || !accessToken || registrationEpoch !== epoch) {
+    return;
+  }
+  await enqueueWrite(async () => {
+    if (registrationEpoch !== epoch) {
+      return;
+    }
+    // Track an attempted write too: a timeout cannot prove the server did
+    // not receive the request. Revocation is constrained by token and user.
+    lastAttemptedToken = token;
+    await c1Service.saveDeviceToken(token, accessToken);
+  });
+}
+
+/** Stop future writes immediately, then release the known binding best effort. */
+export async function unregisterPushToken(): Promise<void> {
+  const token = lastAttemptedToken;
+  stopPushRegistration();
+  if (!token) {
+    return;
+  }
+  const accessToken = await getAccessToken();
+  if (accessToken) {
+    await enqueueWrite(() => c1Service.removeDeviceToken(token, accessToken));
+  }
+}
 
 /**
  * Minta izin notifikasi, ambil token FCM, lalu kirim ke server
@@ -68,24 +113,30 @@ let tokenRefreshUnsubscribe: (() => void) | null = null;
  * Aman dipanggil berulang: token didaftarkan ulang, listener hanya sekali.
  */
 export async function registerPushToken(): Promise<void> {
+  const epoch = registrationEpoch;
   try {
     const ctx = loadSdk();
     if (!ctx) {
       return;
     }
-    if (!(await canRegisterPush(ctx))) {
-      tokenRefreshUnsubscribe?.();
-      tokenRefreshUnsubscribe = null;
+    const authorized = await canRegisterPush(ctx);
+    if (registrationEpoch !== epoch) {
+      return;
+    }
+    if (!authorized) {
+      await unregisterPushToken();
       return;
     }
     const {sdk, messaging} = ctx;
     const token = await sdk.getToken(messaging);
-    if (token) {
-      await c1Service.saveDeviceToken(token);
+    if (token && registrationEpoch === epoch) {
+      await bindToken(token, epoch);
     }
-    if (!tokenRefreshUnsubscribe) {
+    if (registrationEpoch === epoch && !tokenRefreshUnsubscribe) {
       tokenRefreshUnsubscribe = sdk.onTokenRefresh(messaging, next => {
-        c1Service.saveDeviceToken(next).catch(() => undefined);
+        if (registrationEpoch === epoch) {
+          bindToken(next, epoch).catch(() => undefined);
+        }
       });
     }
   } catch {
@@ -96,9 +147,13 @@ export async function registerPushToken(): Promise<void> {
 /** Template backend yang berarti "berita acara siap" (lihat notifications.ts). */
 const BA_READY_TEMPLATES = ['BA_SIAP', 'PPK_FINAL'];
 
-function isBaReady(message: RemoteMessageLike | null): boolean {
+function isBaReadyForUser(message: RemoteMessageLike | null, userId: string): boolean {
   const template = message?.data?.template;
-  return !!template && BA_READY_TEMPLATES.includes(template);
+  return (
+    message?.data?.recipient_user_id === userId &&
+    !!template &&
+    BA_READY_TEMPLATES.includes(template)
+  );
 }
 
 /**
@@ -106,22 +161,23 @@ function isBaReady(message: RemoteMessageLike | null): boolean {
  * di latar belakang (`onNotificationOpenedApp`) dan aplikasi benar-benar mati
  * (`getInitialNotification`, dipanggil sekali saat start).
  */
-export function attachPushNavigation(onOpenSetoran: () => void): () => void {
+export function attachPushNavigation(onOpenSetoran: () => void, userId: string): () => void {
   try {
     const ctx = loadSdk();
     if (!ctx) {
       return () => undefined;
     }
     const {sdk, messaging} = ctx;
+    let active = true;
     const offOpened = sdk.onNotificationOpenedApp(messaging, message => {
-      if (isBaReady(message)) {
+      if (active && isBaReadyForUser(message, userId)) {
         onOpenSetoran();
       }
     });
     sdk
       .getInitialNotification(messaging)
       .then(message => {
-        if (isBaReady(message)) {
+        if (active && isBaReadyForUser(message, userId)) {
           onOpenSetoran();
         }
       })
@@ -129,6 +185,7 @@ export function attachPushNavigation(onOpenSetoran: () => void): () => void {
     // Foreground: aplikasi sedang terbuka, sistem tidak menampilkan notifikasi.
     const offMessage = sdk.onMessage(messaging, () => undefined);
     return () => {
+      active = false;
       offOpened();
       offMessage();
     };

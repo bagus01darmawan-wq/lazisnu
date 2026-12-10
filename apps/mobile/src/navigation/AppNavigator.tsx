@@ -35,7 +35,11 @@ import {Colors, Spacing} from '../theme';
 import UpdateModal from '../components/UpdateModal';
 import FloatingTabBar from '../components/FloatingTabBar';
 import {navigationRef, navigateToSetoran} from './navigationRef';
-import {attachPushNavigation, registerPushToken} from '../services/push/pushNotifications';
+import {
+  attachPushNavigation,
+  registerPushToken,
+  stopPushRegistration,
+} from '../services/push/pushNotifications';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
@@ -131,7 +135,8 @@ const AuthStack = () => {
 
 // Main App Navigator
 const AppNavigator = () => {
-  const {isAuthenticated, isInitializing} = useAuthStore();
+  const {isAuthenticated, isInitializing, user} = useAuthStore();
+  const userId = user?.id;
   const appState = useRef<AppStateStatus>(AppState.currentState as AppStateStatus);
 
   // Cek pembaruan sekali setiap kali aplikasi dibuka (setelah login).
@@ -163,11 +168,18 @@ const AppNavigator = () => {
   // Daftarkan push staf setelah login jika izin diberikan; tidak ada fallback WA.
   // Ketukan notifikasi "BA siap diunduh" membuka halaman Setoran.
   useEffect(() => {
-    if (!isAuthenticated || isInitializing) return;
+    if (!isAuthenticated || isInitializing || !userId) return;
     registerPushToken().catch(() => undefined);
-    const detach = attachPushNavigation(navigateToSetoran);
-    return detach;
-  }, [isAuthenticated, isInitializing]);
+    const detach = attachPushNavigation(() => {
+      if (useAuthStore.getState().user?.id === userId) {
+        navigateToSetoran();
+      }
+    }, userId);
+    return () => {
+      stopPushRegistration();
+      detach();
+    };
+  }, [isAuthenticated, isInitializing, userId]);
 
   // Selama initializeAuth() berjalan, tampilkan splash agar UI tidak
   // flash ke LoginScreen saat ternyata token masih valid.

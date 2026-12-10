@@ -1089,6 +1089,29 @@ const periodQuery = (year?: number, month?: number): string => {
   return s ? `?${s}` : '';
 };
 
+// Do not refresh or retry a device-token write as a different account
+// if login changes while a previous request is in flight.
+async function writeDeviceToken(
+  method: 'POST' | 'DELETE',
+  fcmToken: string,
+  accessToken: string,
+): Promise<boolean> {
+  try {
+    const response = await fetchWithTimeout(
+      `${API_BASE_URL}/mobile/device-token`,
+      {
+        method,
+        headers: {'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}`},
+        body: JSON.stringify({fcm_token: fcmToken}),
+      },
+      2_500,
+    );
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 export const c1Service = {
   getPeriodInfo: async (year?: number, month?: number): Promise<ApiResponse<PeriodInfoDto>> => {
     return apiRequest<PeriodInfoDto>(`/mobile/period-info${periodQuery(year, month)}`);
@@ -1102,12 +1125,11 @@ export const c1Service = {
     return apiRequest<PeriodContextDto>('/mobile/period-context');
   },
 
-  saveDeviceToken: async (fcmToken: string): Promise<ApiResponse<{saved: boolean}>> => {
-    return apiRequest('/mobile/device-token', {
-      method: 'POST',
-      body: JSON.stringify({fcm_token: fcmToken}),
-    });
-  },
+  saveDeviceToken: (fcmToken: string, accessToken: string) =>
+    writeDeviceToken('POST', fcmToken, accessToken),
+
+  removeDeviceToken: (fcmToken: string, accessToken: string) =>
+    writeDeviceToken('DELETE', fcmToken, accessToken),
 
   // PPK — setoran & TTD (tanda tangan interaktif = T10; status/BA/unduh = T9).
   getMySubmission: async (

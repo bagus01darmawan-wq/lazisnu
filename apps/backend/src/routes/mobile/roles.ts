@@ -10,6 +10,7 @@ import {
   getPeriodInfo,
   getStafSummary,
   saveDeviceToken,
+  removeDeviceToken,
 } from '../../services/mobileRoles';
 import { resolveDisplayPeriod } from '../../services/periodState';
 import { currentOperationalPeriod } from '../../utils/operationalTimeZone';
@@ -83,6 +84,16 @@ export async function rolesRoutes(fastify: FastifyInstance) {
       const body = deviceTokenSchema.parse(request.body);
       const user = request.currentUser!;
       return sendSuccess(reply, await saveDeviceToken(user.userId, body.fcm_token));
+    } catch (error: unknown) {
+      return sendAppError(reply, error, fastify.log);
+    }
+  });
+
+  // DELETE /mobile/device-token — revoke only the caller's matching binding.
+  fastify.delete('/device-token', async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const body = deviceTokenSchema.parse(request.body);
+      return sendSuccess(reply, await removeDeviceToken(request.currentUser!.userId, body.fcm_token));
     } catch (error: unknown) {
       return sendAppError(reply, error, fastify.log);
     }
