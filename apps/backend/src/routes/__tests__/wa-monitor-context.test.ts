@@ -6,6 +6,8 @@ const mockPersist = jest.fn();
 const mockFetchJobs = jest.fn();
 const mockFetchStops = jest.fn();
 const mockGetJobs = jest.fn();
+const mockAddJob = jest.fn();
+const mockRetryJobs = jest.fn();
 
 jest.mock('../../config/database', () => ({
   db: {
@@ -19,7 +21,9 @@ jest.mock('drizzle-orm', () => {
   return { ...actual, inArray: () => actual.sql`true` };
 });
 jest.mock('../../config/env', () => ({ config: {} }));
-jest.mock('../../services/whatsapp', () => ({ getWhatsAppQueue: () => ({ getJobs: mockGetJobs }) }));
+jest.mock('../../services/whatsapp', () => ({
+  getWhatsAppQueue: () => ({ getJobs: mockGetJobs, add: mockAddJob, retryJobs: mockRetryJobs }),
+}));
 jest.mock('../../services/waMonitorSnapshot', () => ({ persistMonitorSnapshot: (...args: unknown[]) => mockPersist(...args) }));
 jest.mock('../../services/gatewayDeliveryStatus', () => {
   const actual = jest.requireActual('../../services/gatewayDeliveryStatus');
@@ -109,6 +113,38 @@ describe('WA Monitor: konteks hasil dan status berhenti', () => {
       delivery: { status: 'waiting', stale: true, persistence_failed: false },
     });
     expect(mockPersist).not.toHaveBeenCalled();
+  });
+
+  it('refresh selama gangguan, pemulihan, dan refresh ulang tidak mengantrekan atau mengulang pesan', async () => {
+    const oldAt = new Date('2026-12-09T00:00:00Z');
+    const freshAt = new Date('2026-12-09T00:05:00Z');
+    mockFindNotifications.mockResolvedValue([{
+      ...notification, status: 'SENT', gatewayDeliveryStatus: 'delivered', gatewayCheckedAt: oldAt,
+    }]);
+    mockFetchJobs.mockRejectedValueOnce(new Error('gateway tiruan tidak tersedia'));
+    mockPersist.mockResolvedValue({
+      delivery: 'delivered', status: 'SENT', terminalStatus: null, hadUnknown: false,
+      lateSubmitted: false, attempts: [], checkedAt: freshAt,
+    });
+    const readMonitor = () => app.inject({ method: 'GET', url: '/admin/wa/logs' });
+    const stale = await readMonitor();
+    expect(stale.statusCode).toBe(200);
+    expect(stale.json().data.logs[0]).toMatchObject({
+      status: 'SENT', delivery: { status: 'delivered', stale: true, checked_at: oldAt.toISOString() },
+    });
+    expect(mockPersist).not.toHaveBeenCalled();
+
+    for (let i = 0; i < 2; i++) {
+      const fresh = await readMonitor();
+      expect(fresh.statusCode).toBe(200);
+      expect(fresh.json().data.logs[0]).toMatchObject({
+        status: 'SENT', delivery: { status: 'delivered', stale: false, checked_at: freshAt.toISOString() },
+      });
+    }
+    expect(mockFetchJobs.mock.calls).toEqual([['ranting-uji'], ['ranting-uji'], ['ranting-uji']]);
+    expect(mockPersist).toHaveBeenCalledTimes(2);
+    expect(mockAddJob).not.toHaveBeenCalled();
+    expect(mockRetryJobs).not.toHaveBeenCalled();
   });
 
   it('tidak menganggap penerima aktif bila status berhenti gagal dibaca', async () => {

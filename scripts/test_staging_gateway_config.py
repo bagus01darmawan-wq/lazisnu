@@ -45,6 +45,37 @@ class StagingGatewayConfigTest(unittest.TestCase):
     def test_valid_configuration(self):
         self.assertEqual(validate(fixture()), [])
 
+    def test_scoped_queue_token_is_accepted_with_distinct_credentials(self):
+        data = fixture()
+        gateway = data["services"]["whatsapp-gateway-staging"]["environment"]
+        gateway["WA_GATEWAY_TOKEN"] = "a" * 43
+        gateway["WA_GATEWAY_QUEUE_TOKEN"] = "q" * 43
+        self.assertEqual(validate(data), [])
+
+    def test_explicit_queue_token_must_be_distinct_and_nonempty(self):
+        for invalid in ("", "q" * 43, "d" * 43):
+            with self.subTest(invalid=invalid):
+                data = fixture()
+                gateway = data["services"]["whatsapp-gateway-staging"]["environment"]
+                gateway["WA_GATEWAY_QUEUE_TOKEN"] = invalid
+                self.assertTrue(validate(data))
+
+    def test_scoped_consumers_do_not_receive_an_admin_token(self):
+        data = fixture()
+        services = data["services"]
+        services["whatsapp-gateway-staging"]["environment"].update(
+            WA_GATEWAY_TOKEN="a" * 43, WA_GATEWAY_QUEUE_TOKEN="q" * 43
+        )
+        services["worker-staging"]["environment"]["WA_GATEWAY_TOKEN"] = "a" * 43
+        self.assertEqual(validate(data), ["admin_token_in_consumer"])
+
+    def test_directory_token_cannot_reuse_admin_with_scoped_queue(self):
+        data = fixture()
+        data["services"]["whatsapp-gateway-staging"]["environment"].update(
+            WA_GATEWAY_TOKEN="d" * 43, WA_GATEWAY_QUEUE_TOKEN="q" * 43
+        )
+        self.assertEqual(validate(data), ["directory_token_mismatch"])
+
     def test_mismatched_worker_token_is_rejected_without_exposing_it(self):
         data = fixture()
         secret = "x" * 43

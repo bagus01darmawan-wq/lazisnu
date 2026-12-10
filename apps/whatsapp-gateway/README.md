@@ -53,7 +53,28 @@ Build memverifikasi atau menerapkan patch Baileys yang dipatok. Tes otomatis mem
 
 ## Konfigurasi layanan
 
-Gateway membutuhkan `WA_SESSION_DIR`, `WA_SESSION_KEY`, dan `WA_GATEWAY_TOKEN`. Untuk direktori ranting, set `WA_GATEWAY_DIRECTORY_URL` dan `WA_GATEWAY_DIRECTORY_TOKEN` bersama-sama. Backend membutuhkan `WA_GATEWAY_QUEUE_URL` dan `WA_GATEWAY_QUEUE_TOKEN` bersama-sama; token ini berbeda dari token direktori dan token administrasi gateway.
+Gateway membutuhkan `WA_SESSION_DIR`, `WA_SESSION_KEY`, dan token admin
+`WA_GATEWAY_TOKEN`. Untuk direktori ranting, set `WA_GATEWAY_DIRECTORY_URL`
+dan `WA_GATEWAY_DIRECTORY_TOKEN` bersama-sama.
+
+Backend/worker membutuhkan pasangan `WA_GATEWAY_QUEUE_URL` dan
+`WA_GATEWAY_QUEUE_TOKEN`. Untuk mode scoped, set token antrean yang sama
+di gateway, backend, dan worker; nilainya harus berbeda dari token admin
+dan token direktori. Token antrean hanya boleh membaca status layanan,
+membuat/membaca/membatalkan job, dan membaca status berhenti penerima.
+Ia bukan akun dashboard, tidak memberi akses admin, dan tidak dibatasi
+ke satu ranting: otorisasi pengguna tetap tanggung jawab backend.
+
+Jika `WA_GATEWAY_QUEUE_TOKEN` **tidak diset pada gateway**, mode
+kompatibilitas lama masih berlaku: token antrean backend/worker harus
+sama dengan `WA_GATEWAY_TOKEN`. Nilai kosong atau token duplikat pada
+mode scoped ditolak. Jangan putar token saat ada pengiriman yang belum
+pasti; ikuti [runbook GW-14](../../docs/whatsapp-gateway/RUNBOOK-GW-14-STAGING.md).
+
+`GET /v1/ops/queue-summary` hanya untuk token admin dan mengembalikan
+hitungan global tanpa identitas penerima/job, termasuk job yang tak lagi
+ada di direktori. Ini snapshot untuk pemeriksaan, bukan izin menghentikan
+antrean. Jika store gagal dibaca, endpoint menjawab `503`.
 
 `WA_GATEWAY_EXPERIMENTAL_SOCKET` tetap nonaktif secara default. Overlay
 `docker-compose.gateway-staging.yml` secara eksplisit mengaktifkan socket ini;
