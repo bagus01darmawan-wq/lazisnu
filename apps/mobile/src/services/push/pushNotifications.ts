@@ -7,6 +7,7 @@
  * Firebase lebih awal sehingga penanganan error aplikasi tidak sempat jalan.
  */
 import {getApps} from '@react-native-firebase/app';
+import {PermissionsAndroid, Platform} from 'react-native';
 import {c1Service} from '../api';
 
 type RemoteMessageLike = {data?: Record<string, string>};
@@ -37,12 +38,32 @@ function loadSdk(): {sdk: MessagingSdk; messaging: unknown} | null {
   return {sdk, messaging: sdk.getMessaging()};
 }
 
+async function canRegisterPush({
+  sdk,
+  messaging,
+}: NonNullable<ReturnType<typeof loadSdk>>): Promise<boolean> {
+  if (Platform.OS === 'android') {
+    if (Number(Platform.Version) < 33) {
+      return true;
+    }
+    // Firebase requestPermission() tidak meminta izin runtime di Android.
+    const permission = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
+    return (
+      (await PermissionsAndroid.check(permission)) ||
+      (await PermissionsAndroid.request(permission)) === PermissionsAndroid.RESULTS.GRANTED
+    );
+  }
+  const status = await sdk.requestPermission(messaging);
+  return (
+    status === sdk.AuthorizationStatus.AUTHORIZED || status === sdk.AuthorizationStatus.PROVISIONAL
+  );
+}
+
 let tokenRefreshUnsubscribe: (() => void) | null = null;
 
 /**
  * Minta izin notifikasi, ambil token FCM, lalu kirim ke server
- * (`POST /mobile/device-token`). Tanpa langkah ini server tidak punya alamat
- * tujuan, sehingga `dispatchNotif` selalu jatuh ke jalur WhatsApp.
+ * (`POST /mobile/device-token`). Notifikasi staf tidak beralih ke WhatsApp.
  *
  * Aman dipanggil berulang: token didaftarkan ulang, listener hanya sekali.
  */
@@ -52,22 +73,14 @@ export async function registerPushToken(): Promise<void> {
     if (!ctx) {
       return;
     }
-    const {sdk, messaging} = ctx;
-    const status = await sdk.requestPermission(messaging);
-    if (
-      status !== sdk.AuthorizationStatus.AUTHORIZED &&
-      status !== sdk.AuthorizationStatus.PROVISIONAL
-    ) {
-      // Ditolak pengguna — jangan paksa; server tetap punya jalur WhatsApp.
+    if (!(await canRegisterPush(ctx))) {
+      tokenRefreshUnsubscribe?.();
+      tokenRefreshUnsubscribe = null;
       return;
     }
+    const {sdk, messaging} = ctx;
     const token = await sdk.getToken(messaging);
     if (token) {
-      // Hanya di dev: dipakai untuk menguji kirim dari Firebase Console
-      // ("Send test message") sebelum ada BA yang benar-benar FINAL.
-      if (__DEV__) {
-        console.log('[Push] token perangkat:', token);
-      }
       await c1Service.saveDeviceToken(token);
     }
     if (!tokenRefreshUnsubscribe) {
@@ -75,8 +88,8 @@ export async function registerPushToken(): Promise<void> {
         c1Service.saveDeviceToken(next).catch(() => undefined);
       });
     }
-  } catch (error) {
-    console.warn('[Push] Registrasi token gagal:', error);
+  } catch {
+    console.warn('[Push] Registrasi token gagal.');
   }
 }
 

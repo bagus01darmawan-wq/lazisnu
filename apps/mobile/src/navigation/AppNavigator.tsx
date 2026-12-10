@@ -160,9 +160,8 @@ const AppNavigator = () => {
     return () => sub.remove();
   }, [isAuthenticated, isInitializing]);
 
-  // T11: daftarkan token push setelah login supaya notifikasi "BA siap
-  // diunduh" benar-benar sampai (tanpa token, server hanya bisa kirim WA),
-  // dan buka halaman Setoran saat notifikasi itu diketuk.
+  // Daftarkan push staf setelah login jika izin diberikan; tidak ada fallback WA.
+  // Ketukan notifikasi "BA siap diunduh" membuka halaman Setoran.
   useEffect(() => {
     if (!isAuthenticated || isInitializing) return;
     registerPushToken().catch(() => undefined);
