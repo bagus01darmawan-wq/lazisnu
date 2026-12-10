@@ -212,9 +212,12 @@ export async function dispatchNotif(input: DispatchInput, now: Date = new Date()
         if (r.fcmToken) {
           const sent = await sendFCMToDevice({
             fcmToken: r.fcmToken,
-            title: input.text.title,
-            body: input.text.body,
-            data: { template: input.template, entity: input.entityId },
+            // A logged-out installation may still receive an in-flight push
+            // or be unable to notify the server while offline. Do not reveal
+            // account details in the system notification.
+            title: 'Pemberitahuan Lazisnu',
+            body: 'Buka aplikasi untuk melihat pemberitahuan.',
+            data: { template: input.template, entity: input.entityId, recipient_user_id: r.userId },
           });
           if (sent.success) {
             res.push_ok += 1;

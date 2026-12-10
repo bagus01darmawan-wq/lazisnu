@@ -211,6 +211,13 @@
       "when": 1796923865423,
       "tag": "0030_gw19_drop_owner_phone",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796927231000,
+      "tag": "0031_gw18_unique_fcm_token",
+      "breakpoints": true
     }
   ]
 }

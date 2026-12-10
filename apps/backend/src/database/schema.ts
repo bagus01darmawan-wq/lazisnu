@@ -135,7 +135,9 @@ export const users = pgTable('users', {
   fcmToken: varchar('fcm_token', { length: 255 }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (t) => ({
+  uniqueFcmToken: uniqueIndex('users_fcm_token_unique').on(t.fcmToken).where(sql`${t.fcmToken} IS NOT NULL`),
+}));
 
 // Officers
 export const officers = pgTable('officers', {
