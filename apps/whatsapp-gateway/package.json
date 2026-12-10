@@ -7,7 +7,7 @@
   "scripts": {
     "prebuild": "node scripts/patch-baileys-offline-sync.mjs",
     "build": "tsc -p tsconfig.json",
-    "test": "npm run build && node --test test/*.test.mjs",
+    "test": "npm run build && node scripts/verify-baileys-inventory.mjs && node --test --test-concurrency=1 test/*.test.mjs",
     "prestart": "node scripts/patch-baileys-offline-sync.mjs",
     "start": "node dist/index.js",
     "dashboard:init": "node dist/dashboard-init.js",

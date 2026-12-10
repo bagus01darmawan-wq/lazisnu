@@ -41,11 +41,9 @@ jobs:
       - name: Install gateway dependencies
         working-directory: apps/whatsapp-gateway
         run: npm ci --ignore-scripts --legacy-peer-deps --omit=optional --no-audit --no-fund
-      - name: Build gateway and test recovery
+      - name: Build and run the complete gateway suite with inventory verification
         working-directory: apps/whatsapp-gateway
-        run: |
-          npm run build
-          node --test test/recovery.test.mjs test/branch-directory.test.mjs test/ownership.test.mjs test/queue-api.test.mjs test/operations-restore.test.mjs test/monitoring.test.mjs test/queue-retention.test.mjs test/queue-shutdown.test.mjs test/startup-readiness.test.mjs test/send-text.test.mjs test/sender-selection.test.mjs test/queue-stop.test.mjs test/recipient-stop-monitor.test.mjs test/adapter.test.mjs test/pairing.test.mjs test/dashboard.test.mjs test/dashboard-ui.test.mjs test/safe-operation.test.mjs
+        run: npm test
       - name: Test isolated Compose recreate and health
         run: |
           bash scripts/test-staging-compose-config.sh
@@ -77,11 +75,21 @@ jobs:
           docker run --rm -i --network none --entrypoint node lazisnu-gateway-pr-smoke --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           import { randomBytes } from 'node:crypto';
-          import { mkdtemp, rm } from 'node:fs/promises';
+          import { mkdtemp, readFile, rm } from 'node:fs/promises';
           import { tmpdir } from 'node:os';
           import path from 'node:path';
           import { createApp } from './dist/app.js';
           import { openSessionStore } from './dist/session-store.js';
+
+          // Inspect the final (pruned) image, not just the build image or lockfile.
+          for (const name of ['@whiskeysockets/baileys', 'libsignal']) {
+            const root = path.join('/app/node_modules', name);
+            const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
+            assert.ok(pkg.version && pkg.license, `Missing runtime license metadata: ${name}`);
+            const notice = await readFile(path.join(root, 'LICENSE'), 'utf8');
+            assert.ok(notice.trim(), `Missing runtime license notice: ${name}`);
+            console.log(`Runtime ${name}@${pkg.version}: ${pkg.license} (LICENSE present)`);
+          }
 
           const directory = await mkdtemp(path.join(tmpdir(), 'gateway-image-smoke-'));
           const key = randomBytes(32);
