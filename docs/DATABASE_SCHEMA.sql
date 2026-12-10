@@ -120,9 +120,8 @@ CREATE TABLE cans (
     qr_code VARCHAR(50) UNIQUE NOT NULL,  -- Format: LZNU-{REGION}-{ID}
     branch_id UUID NOT NULL REFERENCES branches(id),
     owner_name VARCHAR(100) NOT NULL,
-    owner_phone VARCHAR(20) NOT NULL,
     owner_address TEXT NOT NULL,
-    owner_whatsapp VARCHAR(20),
+    owner_whatsapp VARCHAR(20) NOT NULL,
     latitude DECIMAL(10, 8),
     longitude DECIMAL(11, 8),
     location_notes TEXT,
@@ -143,7 +142,6 @@ CREATE TABLE cans (
 
 CREATE INDEX idx_cans_qr ON cans(qr_code);
 CREATE INDEX idx_cans_branch ON cans(branch_id);
-CREATE INDEX idx_cans_owner_phone ON cans(owner_phone);
 CREATE INDEX idx_cans_active ON cans(is_active);
 
 -- Ledger keadaan kaleng (append-only, patch per dimensi).
