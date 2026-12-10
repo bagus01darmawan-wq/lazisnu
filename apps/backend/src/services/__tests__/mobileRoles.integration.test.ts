@@ -264,7 +264,7 @@ describe('C1-T9 peran mobile server (DB, R2 mock)', () => {
   });
 
   test('device-token migration clears ambiguous bindings and keeps unambiguous tokens', async () => {
-    const statements = readFileSync(path.resolve(__dirname, '../../database/migrations/0029_gw18_unique_fcm_token.sql'), 'utf8')
+    const statements = readFileSync(path.resolve(__dirname, '../../database/migrations/0031_gw18_unique_fcm_token.sql'), 'utf8')
       .split('--> statement-breakpoint');
     await db.transaction(async (tx) => {
       // Exercise the real migration on a connection-local fixture, never the users table.
