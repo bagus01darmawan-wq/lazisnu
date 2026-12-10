@@ -1,7 +1,9 @@
 import { syncCollectionsBatch } from '../mobileSyncService';
 import { AppError } from '../../utils/AppError';
 import { db } from '../../config/database';
+import { logger } from '../../config/logger';
 import { submitCollection, validateAssignmentForSubmit, hashCollectionOperationPayload } from '../collectionSubmission';
+import { sendWhatsAppNotification } from '../whatsapp';
 
 jest.mock('../periodState', () => ({
   resolveDisplayPeriod: jest.fn(),
@@ -26,12 +28,15 @@ jest.mock('../../config/database', () => ({
   },
 }));
 
+jest.mock('../../config/logger', () => ({ logger: { error: jest.fn() } }));
+
 jest.mock('../collectionSubmission', () => ({
   validateAssignmentForSubmit: jest.fn(),
   submitCollection: jest.fn(),
   // C1-T2: mobileSyncService kini memanggil assertCollectedAtInWindow.
   assertCollectedAtInWindow: jest.fn(),
   hashCollectionOperationPayload: jest.requireActual('../collectionSubmission').hashCollectionOperationPayload,
+  readCommittedCollection: jest.requireActual('../collectionSubmission').readCommittedCollection,
 }));
 
 const { assertCollectedAtInWindow } = jest.requireMock('../collectionSubmission') as {
@@ -63,6 +68,7 @@ describe('mobileSyncService syncCollectionsBatch', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    (db.query.collections.findFirst as jest.Mock).mockReset().mockResolvedValue(null);
     const { resolveDisplayPeriod } = jest.requireMock('../periodState') as {
       resolveDisplayPeriod: jest.Mock;
     };
@@ -70,7 +76,7 @@ describe('mobileSyncService syncCollectionsBatch', () => {
   });
 
   it('berhasil memproses item baru yang belum pernah disinkronisasi', async () => {
-    (db.query.collections.findFirst as jest.Mock).mockResolvedValue(null);
+    (db.query.collections.findFirst as jest.Mock).mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'srv-1' });
     (db.transaction as jest.Mock).mockImplementation(async (cb) => cb());
     (validateAssignmentForSubmit as jest.Mock).mockResolvedValue({ periodYear: 2026, periodMonth: 5 });
     (submitCollection as jest.Mock).mockResolvedValue({ id: 'srv-1' });
@@ -88,26 +94,21 @@ describe('mobileSyncService syncCollectionsBatch', () => {
   });
 
   it('mengirim WA pemilik saat nominal > 0 dan pemilik punya nomor', async () => {
-    (db.query.collections.findFirst as jest.Mock).mockResolvedValue(null);
-    (db.query.cans.findFirst as jest.Mock).mockResolvedValue({
-      id: validItem.can_id,
-      branchId: '00000000-0000-4000-8000-000000000003',
-      ownerWhatsapp: '6281234567890',
-      ownerName: 'Bpk Tes',
-      branch: { name: 'Ranting Uji' },
-    });
-    (db.query.officers.findFirst as jest.Mock).mockResolvedValue({ fullName: 'Petugas Uji' });
     (db.transaction as jest.Mock).mockImplementation(async (cb) => cb());
     (validateAssignmentForSubmit as jest.Mock).mockResolvedValue({ periodYear: 2026, periodMonth: 5 });
-    (submitCollection as jest.Mock).mockResolvedValue({
+    (submitCollection as jest.Mock).mockResolvedValue({ id: 'srv-wa-1' });
+    (db.query.collections.findFirst as jest.Mock).mockResolvedValueOnce(null).mockResolvedValueOnce({
       id: 'srv-wa-1',
       recipientPhoneSnapshot: '628111111111',
       recipientNameSnapshot: 'Nama Beku',
+      can: {
+        branchId: '00000000-0000-4000-8000-000000000003',
+        ownerWhatsapp: '6281234567890',
+        ownerName: 'Bpk Tes',
+        branch: { name: 'Ranting Uji' },
+      },
+      officer: { fullName: 'Petugas Uji' },
     });
-
-    const { sendWhatsAppNotification } = jest.requireMock('../whatsapp') as {
-      sendWhatsAppNotification: jest.Mock;
-    };
 
     const result = await syncCollectionsBatch([validItem], officerId, 'user-123');
 
@@ -127,25 +128,104 @@ describe('mobileSyncService syncCollectionsBatch', () => {
   });
 
   it('tidak mengirim WA pemilik saat nominal Rp 0 — cukup dicatat sistem', async () => {
-    (db.query.collections.findFirst as jest.Mock).mockResolvedValue(null);
-    (db.query.cans.findFirst as jest.Mock).mockResolvedValue({
-      id: validItem.can_id,
-      ownerWhatsapp: '6281234567890',
-      ownerName: 'Bpk Tes',
-      branch: { name: 'Ranting Uji' },
+    (db.query.collections.findFirst as jest.Mock).mockResolvedValueOnce(null).mockResolvedValueOnce({
+      id: 'srv-wa-2',
+      can: { ownerWhatsapp: '6281234567890' },
     });
-    (db.query.officers.findFirst as jest.Mock).mockResolvedValue({ fullName: 'Petugas Uji' });
     (db.transaction as jest.Mock).mockImplementation(async (cb) => cb());
     (validateAssignmentForSubmit as jest.Mock).mockResolvedValue({ periodYear: 2026, periodMonth: 5 });
     (submitCollection as jest.Mock).mockResolvedValue({ id: 'srv-wa-2' });
 
-    const { sendWhatsAppNotification } = jest.requireMock('../whatsapp') as {
-      sendWhatsAppNotification: jest.Mock;
-    };
-
     const result = await syncCollectionsBatch([{ ...validItem, nominal: 0 }], officerId, 'user-123');
 
     expect(result.succeeded).toBe(1);
+    expect(sendWhatsAppNotification).not.toHaveBeenCalled();
+  });
+
+  it('mengembalikan FAILED yang bisa diulang jika transaksi selesai tanpa koleksi tersimpan', async () => {
+    (db.transaction as jest.Mock).mockImplementation(async (cb) => cb());
+    (validateAssignmentForSubmit as jest.Mock).mockResolvedValue({ periodYear: 2026, periodMonth: 5 });
+    (submitCollection as jest.Mock)
+      .mockResolvedValueOnce({ id: 'srv-rollback' })
+      .mockResolvedValueOnce({ id: 'srv-retry' });
+
+    const first = await syncCollectionsBatch([validItem], officerId, 'user-123');
+
+    expect(first).toMatchObject({
+      succeeded: 0,
+      failed: 1,
+      results: [{
+        offline_id: validItem.offline_id,
+        status: 'FAILED',
+        error_code: 'INTERNAL_ERROR',
+        error_type: 'SERVER',
+        can_retry: true,
+      }],
+    });
+    expect(first.results[0]).not.toHaveProperty('server_id');
+    expect(sendWhatsAppNotification).not.toHaveBeenCalled();
+
+    (db.query.collections.findFirst as jest.Mock).mockResolvedValueOnce(null).mockResolvedValueOnce({
+      id: 'srv-retry',
+      can: { ownerWhatsapp: '6281234567890' },
+    });
+
+    const retry = await syncCollectionsBatch([validItem], officerId, 'user-123');
+
+    expect(retry.results).toEqual([
+      { offline_id: validItem.offline_id, server_id: 'srv-retry', status: 'COMPLETED' },
+    ]);
+    expect(sendWhatsAppNotification).toHaveBeenCalledTimes(1);
+    expect(sendWhatsAppNotification).toHaveBeenCalledWith(
+      '6281234567890', '', validItem.nominal, 'Petugas Lazisnu', expect.objectContaining({ collectionId: 'srv-retry' }),
+    );
+  });
+
+  it('tidak menggandakan koleksi saat konfirmasi sempat gagal tetapi commit sudah terjadi', async () => {
+    (db.transaction as jest.Mock).mockImplementation(async (cb) => cb());
+    (validateAssignmentForSubmit as jest.Mock).mockResolvedValue({ periodYear: 2026, periodMonth: 5 });
+    (submitCollection as jest.Mock).mockResolvedValue({ id: 'srv-committed' });
+    (db.query.collections.findFirst as jest.Mock)
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error('Detail internal query', {
+        cause: Object.assign(new Error('Koneksi terputus'), { code: '08006' }),
+      }))
+      .mockResolvedValueOnce({
+        id: 'srv-committed',
+        officerId,
+        assignmentId: validItem.assignment_id,
+        canId: validItem.can_id,
+        nominal: String(validItem.nominal),
+        collectedAt: new Date(validItem.collected_at),
+        offlinePayloadHash: hashCollectionOperationPayload({
+          assignmentId: validItem.assignment_id,
+          canId: validItem.can_id,
+          nominal: validItem.nominal,
+          collectedAt: validItem.collected_at,
+          condition: validItem.condition,
+          physicalCondition: 'BAIK',
+        }),
+      });
+    (db.query.cans.findFirst as jest.Mock).mockResolvedValue({ branchId: 'branch-1' });
+    (db.query.officers.findFirst as jest.Mock).mockResolvedValue({ branchId: 'branch-1' });
+    (db.query.canVisits.findFirst as jest.Mock).mockResolvedValue(null);
+
+    const first = await syncCollectionsBatch([validItem], officerId, 'user-123');
+    const retry = await syncCollectionsBatch([validItem], officerId, 'user-123');
+
+    expect(first.results[0]).toMatchObject({
+      status: 'FAILED', error_code: 'INTERNAL_ERROR', error_type: 'SERVER', can_retry: true,
+    });
+    expect(first.results[0]).not.toHaveProperty('server_id');
+    expect(first.results[0].error).not.toContain('Detail internal query');
+    expect(logger.error).toHaveBeenCalledWith(
+      { collectionId: 'srv-committed', databaseCode: '08006' },
+      'Gagal membaca ulang koleksi setelah transaksi',
+    );
+    expect(retry.results).toEqual([
+      { offline_id: validItem.offline_id, server_id: 'srv-committed', status: 'ALREADY_SYNCED' },
+    ]);
+    expect(submitCollection).toHaveBeenCalledTimes(1);
     expect(sendWhatsAppNotification).not.toHaveBeenCalled();
   });
 
@@ -160,7 +240,7 @@ describe('mobileSyncService syncCollectionsBatch', () => {
       insert: jest.fn(() => ({ values: jest.fn().mockResolvedValue(undefined) })),
     };
 
-    (db.query.collections.findFirst as jest.Mock).mockResolvedValue(null);
+    (db.query.collections.findFirst as jest.Mock).mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'srv-visit-1' });
     (db.query.cans.findFirst as jest.Mock).mockResolvedValue(null);
     (db.query.officers.findFirst as jest.Mock).mockResolvedValue(null);
     (db.transaction as jest.Mock).mockImplementation(async (cb) => cb(tx));
@@ -211,7 +291,7 @@ describe('mobileSyncService syncCollectionsBatch', () => {
       insert: jest.fn(() => ({ values })),
     };
 
-    (db.query.collections.findFirst as jest.Mock).mockResolvedValue(null);
+    (db.query.collections.findFirst as jest.Mock).mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'srv-visit-2' });
     (db.query.cans.findFirst as jest.Mock).mockResolvedValue(null);
     (db.query.officers.findFirst as jest.Mock).mockResolvedValue(null);
     (db.transaction as jest.Mock).mockImplementation(async (cb) => cb(tx));
@@ -357,7 +437,7 @@ describe('mobileSyncService syncCollectionsBatch', () => {
     assertCollectedAtInWindow.mockImplementationOnce(real.assertCollectedAtInWindow);
     (validateAssignmentForSubmit as jest.Mock).mockResolvedValue({ periodYear: 2026, periodMonth: 5 });
     (submitCollection as jest.Mock).mockResolvedValue({ id: 'srv-late' });
-    (db.query.collections.findFirst as jest.Mock).mockResolvedValue(null);
+    (db.query.collections.findFirst as jest.Mock).mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'srv-late' });
     (db.transaction as jest.Mock).mockImplementation(async (cb) => cb());
 
     const result = await syncCollectionsBatch(

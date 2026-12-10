@@ -17,6 +17,7 @@ import {
   getLatestCollectionCondition,
   assertCollectedAtInWindow,
   hashCollectionOperationPayload,
+  readCommittedCollection,
 } from '../../services/collectionSubmission';
 import { getPostgresError } from '../../utils/error-guards';
 import { evaluateEmptyStreakForCan } from '../../services/conditionProposalService';
@@ -134,7 +135,7 @@ export async function collectionsRoutes(fastify: FastifyInstance) {
         }
       }
 
-      const result = await db.transaction(async (tx) => {
+      const collectionId = await db.transaction(async (tx) => {
         let assignment;
         try {
           assignment = await validateAssignmentForSubmit(tx, body.assignment_id, body.can_id, officerId);
@@ -213,14 +214,11 @@ export async function collectionsRoutes(fastify: FastifyInstance) {
           }, tx);
         }
         await evaluateEmptyStreakForCan(body.can_id, tx);
-        return result;
+        return result.id;
       });
 
-      const insertedCan = await db.query.cans.findFirst({ 
-        where: eq(schema.cans.id, body.can_id),
-        with: { branch: true }
-      });
-      const officer = await db.query.officers.findFirst({ where: eq(schema.officers.id, officerId) });
+      const result = await readCommittedCollection(collectionId);
+      const { can: insertedCan, officer } = result;
 
       let whatsappStatus = 'SKIPPED';
       // Nominal Rp 0 tidak memicu WA ke pemilik — cukup dicatat sistem.
