@@ -15,6 +15,41 @@ Sistem pengumpulan infak kaleng untuk LAZISNU. Petugas mencatat penjemputan di l
 
 Paket awal PWA tidak mencakup Web Push, biometrik, atau tombol **Generate PDF** terpisah. Pengingat di aplikasi tetap tersedia, dan backend menyiapkan PDF BA saat diminta untuk diunduh.
 
+## Arsitektur
+
+```mermaid
+flowchart LR
+    Android["APK Android · antrean offline"] --> API["Backend Fastify · API dan otorisasi"]
+    Web["Dashboard web · Next.js"] --> API
+    PWA["PWA petugas · Draft PR #241"] -.-> Proxy["Proxy satu origin PWA"]
+    Proxy -.-> API
+    API --> DB[(PostgreSQL)]
+    API --> PDF["Cloudflare R2 · Berita Acara"]
+    API --> Queue["Redis · antrean BullMQ"]
+    Queue --> Worker["Worker WhatsApp"]
+    Worker --> Gateway["Gateway WhatsApp"]
+    Gateway --> Owner["WhatsApp pemilik kaleng"]
+    Gateway -. Status pengiriman .-> API
+    API --> FCM["Firebase Cloud Messaging"]
+    FCM --> Staff["Notifikasi staf di Android"]
+```
+
+Android dan PWA memakai kontrak API mobile yang sama. PWA menyimpan antrean di IndexedDB dan mengakses API melalui server pada origin yang sama. Jalur WhatsApp pemilik terpisah dari push untuk staf; dashboard membaca status pengiriman melalui backend.
+
+## Tech stack
+
+| Bagian | Teknologi yang digunakan |
+| --- | --- |
+| APK Android | React Native, TypeScript, MMKV, Gradle |
+| Dashboard web | Next.js, React, TypeScript |
+| Backend | Node.js, Fastify, TypeScript, Drizzle ORM |
+| Data dan antrean | PostgreSQL, Redis, BullMQ |
+| Gateway WhatsApp | Node.js, Fastify, Baileys |
+| Push Android | Firebase Cloud Messaging |
+| Dokumen BA | `pdf-lib` dan Cloudflare R2 |
+| PWA (Draft PR #241) | React, Vite, TypeScript, Node.js untuk proxy, IndexedDB, service worker |
+| Infrastruktur dan CI | Docker Compose, Nginx, GitHub Actions |
+
 ## Cara kerja penjemputan
 
 1. Petugas membuka tugas, memindai QR atau memasukkan kode kaleng, lalu mencatat nominal dan kondisi fisik.
