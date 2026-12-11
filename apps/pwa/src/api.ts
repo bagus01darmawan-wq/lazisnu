@@ -317,6 +317,19 @@ export const api = {
     );
   },
 
+  collectionOwnerWhatsapp(account: string, id: string) {
+    return authenticated<{ owner_whatsapp: string }>(
+      'collections/' + encodeURIComponent(id) + '/owner-whatsapp', account,
+    );
+  },
+
+  updateCollectionOwnerWhatsapp(account: string, id: string, number: string, expected: string) {
+    return authenticated<{ owner_whatsapp: string }>(
+      'collections/' + encodeURIComponent(id) + '/owner-whatsapp', account,
+      { owner_whatsapp: number, expected_owner_whatsapp: expected },
+    );
+  },
+
   async history(account: string, page: number) {
     const data = await authenticated<{ items: (HistoryItem & CanDetails)[]; pagination: { total_pages: number } }>(
       'history?' + new URLSearchParams({ page: String(page), limit: '30' }), account,

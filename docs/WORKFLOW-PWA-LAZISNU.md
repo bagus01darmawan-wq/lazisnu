@@ -183,13 +183,21 @@ bersangkutan terpenuhi.
   `operation_id`, dan `corrected_at` lalu mengirimkannya saat online.
   Batas koreksi adalah 24 jam sejak penjemputan. Server menentukan apakah
   transaksi masih dapat dikoreksi.
+- **PWA-08 · Koreksi kontak pemilik.** APK dan PWA menampilkan nomor WhatsApp
+  di layar Koreksi Penjemputan, dengan tombol simpan terpisah dari nominal.
+  Edit kontak hanya online dari penjemputan terkonfirmasi milik petugas
+  dalam batas 24 jam. Server menolak perubahan lintas cakupan dan mencegah
+  nomor baru ditimpa oleh formulir lama. Nomor tidak dimasukkan ke antrean
+  offline. Edit profil tidak membuat versi transaksi atau mengirim ulang
+  WhatsApp lama; nominal tetap punya alur koreksi sendiri.
 - **PWA-09.** Petugas melihat ringkasan dan menandatangani Berita Acara (BA).
   Staf keuangan melihat antrean setoran per periode dan memberi tanda tangan
   kedua. Kedua peran dapat membaca BA, melihat daftar versi, dan membuka PDF
   berstatus FINAL sesuai akses server. Finalisasi paksa dan pembukaan kembali
   periode merupakan kewenangan admin di backend.
-- Perubahan tersedia di kode worktree PWA. Pengujian dilewati sesuai arahan
-  pemilik dan tahap ini belum dideploy.
+- **Bukti koreksi kontak lokal:** 17 tes PWA, 26 tes mobile terfokus, 14 tes
+  backend terfokus, dan smoke Chromium lulus. Status FINAL/versi BA bukan
+  bagian dari uji ini. Patch koreksi kontak belum dideploy.
 
 ### Tugas lapangan dan penyelesaian periode
 
@@ -381,7 +389,7 @@ Rujukan kode untuk kontrak batch, koreksi, dan ACK. [Skema mobile](../apps/backe
 | Usulan kondisi | `/v1/mobile/assignments/:id/proposal-status` |
 | Beranda dan statistik | `/v1/mobile/dashboard`, `tasks/stats-range`, `period-context`, `period-info` |
 | Tugas dan kaleng | `/v1/mobile/tasks`, `scan/:qrCode`, `assignments/:id/can-details` (detail online tugas aktif petugas sendiri), `cans/:canId/ensure-assignment`, jalur kunjungan, skip/reopen, dan penutupan periode |
-| Transaksi | `/v1/mobile/collections` untuk hasil kunjungan isi, `collections/batch` untuk penjemputan biasa, `collections/:id/resubmit`, `history`, `sync/status` |
+| Transaksi | `/v1/mobile/collections` untuk hasil kunjungan isi, `collections/batch` untuk penjemputan biasa, `collections/:id/resubmit`, `collections/:id/owner-whatsapp` (kontak profil, online), `history`, `sync/status` |
 | Kunjungan dan penutupan | `/v1/mobile/cans/:canId/visits`, `visits`, `assignments/:id/skip`, `assignments/:id/reopen`, `periods/complete` |
 | Setoran dan BA | `/v1/mobile/submissions` dan rute tanda tangan, countersign, finalisasi, reopen, BA, PDF, serta versi dokumen di bawahnya |
 | Staf Pengumpulan | `/v1/mobile/staf/ringkasan`, `/v1/admin/period-drafts` serta rincian dan persetujuan draf |

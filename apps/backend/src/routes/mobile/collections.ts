@@ -10,6 +10,7 @@ import { collectionSchema, resubmitSchema } from './schemas';
 import { AppError, isAppError } from '../../utils/AppError';
 import { Errors } from '../../utils/errorCatalog';
 import { correctCollection } from '../../services/collectionCorrectionService';
+import { readCollectionOwnerContact, updateCollectionOwnerContact } from '../../services/collectionOwnerContact';
 
 import {
   validateAssignmentForSubmit,
@@ -69,6 +70,39 @@ export function toMobileHistoryItem(collection: MobileHistoryCollection) {
     sync_status: collection.syncStatus,
     submit_sequence: collection.submitSequence,
   };
+}
+
+const ownerContactInput = z.object({
+  owner_whatsapp: z.string().trim().min(1).max(32),
+  expected_owner_whatsapp: z.string().max(20),
+}).strict();
+
+async function handleOwnerContact(request: FastifyRequest, reply: FastifyReply) {
+  reply.header('Cache-Control', 'no-store');
+  try {
+    const user = request.currentUser!;
+    if (user.role !== 'PETUGAS' || !user.officerId || !user.branchId) {
+      return sendError(reply, 403, 'FORBIDDEN', 'Bukan akun petugas yang berwenang');
+    }
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const actor = { userId: user.userId, officerId: user.officerId, branchId: user.branchId };
+
+    if (request.method === 'GET') {
+      return sendSuccess(reply, await readCollectionOwnerContact(id, actor));
+    }
+
+    const body = ownerContactInput.parse(request.body);
+    return sendSuccess(reply, await updateCollectionOwnerContact(id, {
+      ownerWhatsapp: body.owner_whatsapp,
+      expectedOwnerWhatsapp: body.expected_owner_whatsapp,
+    }, actor, {
+      requestId: request.id, ipAddress: request.ip, userAgent: request.headers['user-agent'] ?? null,
+    }));
+  } catch (error: unknown) {
+    if (isAppError(error)) return sendError(reply, error.statusCode, error.code, error.message);
+    if (error instanceof z.ZodError) return sendError(reply, 400, 'VALIDATION_ERROR', 'Data koreksi nomor tidak valid');
+    return sendInternalError(reply, error, request.log);
+  }
 }
 
 export async function collectionsRoutes(fastify: FastifyInstance) {
@@ -335,6 +369,12 @@ export async function collectionsRoutes(fastify: FastifyInstance) {
       return sendInternalError(reply, error, fastify.log);
     }
   });
+
+  // Edit profil saja, terpisah dari resubmit nominal dan pipeline WhatsApp.
+  fastify.get('/collections/:id/owner-whatsapp', handleOwnerContact);
+  fastify.post('/collections/:id/owner-whatsapp', {
+    config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+  }, handleOwnerContact);
 
   // POST /mobile/collections/:id/resubmit
   fastify.post('/collections/:id/resubmit', {

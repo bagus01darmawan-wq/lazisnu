@@ -40,6 +40,7 @@ export function createFixture({ freshTask = false, waitingFor } = {}) {
   const task = freshTask ? { ...demoTask, id: randomUUID() } : demoTask;
   const saved = new Map();
   const skipped = new Map();
+  let ownerWhatsapp = task.owner_whatsapp;
   const sessions = new Set();
   const requests = [];
   const server = createServer(async (req, res) => {
@@ -145,10 +146,19 @@ export function createFixture({ freshTask = false, waitingFor } = {}) {
       skipped.set(task.id, result);
       return send(200, ok(result));
     }
+    const contactId = /^\/v1\/mobile\/collections\/([^/]+)\/owner-whatsapp$/.exec(path)?.[1];
+    if (contactId) {
+      if (![...saved.values()].some(item => item.server_id === contactId)) return send(404, error('COLLECTION_NOT_FOUND'));
+      if (req.method === 'POST') {
+        if (input.expected_owner_whatsapp !== ownerWhatsapp) return send(409, error('CONFLICT'));
+        ownerWhatsapp = input.owner_whatsapp;
+      }
+      return send(200, ok({ owner_whatsapp: ownerWhatsapp }));
+    }
     if (path === '/v1/mobile/history') {
       const items = [...saved.values()].map(item => ({
         ...item, id: item.server_id, owner_name: task.owner_name, period: task.period, submit_sequence: 1,
-        qr_code: task.qr_code, owner_whatsapp: task.owner_whatsapp, owner_address: task.owner_address, rt: task.rt, rw: task.rw,
+        qr_code: task.qr_code, owner_whatsapp: ownerWhatsapp, owner_address: task.owner_address, rt: task.rt, rw: task.rw,
       }));
       return send(200, ok({ items, pagination: { total_pages: items.length ? 1 : 0 } }));
     }

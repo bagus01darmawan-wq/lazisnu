@@ -56,7 +56,15 @@ test('login, profil, unggah batch, replay dan logout lewat origin PWA', async ()
 
   const item = { assignment_id: fixture.task.id, can_id: fixture.task.can_id, offline_id: 'uji-1', nominal: 0 };
   const first = await post('collections/batch', { collections: [item] }, headers);
-  assert.equal((await first.json()).data.results[0].status, 'COMPLETED');
+  const firstResult = (await first.json()).data.results[0];
+  assert.equal(firstResult.status, 'COMPLETED');
+  const contactRoute = 'collections/' + firstResult.server_id + '/owner-whatsapp';
+  const contact = await fetch(host + '/api/' + contactRoute, { headers });
+  assert.equal(contact.headers.get('cache-control'), 'no-store');
+  assert.equal((await contact.json()).data.owner_whatsapp, fixture.task.owner_whatsapp);
+  const updated = await post(contactRoute, { owner_whatsapp: '6285500000001', expected_owner_whatsapp: fixture.task.owner_whatsapp }, headers);
+  assert.equal((await updated.json()).data.owner_whatsapp, '6285500000001');
+  assert.equal((await post(contactRoute, { owner_whatsapp: '6285500000009', expected_owner_whatsapp: fixture.task.owner_whatsapp }, headers)).status, 409);
   const replay = await post('collections/batch', { collections: [item] }, headers);
   assert.equal((await replay.json()).data.results[0].status, 'ALREADY_SYNCED');
   assert.equal(fixture.saved.size, 1);

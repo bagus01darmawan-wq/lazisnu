@@ -565,6 +565,14 @@ const HistoryScreen: React.FC = () => {
       onReasonChange={setReason}
       onClose={closeCorrection}
       onSubmit={submitCorrection}
+      onOwnerWhatsappSaved={(id, number) => {
+        setSelectedCollection(previous =>
+          previous?.id === id && previous.can
+            ? {...previous, can: {...previous.can, owner_whatsapp: number}}
+            : previous,
+        );
+        void fetchCollections();
+      }}
     />
   );
 

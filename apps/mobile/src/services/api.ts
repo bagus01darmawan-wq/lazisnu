@@ -713,6 +713,19 @@ export const collectionService = {
     return apiRequest<HistoryResponse>(`/mobile/history${query ? `?${query}` : ''}`);
   },
 
+  getCollectionOwnerWhatsapp: (id: string): Promise<ApiResponse<{owner_whatsapp: string}>> =>
+    apiRequest(`/mobile/collections/${encodeURIComponent(id)}/owner-whatsapp`),
+
+  updateCollectionOwnerWhatsapp: (
+    id: string,
+    number: string,
+    expected: string,
+  ): Promise<ApiResponse<{owner_whatsapp: string}>> =>
+    apiRequest(`/mobile/collections/${encodeURIComponent(id)}/owner-whatsapp`, {
+      method: 'POST',
+      body: JSON.stringify({owner_whatsapp: number, expected_owner_whatsapp: expected}),
+    }),
+
   resubmitCollection: async (
     id: string,
     data: {nominal: number; alasan_resubmit: string; operation_id?: string; corrected_at?: string},

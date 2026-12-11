@@ -355,6 +355,26 @@ antrean gagal permanen); `collected_at` di luar jendela periode ditolak
 }
 ```
 
+### 3.4.1 Koreksi nomor WhatsApp pemilik dari riwayat penjemputan
+
+**Endpoint:** `GET /mobile/collections/{id}/owner-whatsapp` membaca nomor
+profil saat ini. `POST /mobile/collections/{id}/owner-whatsapp` menyimpan
+perubahan nomor profil. Keduanya mengembalikan `data.owner_whatsapp` dengan
+`Cache-Control: no-store`.
+
+Petugas harus aktif dan memiliki versi terbaru penjemputan terkonfirmasi.
+Penugasan masih harus miliknya, dan kaleng harus aktif di rantingnya.
+Batas edit adalah 24 jam sejak penjemputan. POST menerima
+`{ owner_whatsapp, expected_owner_whatsapp }`; kirim nomor lama persis dari
+GET. Nomor baru divalidasi dan disimpan dalam format `628…`. Jika nomor sudah
+berubah menjadi nomor berbeda, respons `409` meminta petugas memuat ulang.
+Pengulangan perubahan yang sudah berlaku tidak menulis ulang profil.
+
+Perubahan ini hanya menyentuh profil kaleng dan audit (empat digit terakhir).
+Tidak mengubah nominal, membuat versi transaksi, mengubah snapshot penerima,
+atau mengirim ulang WhatsApp lama. Koreksi nominal tetap memakai `resubmit`
+secara terpisah.
+
 ### 3.5 Batch Submit (Offline Sync)
 
 **Endpoint:** `POST /mobile/collections/batch`

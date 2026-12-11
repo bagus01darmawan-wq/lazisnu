@@ -48,13 +48,16 @@ const bySubmission = new Map([
 const collectionCorrection = /^\/api\/collections\/[0-9a-f-]{36}\/resubmit$/i;
 const submissionAction = /^\/api\/submissions\/[0-9a-f-]{36}\/([a-z-]+)$/i;
 
-function mobileEndpoint(path) {
+function mobileEndpoint(path, method) {
   const scan = /^\/api\/scan\/LAZ-[A-Z0-9]+(?:-[A-Z0-9]+)+$/.test(path);
   if (scan) return ['GET', pickupRoles];
   if (/^\/api\/assignments\/[0-9a-f-]{36}\/(?:skip|reopen)$/.test(path)
       || /^\/api\/cans\/[0-9a-f-]{36}\/visits$/.test(path)) return ['POST', pickupRoles];
   if (/^\/api\/assignments\/[0-9a-f-]{36}\/(?:proposal-status|can-details)$/i.test(path)) return ['GET', pickupRoles];
   if (collectionCorrection.test(path)) return ['POST', pickupRoles];
+  if (/^\/api\/collections\/[0-9a-f-]{36}\/owner-whatsapp$/i.test(path) && (method === 'GET' || method === 'POST')) {
+    return [method, pickupRoles];
+  }
   const submission = path.match(submissionAction);
   if (submission) return bySubmission.get(submission[1]);
   return mobileRoutes.get(path);
@@ -390,7 +393,7 @@ export function createPwaServer({
 
       const admin = path.startsWith('/api/admin/');
       const account = path.startsWith('/api/account/');
-      const endpoint = account ? accountEndpoint(path, request.method) : admin ? adminEndpoint(path) : mobileEndpoint(path);
+      const endpoint = account ? accountEndpoint(path, request.method) : admin ? adminEndpoint(path) : mobileEndpoint(path, request.method);
       if (!endpoint || endpoint[0] !== request.method) {
         throw new RequestError(404, 'NOT_FOUND', 'Rute tidak tersedia.');
       }

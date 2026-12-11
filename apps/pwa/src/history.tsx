@@ -15,18 +15,72 @@ const statusLabels = {
   review: 'Perlu ditinjau',
 };
 
-function CorrectionForm({ target, onCancel, onSave }: {
-  target: Target; onCancel: () => void; onSave: (nominal: number, reason: string) => Promise<void>;
+function CorrectionForm({ account, target, offline, onCancel, onSave, onContactSaved }: {
+  account: string; target: Target; offline: boolean; onCancel: () => void;
+  onSave: (nominal: number, reason: string) => Promise<void>;
+  onContactSaved: (id: string, number: string) => void;
 }) {
   const [amount, setAmount] = useState(String(target.item.nominal));
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const saving = useRef(false);
+  const id = target.kind === 'server' ? target.item.id : undefined;
+  const [number, setNumber] = useState('');
+  const [original, setOriginal] = useState<string>();
+  const [contactStatus, setContactStatus] = useState('');
+  const [contactError, setContactError] = useState('');
+  const [contactBusy, setContactBusy] = useState(false);
+  const [lookup, setLookup] = useState(0);
+  const contactSaving = useRef(false);
+  const contactDirty = original !== undefined && number.trim() !== original.trim();
+
+  useEffect(() => {
+    let active = true;
+    setOriginal(undefined);
+    setNumber('');
+    setContactStatus('');
+    setContactError('');
+    if (id && !offline) void api.collectionOwnerWhatsapp(account, id).then(result => {
+      if (!active) return;
+      if (typeof result?.owner_whatsapp !== 'string') throw new Error('Nomor pemilik belum dapat dimuat.');
+      setNumber(result.owner_whatsapp);
+      setOriginal(result.owner_whatsapp);
+    }).catch(failure => {
+      if (active) setContactError(failureMessage(failure));
+    });
+    return () => { active = false; };
+  }, [account, id, offline, lookup]);
+
+  async function saveContact(event: FormEvent) {
+    event.preventDefault();
+    if (!id || original === undefined || !contactDirty || saving.current || contactSaving.current) return;
+    if (offline || !navigator.onLine) {
+      setContactError('Sambungkan internet untuk menyimpan nomor.');
+      return;
+    }
+    contactSaving.current = true;
+    setContactBusy(true);
+    setContactError('');
+    setContactStatus('');
+    try {
+      const updated = await api.updateCollectionOwnerWhatsapp(account, id, number.trim(), original);
+      if (!updated?.owner_whatsapp) throw new Error('Perubahan belum dikonfirmasi server.');
+      setOriginal(updated.owner_whatsapp);
+      setNumber(updated.owner_whatsapp);
+      setContactStatus('Nomor WhatsApp tersimpan. Nominal penjemputan tidak berubah.');
+      onContactSaved(id, updated.owner_whatsapp);
+    } catch (failure) {
+      setContactError(failureMessage(failure));
+    } finally {
+      contactSaving.current = false;
+      setContactBusy(false);
+    }
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (saving.current) return;
+    if (saving.current || contactSaving.current || contactDirty) return;
     const nominal = parseNominal(amount);
     if (nominal === null || nominal === target.item.nominal || !validCollectionNominal(nominal)) {
       setError('Masukkan nominal rupiah baru maksimal Rp10 juta.');
@@ -58,9 +112,38 @@ function CorrectionForm({ target, onCancel, onSave }: {
 
   return (
     <section className="panel" aria-labelledby="correction-title">
-      <button className="link back" type="button" disabled={busy} onClick={onCancel}>‹ Kembali ke riwayat</button>
+      <button className="link back" type="button" disabled={busy || contactBusy} onClick={onCancel}>‹ Kembali ke riwayat</button>
       <h1 id="correction-title">Koreksi penjemputan</h1>
       <p className="task-context"><strong>{target.item.owner_name}</strong>Nominal semula {rupiah.format(target.item.nominal)}</p>
+      <section className="can-details" aria-label="Koreksi nomor pemilik">
+        {!id || offline ? <p className="muted">Nomor WhatsApp dapat diedit saat online setelah penjemputan dikonfirmasi server.</p> : (
+          <form className="form" onSubmit={saveContact}>
+            <label htmlFor="correction-owner-whatsapp">Nomor WhatsApp pemilik</label>
+            <input id="correction-owner-whatsapp" type="tel" autoComplete="off" required maxLength={32}
+              disabled={original === undefined || contactBusy || busy} value={number}
+              onChange={event => { setNumber(event.target.value); setContactStatus(''); }} />
+            <p className="muted">Untuk pengiriman berikutnya. Tidak mengubah nominal atau mengirim ulang pesan lama.</p>
+            <button className="secondary" type="submit" disabled={!contactDirty || contactBusy || busy}>
+              {contactBusy ? 'Menyimpan nomor…' : 'Simpan nomor WhatsApp'}
+            </button>
+            {contactDirty && (
+              <button type="button" className="link compact" disabled={contactBusy} onClick={() => setNumber(original ?? '')}>
+                Batalkan perubahan nomor
+              </button>
+            )}
+            {original === undefined && !contactError && <p role="status">Memuat nomor…</p>}
+            {contactError && (
+              <>
+                <p className="alert" role="alert">{contactError}</p>
+                <button type="button" className="link compact" disabled={contactBusy || busy} onClick={() => setLookup(value => value + 1)}>
+                  Muat ulang nomor
+                </button>
+              </>
+            )}
+            {contactStatus && <p className="notice" role="status">{contactStatus}</p>}
+          </form>
+        )}
+      </section>
       <form className="form" onSubmit={submit}>
         <label htmlFor="correction-nominal">Nominal baru (Rp)</label>
         <input id="correction-nominal" inputMode="numeric" pattern="[0-9]+" required maxLength={16}
@@ -72,7 +155,10 @@ function CorrectionForm({ target, onCancel, onSave }: {
               onChange={event => setReason(event.target.value)} />
           </>
         )}
-        <button className="primary" type="submit" disabled={busy}>{busy ? 'Menyimpan…' : 'Simpan koreksi'}</button>
+        {contactDirty && <p className="muted">Simpan atau batalkan perubahan nomor sebelum mengoreksi nominal.</p>}
+        <button className="primary" type="submit" disabled={busy || contactBusy || contactDirty}>
+          {busy ? 'Menyimpan…' : 'Simpan koreksi nominal'}
+        </button>
       </form>
       {error && <p className="alert" role="alert">{error}</p>}
     </section>
@@ -190,7 +276,16 @@ export function CollectionHistory({ account, entries, corrections, offline, refr
     afterSave();
   }
 
-  if (target) return <CorrectionForm target={target} onCancel={() => setTarget(null)} onSave={save} />;
+  function updateContactDetail(id: string, number: string) {
+    setDetails(previous => {
+      const current = previous.get(id);
+      return new Map(previous).set(id, { ...current, owner_whatsapp: number });
+    });
+    setNotice('Nomor WhatsApp pemilik diperbarui.');
+  }
+
+  if (target) return <CorrectionForm account={account} target={target} offline={offline}
+    onCancel={() => setTarget(null)} onSave={save} onContactSaved={updateContactDetail} />;
 
   const rows = historyView(entries, history, corrections);
   return (

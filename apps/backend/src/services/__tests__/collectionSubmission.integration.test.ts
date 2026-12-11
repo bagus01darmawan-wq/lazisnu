@@ -10,6 +10,7 @@ import { tasksRoutes } from '../../routes/mobile/tasks';
 import { currentOperationalPeriod } from '../../utils/operationalTimeZone';
 import { sendWhatsAppNotification } from '../whatsapp';
 import { cancelGatewayBranchJob } from '../gatewayDeliveryStatus';
+import { readCollectionOwnerContact } from '../collectionOwnerContact';
 
 // Uji DB dan HTTP sungguhan; jangan pernah menghubungi antrean/layanan WhatsApp.
 jest.mock('../whatsapp', () => ({
@@ -349,7 +350,8 @@ describe('Collection Submission Integration Test', () => {
         officerId, canId: can.id, periodYear: period.year, periodMonth: period.month, status: 'ACTIVE',
       }).returning();
       app.addHook('onRequest', async request => {
-        request.currentUser = { userId, officerId, role: 'PETUGAS', branchId };
+        request.currentUser = { userId, officerId, role: 'PETUGAS',
+          branchId: request.headers['x-fixture-outside-branch'] ? districtId : branchId };
       });
       await app.register(syncRoutes, { prefix: '/mobile' });
       await app.register(collectionsRoutes, { prefix: '/mobile' });
@@ -428,6 +430,39 @@ describe('Collection Submission Integration Test', () => {
         owner_whatsapp: phoneC,
         last_collection: { nominal: 16000, date: collectedAt.toISOString() },
       });
+
+      const contactUrl = `/mobile/collections/${correctionId}/owner-whatsapp`;
+      const contact = await app.inject({ method: 'GET', url: contactUrl });
+      expect(contact.statusCode).toBe(200);
+      expect(contact.headers['cache-control']).toBe('no-store');
+      expect(contact.json().data.owner_whatsapp).toBe(phoneC);
+      expect((await app.inject({ method: 'GET', url: contactUrl, headers: { 'x-fixture-outside-branch': '1' } })).statusCode).toBe(404);
+      expect((await app.inject({ method: 'GET', url: `/mobile/collections/${id}/owner-whatsapp` })).statusCode).toBe(404);
+      await expect(readCollectionOwnerContact(correctionId, { userId, officerId, branchId },
+        new Date(collectedAt.getTime() + 86_400_001))).rejects.toMatchObject({ code: 'CORRECTION_WINDOW_EXPIRED' });
+
+      const update = (owner_whatsapp: string, expected_owner_whatsapp = phoneC, outside = false) => app.inject({
+        method: 'POST', url: contactUrl,
+        headers: outside ? { 'x-fixture-outside-branch': '1' } : {},
+        payload: { owner_whatsapp, expected_owner_whatsapp },
+      });
+      expect((await update('bukan nomor')).statusCode).toBe(400);
+      expect((await update('085500000001', phoneC, true)).statusCode).toBe(404);
+      const confirmed = await update('+62 855-0000-0001');
+      expect(confirmed.statusCode).toBe(200);
+      expect(confirmed.json().data.owner_whatsapp).toBe('6285500000001');
+      expect((await update('085500000001')).json().data).toEqual(confirmed.json().data);
+      expect((await update('085500000009')).statusCode).toBe(409);
+      expect(await rows()).toEqual(finalRows);
+      expect(sendWhatsAppNotification).toHaveBeenCalledTimes(2);
+      expect(cancelGatewayBranchJob).toHaveBeenCalledTimes(1);
+      const audit = await db.query.activityLogs.findMany({ where: and(
+        eq(schema.activityLogs.entityId, can.id), eq(schema.activityLogs.actionType, 'CAN_OWNER_CONTACT_CORRECTED'),
+      ) });
+      expect(audit).toEqual([expect.objectContaining({
+        oldData: { owner_whatsapp_last4: phoneC.slice(-4) },
+        newData: { owner_whatsapp_last4: '0001', source_collection_id: correctionId },
+      })]);
     } finally {
       await app.close();
       await withImmutableRulesDisabled(async () => {
