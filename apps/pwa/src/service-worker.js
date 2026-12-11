@@ -7,6 +7,7 @@ self.addEventListener('install', event => {
 });
 
 self.addEventListener('message', event => {
+  if (event.origin !== self.location.origin || event.source?.type !== 'window') return;
   if (event.data?.type === 'ACTIVATE_PWA_UPDATE') event.waitUntil(self.skipWaiting());
 });
 

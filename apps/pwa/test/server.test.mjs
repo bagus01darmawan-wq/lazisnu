@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
 import { createPwaServer } from '../server.mjs';
 import { createFixture, listen } from './fixture.mjs';
@@ -42,6 +43,7 @@ test('login, profil, unggah batch, replay dan logout lewat origin PWA', async ()
 
   const tasks = await fetch(host + '/api/tasks?kind=PICKUP', { headers });
   assert.equal((await tasks.json()).data.items.length, 1);
+  assert.equal(fixture.requests.at(-1).url, '/v1/mobile/tasks?kind=PICKUP');
   const wrong = await fetch(host + '/api/tasks', { headers: { ...headers, 'X-PWA-Account': 'different' } });
   assert.equal(wrong.status, 403);
 
@@ -81,4 +83,27 @@ test('OTP memakai kontrak petugas dan token tetap di cookie HttpOnly', async () 
   assert.equal(verified.headers.getSetCookie().length, 2);
   const { data } = await verified.json();
   assert.deepEqual(Object.keys(data).sort(), ['branch_name', 'full_name', 'id', 'role']);
+});
+
+test('proxy tidak mengikuti atau meneruskan pengalihan dari backend', async (t) => {
+  const requests = [];
+  const backend = createServer((req, res) => {
+    requests.push(req.url);
+    res.writeHead(307, { Location: '/v1/auth/me' });
+    res.end();
+  });
+  t.after(() => new Promise(resolve => backend.close(resolve)));
+  const proxy = createPwaServer({ apiUrl: await listen(backend), origin });
+  t.after(() => new Promise(resolve => proxy.close(resolve)));
+  const address = await listen(proxy);
+  const response = await fetch(address + '/api/login', {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identifier: 'petugas-uji', password: 'uji-saja' }),
+    redirect: 'manual',
+  });
+  assert.equal(response.status, 502);
+  assert.equal(response.headers.has('location'), false);
+  assert.equal((await response.json()).error.code, 'BACKEND_UNAVAILABLE');
+  assert.deepEqual(requests, ['/v1/auth/login']);
 });

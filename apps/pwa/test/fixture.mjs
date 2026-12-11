@@ -48,7 +48,7 @@ export function createFixture({ freshTask = false } = {}) {
       for await (const chunk of req) chunks.push(chunk);
       input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     }
-    requests.push({ path, input });
+    requests.push({ path, url: req.url, input });
     const send = (status, body) => {
       res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(body));

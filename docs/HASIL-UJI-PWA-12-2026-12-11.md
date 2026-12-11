@@ -34,8 +34,19 @@ serta jalankan migrasi proyek terlebih dahulu. Runner tambahan dan log mentah
 sesi ini tersimpan di perangkat penguji, pada `~/codex-recovery/pwa-test.dK9r4b/`:
 `backend-pwa-account.log`, `backend-jest.log`, `pwa-native.log`,
 `browser-iphone-profile.log`, `browser-android-profile.log`, `browser-update.log`,
-`browser-office.log`, `web-tests.log`, dan `mobile-batches.log`. Tidak ada
-job CI khusus PWA yang ditambahkan atau dijalankan dalam sesi ini.
+`browser-office.log`, `web-tests.log`, dan `mobile-batches.log`. Log backend
+juga memuat uji ulang sesudah tindak lanjut PR.
+
+## Tindak lanjut Draft PR #241
+
+- Job `Test PWA` di [CI](../.github/workflows/ci.yml) menjalankan tes,
+  typecheck, dan build tanpa akses VM. Hasil job menjadi bagian dari `CI status`.
+- Proxy mempertahankan origin backend dari konfigurasi dan tidak mengikuti
+  pengalihan. Service worker hanya menerima aktivasi dari halaman satu origin.
+  Kedua perubahan dilindungi tes otomatis; penggantian worker dengan antrean
+  pending juga diuji ulang di Chromium.
+- Suite kata sandi mandiri menunggu hook audit yang masih menulis sebelum
+  menghapus fixture, tanpa mengubah perilaku audit produksi.
 
 ## Sisa penerimaan
 

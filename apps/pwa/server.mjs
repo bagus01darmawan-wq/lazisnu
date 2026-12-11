@@ -1,4 +1,5 @@
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { constants } from 'node:fs';
 import { access, readFile } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
@@ -183,6 +184,7 @@ export function createPwaServer({
     }
   }
 
+  const connectUpstream = upstream.protocol === 'https:' ? httpsRequest : httpRequest;
   const secure = publicOrigin.protocol === 'https:' ? '; Secure' : '';
   function cookie(name, token, ttl) {
     return name + '=' + token + '; Path=/api; HttpOnly; SameSite=Strict; Max-Age=' + ttl + secure;
@@ -212,17 +214,34 @@ export function createPwaServer({
     ]);
   }
 
-  async function requestUpstream(route, { method = 'GET', body, token } = {}) {
+  async function requestUpstream(route, { method = 'GET', body, token, search = '' } = {}) {
     try {
       const headers = { Accept: 'application/json' };
       if (token) headers.Authorization = 'Bearer ' + token;
-      if (body !== undefined) headers['Content-Type'] = 'application/json';
-      const response = await fetch(new URL(route, upstream), {
-        method, headers, redirect: 'error',
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(route.endsWith('/pdf') ? 30000 : 12000),
+      const payload = body === undefined ? undefined : JSON.stringify(body);
+      if (payload !== undefined) {
+        headers['Content-Type'] = 'application/json';
+        headers['Content-Length'] = Buffer.byteLength(payload);
+      }
+      // Only the configured origin controls the connection. The allowlisted
+      // route and query are sent as the HTTP request path, never resolved as a URL.
+      const response = await new Promise((resolve, reject) => {
+        const outgoing = connectUpstream(upstream, {
+          method, headers, path: route + search,
+          signal: AbortSignal.timeout(route.endsWith('/pdf') ? 30000 : 12000),
+        }, resolve);
+        outgoing.once('error', reject);
+        outgoing.end(payload);
       });
-      return { status: response.status, body: await response.json() };
+      // The proxy must not follow backend redirects or forward them to clients.
+      if (response.statusCode >= 300 && response.statusCode < 400) {
+        response.destroy();
+        throw new Error('Unexpected backend redirect');
+      }
+      response.setEncoding('utf8');
+      let text = '';
+      for await (const chunk of response) text += chunk;
+      return { status: response.statusCode, body: JSON.parse(text) };
     } catch {
       throw new RequestError(502, 'BACKEND_UNAVAILABLE', 'Server Lazisnu belum dapat dihubungi.');
     }
@@ -294,7 +313,7 @@ export function createPwaServer({
       return send(response, result.status, result.body);
     }
 
-    const status = await requestUpstream('/v1/auth/password/status?include_otp_phone=1', { token });
+    const status = await requestUpstream('/v1/auth/password/status', { token, search: '?include_otp_phone=1' });
     if (!status.body.success) return send(response, status.status, status.body);
     const { password_set, password_set_at, otp_phone } = status.body.data;
     const phone = typeof otp_phone === 'string' && /^[0-9]{10,15}$/.test(otp_phone) ? otp_phone : null;
@@ -396,7 +415,7 @@ export function createPwaServer({
       if (admin && method === 'POST' && Object.keys(body).length > 0) {
         throw new RequestError(400, 'INVALID_REQUEST', 'Persetujuan tugas hanya menerima permintaan tanpa parameter tambahan.');
       }
-      const result = await requestUpstream(target + url.search, { method, body, token: tokens.access });
+      const result = await requestUpstream(target, { method, body, token: tokens.access, search: url.search });
       return send(response, result.status, result.body);
     } catch (error) {
       if (response.headersSent || response.destroyed) return;
