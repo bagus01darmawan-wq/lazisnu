@@ -218,6 +218,13 @@
       "when": 1796927231000,
       "tag": "0031_gw18_unique_fcm_token",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796990000000,
+      "tag": "0032_assignments_skip_operation",
+      "breakpoints": true
     }
   ]
 }

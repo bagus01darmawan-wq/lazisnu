@@ -156,7 +156,12 @@ export const skipAssignmentSchema = z.object({
     'OTHER',
   ]).optional(),
   notes: z.string().max(255).optional(),
-}).strict();
+  operation_id: z.string().uuid().optional(),
+  assignment_updated_at: z.string().datetime().optional(),
+}).strict().refine(body => body.operation_id === undefined
+  ? body.assignment_updated_at === undefined
+  : body.assignment_updated_at !== undefined && body.reason_code !== undefined,
+{ message: 'Operasi Tidak Dijemput memerlukan ID operasi, revisi tugas dan alasan.' });
 
 /**
  * C1-T5: upacara co-sign. signer_id SELALU pemilik sesi (bukan body —

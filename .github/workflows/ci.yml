@@ -85,6 +85,7 @@ jobs:
       web: ${{ steps.decide.outputs.web }}
       mobile: ${{ steps.decide.outputs.mobile }}
       mobile_code: ${{ steps.decide.outputs.mobile_code }}
+      pwa: ${{ steps.decide.outputs.pwa }}
       infra: ${{ steps.decide.outputs.infra }}
       # Apakah ada berkas kode yang benar-benar berubah? Dipakai job
       # `ci-status` supaya ia menolak melaporkan hijau ketika seluruh job
@@ -151,6 +152,12 @@ jobs:
             mobile_code:
               - 'apps/mobile/**'
               - 'packages/shared-types/**'
+            pwa:
+              - 'apps/pwa/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'patches/**'
             infra:
               - 'docker-compose*.yml'
               - 'nginx/**'
@@ -171,17 +178,18 @@ jobs:
           F_WEB: ${{ steps.filter.outputs.web }}
           F_MOBILE: ${{ steps.filter.outputs.mobile }}
           F_MOBILE_CODE: ${{ steps.filter.outputs.mobile_code }}
+          F_PWA: ${{ steps.filter.outputs.pwa }}
           F_INFRA: ${{ steps.filter.outputs.infra }}
         run: |
           set -euo pipefail
           emit() { echo "$1=$2" >> "$GITHUB_OUTPUT"; }
           semua_berubah() {
-            emit backend true; emit web true; emit mobile true; emit mobile_code true; emit infra true; emit code true
+            emit backend true; emit web true; emit mobile true; emit mobile_code true; emit pwa true; emit infra true; emit code true
           }
 
           # Filter tidak dijalankan (workflow_dispatch / ref tag dari
           # release.yml): filter path tidak relevan → jalankan semua.
-          if [ "$FILTER" != "success" ] || [ -z "$F_BACKEND" ]; then
+          if [ "$FILTER" != "success" ] || [ -z "$F_BACKEND" ] || [ -z "$F_PWA" ]; then
             echo "Filter path tidak dijalankan — semua area dianggap berubah."
             semua_berubah
             exit 0
@@ -202,12 +210,12 @@ jobs:
           while IFS= read -r f; do
             [ -n "$f" ] || continue
             case "$f" in
-              apps/*|packages/*|scripts/*|nginx/*|prometheus/*|.github/workflows/*|docker-compose*.yml|pnpm-lock.yaml|pnpm-workspace.yaml)
+              apps/*|packages/*|scripts/*|nginx/*|prometheus/*|.github/workflows/*|docker-compose*.yml|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|patches/*)
                 code=true ;;
             esac
           done <<< "$changed"
 
-          if [ "$F_BACKEND" = "false" ] && [ "$F_WEB" = "false" ] && [ "$F_MOBILE" = "false" ] && [ "$F_INFRA" = "false" ]; then
+          if [ "$F_BACKEND" = "false" ] && [ "$F_WEB" = "false" ] && [ "$F_MOBILE" = "false" ] && [ "$F_PWA" = "false" ] && [ "$F_INFRA" = "false" ]; then
             if [ "$diff_ok" = "0" ]; then
               echo "::warning::Diff tidak bisa diverifikasi (base '$BASE' tidak tersedia di clone). Semua area dipaksa berubah demi keamanan."
               semua_berubah
@@ -224,7 +232,8 @@ jobs:
           emit web     "$F_WEB"
           emit mobile  "$F_MOBILE"
           emit mobile_code "$F_MOBILE_CODE"
-          emit infra   "$F_INFRA"
+          emit pwa      "$F_PWA"
+          emit infra    "$F_INFRA"
           emit code    "$code"
 
   # ─── Gerbang mutu: install, build shared types, lint, format, typecheck ───
@@ -454,6 +463,31 @@ jobs:
       - name: Unit test + render test
         run: pnpm --filter web run test
 
+  # ─── PWA: cek mandiri, tanpa akses VM atau publikasi image ────────────────
+  test-pwa:
+    name: Test PWA (unit · typecheck · build)
+    needs: changes
+    if: needs.changes.outputs.pwa == 'true' || needs.changes.outputs.infra == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.33.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+      - name: Install PWA dependencies
+        run: pnpm --filter @lazisnu/pwa install --frozen-lockfile
+      - name: Test PWA
+        run: pnpm --filter @lazisnu/pwa test
+      - name: Typecheck PWA
+        run: pnpm --filter @lazisnu/pwa typecheck
+      - name: Build PWA
+        run: pnpm --filter @lazisnu/pwa build
+
   # ─── Mobile: verifikasi Gradle debug APK ─────────────────────────────────
   build-android-debug:
     name: Build Android Debug (APK verification)
@@ -603,7 +637,7 @@ jobs:
   # (transisi hangat, boleh dihapus setelah beberapa minggu).
   build-image:
     name: Build & push Docker images (${{ matrix.name }})
-    needs: [changes, verify, test-backend, test-mobile, test-web]
+    needs: [changes, verify, test-backend, test-mobile, test-web, test-pwa]
     # always() + !cancelled() supaya job ini tetap dievaluasi meski job test
     # di-skip (mis. hanya mobile yang berubah) — tanpa ini job ikut ter-skip.
     if: >-
@@ -612,6 +646,8 @@ jobs:
       needs.test-backend.result != 'failure' &&
       needs.test-mobile.result != 'failure' &&
       needs.test-web.result != 'failure' &&
+      ((needs.changes.outputs.pwa != 'true' && needs.changes.outputs.infra != 'true') ||
+       needs.test-pwa.result == 'success') &&
       (github.event_name == 'workflow_dispatch' ||
        (github.event_name == 'push' &&
         (needs.changes.outputs.backend == 'true' ||
@@ -991,7 +1027,7 @@ jobs:
     # "Semua job relevan lolos" padahal build Android gagal. Run tetap merah
     # (job yang gagal mewarnai run), tapi gerbang agregatnya menyesatkan —
     # persis jenis hijau palsu yang job ini dibuat untuk mencegah.
-    needs: [changes, verify, test-backend, test-mobile, test-web, build-image, build-android-debug, build-staging-apk]
+    needs: [changes, verify, test-backend, test-mobile, test-web, test-pwa, build-image, build-android-debug, build-staging-apk]
     if: always() && !cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1004,6 +1040,8 @@ jobs:
           R_TEST_BACKEND: ${{ needs.test-backend.result }}
           R_TEST_MOBILE: ${{ needs.test-mobile.result }}
           R_TEST_WEB: ${{ needs.test-web.result }}
+          R_TEST_PWA: ${{ needs.test-pwa.result }}
+          PWA_TEST_REQUIRED: ${{ needs.changes.outputs.pwa == 'true' || needs.changes.outputs.infra == 'true' }}
           R_BUILD_IMAGE: ${{ needs.build-image.result }}
           R_BUILD_ANDROID_DEBUG: ${{ needs.build-android-debug.result }}
           R_BUILD_STAGING_APK: ${{ needs.build-staging-apk.result }}
@@ -1014,6 +1052,7 @@ jobs:
           echo "test-backend  : $R_TEST_BACKEND"
           echo "test-mobile   : $R_TEST_MOBILE"
           echo "test-web      : $R_TEST_WEB"
+          echo "test-pwa      : $R_TEST_PWA"
           echo "build-image   : $R_BUILD_IMAGE"
           echo "build-android : $R_BUILD_ANDROID_DEBUG"
           echo "build-staging : $R_BUILD_STAGING_APK"
@@ -1023,8 +1062,8 @@ jobs:
           # `skipped` sengaja lolos: job dibatasi filter path (APK hanya jalan
           # bila mobile berubah), jadi skipped adalah keadaan normal. Yang
           # dihitung gagal hanya failure/cancelled.
-          for r in "$R_VERIFY" "$R_TEST_BACKEND" "$R_TEST_MOBILE" "$R_TEST_WEB" "$R_BUILD_IMAGE" \
-                   "$R_BUILD_ANDROID_DEBUG" "$R_BUILD_STAGING_APK"; do
+          for r in "$R_VERIFY" "$R_TEST_BACKEND" "$R_TEST_MOBILE" "$R_TEST_WEB" "$R_TEST_PWA" \
+                   "$R_BUILD_IMAGE" "$R_BUILD_ANDROID_DEBUG" "$R_BUILD_STAGING_APK"; do
             if [ "$r" = "failure" ] || [ "$r" = "cancelled" ]; then
               gagal=1
             fi
@@ -1037,12 +1076,17 @@ jobs:
             gagal=1
           fi
 
+          if [ "$PWA_TEST_REQUIRED" = "true" ] && [ "$R_TEST_PWA" != "success" ]; then
+            echo "::error::Job Test PWA wajib lulus untuk perubahan PWA atau infrastruktur."
+            gagal=1
+          fi
+
           # Penjaga hijau palsu: ada kode yang berubah, tetapi tidak satu pun
           # job gerbang benar-benar dijalankan.
           if [ "$CODE_CHANGED" = "true" ] &&
              [ "$R_VERIFY" = "skipped" ] && [ "$R_TEST_BACKEND" = "skipped" ] &&
              [ "$R_TEST_MOBILE" = "skipped" ] && [ "$R_TEST_WEB" = "skipped" ] &&
-             [ "$R_BUILD_IMAGE" = "skipped" ]; then
+             [ "$R_TEST_PWA" = "skipped" ] && [ "$R_BUILD_IMAGE" = "skipped" ]; then
             echo "::error::Kode berubah tetapi SELURUH job gerbang ter-skip. Deteksi area kemungkinan salah — pipeline tidak boleh dilaporkan hijau."
             gagal=1
           fi
