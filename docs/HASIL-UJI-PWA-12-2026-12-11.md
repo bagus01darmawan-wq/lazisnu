@@ -1,0 +1,51 @@
+# Hasil PWA-12 — uji lokal, 11 Desember 2026
+
+**Status: lulus untuk cakupan lokal di bawah; penerimaan perangkat dan staging belum dijalankan.**
+Diuji dari perubahan worktree `feat/pwa-petugas` (basis `staging` `91e4b49`)
+di Termux native, tanpa menjalankan kembali Ubuntu PRoot. Semua akun, kaleng,
+nominal dan OTP uji bersifat sintetis. VM, staging, produksi, WhatsApp dan
+penyimpanan PDF eksternal tidak dipakai.
+
+| Cakupan | Bukti lokal |
+| --- | --- |
+| Build dan tipe | Build Vite dan TypeScript PWA, build shared-types, serta typecheck backend lulus. |
+| PWA-02/03/04/07 | 7 tes PWA lulus: proxy sesi dan OTP, login/refresh/logout, pembatasan peran/origin, isolasi antrean per identitas, ACK parsial, Rp0 dan masa berlaku sesi offline. |
+| PWA-05/06/07 | Chromium 158 native dengan profil iPhone 13 dan Pixel 7 membuka deep link, memuat tugas, scan foto QR dan kamera sintetis, serta menerima kode manual. Penjemputan Rp15.000 bertahan setelah halaman ditutup dan dibuka lagi saat offline, lalu mendapat satu ACK setelah online. Beranda dan statistik tanggal diuji pada profil iPhone: Rp0 di hari lain dan Rp15.000 di hari kejadian. Backend browser adalah fixture. |
+| PWA-11 | Manifest `standalone` dan service worker aktif. Pembaruan worker dipicu dengan versi cache baru saat antrean belum terkirim; setelah reload antrean masih ada dan dapat disinkronkan. Ini bukan uji pemasangan dari Layar Utama. |
+| PWA-03, PWA-07, PWA-08 | Smoke API PWA → Fastify → PostgreSQL 18 dan Redis lokal. Refresh lulus; status sandi memakai nomor petugas yang ditutupi; perangkat saat ini ditandai; cabut satu/semua sesi lain bekerja. OTP sintetis salah dan replay ditolak; OTP yang benar mengubah sandi tanpa mengirim WhatsApp. Proposal kosong, `PENDING`, `APPROVED`, dan `REJECTED` terbaca dari PostgreSQL; tiga status juga tampil di detail tugas browser. Batch dengan satu tugas sah Rp0 dan satu tugas tidak valid memberi ACK parsial; replay mengembalikan ID yang sama dan database hanya memuat satu catatan. |
+| PWA-09/10 | Chromium dengan fixture: petugas dan keuangan menandatangani BA secara berurutan dari dua sesi. UI membaca versi BA dan menampilkan tautan untuk status final sintetis. Staf Pengumpulan menyetujui draf; rekap Admin Ranting dan MWC tampil dan deep link persetujuan ditolak bagi peran admin. Finalisasi, pembentukan PDF dan aturan lintas wilayah di backend nyata **belum** dibuktikan oleh fixture ini. |
+| Regresi | Backend terfokus: 4 suite / 30 tes lulus (auth, refresh, statistik rentang, konfirmasi commit koleksi). Web admin: 20 suite / 90 tes lulus. Unit/regresi React Native: 50 suite / 359 tes lulus setelah dibagi menjadi sembilan proses; satu proses sebelumnya kehabisan heap Termux. Ini bukan uji APK terpasang. |
+
+## Menjalankan kembali
+
+Dari workspace dengan dependensi native yang cocok:
+
+```sh
+pnpm --filter @lazisnu/pwa test
+pnpm --filter @lazisnu/pwa typecheck
+pnpm --filter @lazisnu/pwa build
+pnpm --filter @lazisnu/shared-types build
+pnpm --filter lazisnu-backend typecheck
+pnpm --filter web test --maxWorkers=1
+```
+
+Gunakan suite backend terfokus dengan PostgreSQL dan Redis uji terisolasi,
+serta jalankan migrasi proyek terlebih dahulu. Runner tambahan dan log mentah
+sesi ini tersimpan di perangkat penguji, pada `~/codex-recovery/pwa-test.dK9r4b/`:
+`backend-pwa-account.log`, `backend-jest.log`, `pwa-native.log`,
+`browser-iphone-profile.log`, `browser-android-profile.log`, `browser-update.log`,
+`browser-office.log`, `web-tests.log`, dan `mobile-batches.log`. Tidak ada
+job CI khusus PWA yang ditambahkan atau dijalankan dalam sesi ini.
+
+## Sisa penerimaan
+
+1. **Prioritas iPhone nyata:** Safari dan aplikasi dari Layar Utama, kamera
+   fisik dan izin ditolak, mode pesawat, tutup aplikasi, lalu buka ulang dan
+   sinkronkan. Profil Chromium iPhone 13 bukan Safari; WebKit di percobaan
+   PRoot sebelumnya crash, sehingga tidak memberi bukti penerimaan.
+2. **Chrome Android fisik:** uji pemasangan dan siklus offline pada perangkat.
+3. **Staging HTTPS saat VM aktif:** buktikan alur BA dengan finalisasi nyata,
+   akses lintas wilayah, PDF dan rollback; uji OTP WhatsApp serta Web Push
+   bila masuk paket rilis. Jalankan matriks yang belum teruji mendalam,
+   termasuk koreksi offline PWA, kunjungan/skip/reopen, perubahan periode,
+   perpindahan penugasan, konflik perangkat, aksesibilitas serta kinerja.

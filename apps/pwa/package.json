@@ -1,0 +1,26 @@
+{
+  "name": "@lazisnu/pwa",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "start": "node server.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs",
+    "demo": "node test/demo.mjs"
+  },
+  "dependencies": {
+    "jsqr": "1.4.0",
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "fake-indexeddb": "^6.2.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.7"
+  }
+}

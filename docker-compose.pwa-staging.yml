@@ -1,0 +1,19 @@
+name: lazisnu-pwa-staging
+
+services:
+  pwa-staging:
+    image: "${PWA_STAGING_IMAGE:?Isi PWA_STAGING_IMAGE dengan image PWA staging}"
+    restart: unless-stopped
+    environment:
+      PWA_ORIGIN: "${PWA_STAGING_ORIGIN:?Isi PWA_STAGING_ORIGIN dengan origin HTTPS PWA staging}"
+      LAZISNU_API_URL: https://staging-api.lazisnu.site
+    networks: [lazisnu_default]
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  lazisnu_default:
+    external: true

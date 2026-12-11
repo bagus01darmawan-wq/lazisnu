@@ -25,6 +25,7 @@ export interface SessionData {
   id: string;
   userId: string;
   jti: string;
+  deviceId: string | null;
   deviceLabel: string | null;
   userAgent: string | null;
   ipAddress: string | null;
@@ -62,6 +63,7 @@ export async function getUserSessions(userId: string): Promise<SessionData[]> {
       id: r.id,
       userId: r.userId,
       jti: r.jti,
+      deviceId: r.deviceId,
       deviceLabel: r.deviceLabel,
       userAgent: r.userAgent,
       ipAddress: r.ipAddress,
