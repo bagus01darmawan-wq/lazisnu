@@ -1028,6 +1028,61 @@ export async function tasksRoutes(fastify: FastifyInstance) {
     }
   });
 
+  // Detail kontak hanya untuk tugas aktif milik petugas; tidak dipakai oleh cache PWA.
+  fastify.get('/assignments/:id/can-details', async (request: FastifyRequest, reply: FastifyReply) => {
+    reply.header('Cache-Control', 'no-store');
+    try {
+      const { id } = request.params as { id: string };
+      const user = request.currentUser!;
+      if (user.role !== 'PETUGAS' || !user.officerId) {
+        return sendError(reply, 403, 'FORBIDDEN', 'Bukan akun petugas');
+      }
+      if (!z.string().uuid().safeParse(id).success) {
+        return sendError(reply, 400, 'VALIDATION_ERROR', 'ID tugas tidak valid');
+      }
+
+      const assignment = await db.query.assignments.findFirst({
+        where: and(eq(schema.assignments.id, id), eq(schema.assignments.officerId, user.officerId),
+          eq(schema.assignments.status, 'ACTIVE')),
+        columns: { canId: true },
+        with: {
+          officer: { columns: { userId: true, isActive: true, branchId: true } },
+          can: {
+            columns: { branchId: true, isActive: true, qrCode: true, ownerWhatsapp: true, ownerAddress: true, rt: true, rw: true },
+            with: {
+              collections: {
+                columns: { nominal: true, collectedAt: true },
+                where: eq(schema.collections.syncStatus, 'COMPLETED'),
+                orderBy: [desc(schema.collections.collectedAt), desc(schema.collections.submitSequence), desc(schema.collections.id)],
+                limit: 1,
+              },
+            },
+          },
+        },
+      });
+      const can = assignment?.can;
+      if (!assignment || !can?.isActive || !assignment.officer?.isActive || assignment.officer.userId !== user.userId
+        || assignment.officer.branchId !== can.branchId) {
+        return sendError(reply, 404, 'ASSIGNMENT_NOT_FOUND', 'Detail tugas aktif tidak tersedia');
+      }
+      await assertCanAccess(user, can);
+      const last = can.collections[0];
+      return sendSuccess(reply, {
+        assignment_id: id,
+        can_id: assignment.canId,
+        qr_code: can.qrCode,
+        owner_whatsapp: can.ownerWhatsapp,
+        owner_address: can.ownerAddress,
+        rt: can.rt,
+        rw: can.rw,
+        last_collection: last ? { nominal: Number(last.nominal), date: last.collectedAt } : null,
+      });
+    } catch (error: unknown) {
+      if (isAppError(error)) return sendError(reply, error.statusCode, error.code, error.message);
+      return sendInternalError(reply, error, fastify.log);
+    }
+  });
+
   // GET /mobile/assignments/:id/proposal-status
   //
   // Status usulan kondisi terbaru untuk kaleng pada satu assignment milik

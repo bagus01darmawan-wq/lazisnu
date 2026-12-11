@@ -5,6 +5,7 @@ import type { DateRange, RangeStats } from './dashboard-api.ts';
 import { failureMessage, rupiah, time } from './domain.ts';
 import type { DashboardSnapshot } from './domain.ts';
 import { formatPeriod } from './period-controls.tsx';
+import { PeriodReminders } from './period-reminders.tsx';
 import { storage } from './storage.ts';
 
 const jakartaDate = new Intl.DateTimeFormat('id-ID', {
@@ -146,11 +147,12 @@ export function RangePage({ account, offline, revision, onBack }: {
 }
 
 export function DashboardPage({ account, offline, syncing, ready, revision, period, pickupCount, visitCount,
-  onTasks, onRange }: {
+  onTasks, onRange, onSetoran }: {
   account: string; offline: boolean; syncing: boolean; ready: boolean; revision: number; period?: string;
   pickupCount: number; visitCount: number;
   onTasks: (kind: 'PICKUP' | 'VISIT') => void;
   onRange: () => void;
+  onSetoran: () => void;
 }) {
   const [snapshot, setSnapshot] = useState<DashboardSnapshot>();
   const [summaryRange, setSummaryRange] = useState<'today' | 'week'>('today');
@@ -202,6 +204,9 @@ export function DashboardPage({ account, offline, syncing, ready, revision, peri
       </div>
       {offline && <p className="notice">{snapshot ? 'Menampilkan ringkasan server yang tersimpan.' : 'Sambungkan internet untuk memuat ringkasan pertama.'}</p>}
       {error && <p className="alert" role="alert">{error}</p>}
+      {!offline && !syncing && ready && period && (
+        <PeriodReminders key={period} account={account} period={period} revision={revision} onSetoran={onSetoran} />
+      )}
       {snapshot && stats ? (
         <>
           <section className="panel dashboard-total" aria-labelledby="dashboard-infak-title">

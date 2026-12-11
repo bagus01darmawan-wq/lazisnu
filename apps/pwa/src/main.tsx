@@ -623,7 +623,7 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
                 <>
                   <DashboardPage account={account} offline={!online} ready={ready} syncing={working} revision={historyRevision}
                     period={period} pickupCount={pickups.length} visitCount={visitTasks.length} onTasks={showTaskList}
-                    onRange={() => setShowRange(true)} />
+                    onRange={() => setShowRange(true)} onSetoran={() => setTab('Setoran')} />
                   <InstallGuide />
                 </>
               )

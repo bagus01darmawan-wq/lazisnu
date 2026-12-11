@@ -45,6 +45,16 @@ export interface Task {
   period: string;
 }
 
+// Detail online; sengaja terpisah dari Task dan HistoryItem yang disimpan offline.
+export interface CanDetails {
+  qr_code?: string | null;
+  owner_whatsapp?: string | null;
+  owner_address?: string | null;
+  rt?: string | null;
+  rw?: string | null;
+  last_collection?: { nominal: number; date: string } | null;
+}
+
 export interface CollectionStats {
   collected: number;
   total_nominal: number;

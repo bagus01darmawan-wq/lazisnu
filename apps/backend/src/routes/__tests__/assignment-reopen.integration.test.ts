@@ -147,6 +147,7 @@ describe('POST /mobile/assignments/:id/reopen', () => {
         dukuhId: IDS.dukuh,
         ownerName: 'Warga Reopen 3',
         ownerWhatsapp: `6289903${TAG}`,
+        ownerAddress: 'Alamat sintetis untuk uji detail',
         rt: '001',
         rw: '001',
         condition: 'AKTIF',
@@ -308,6 +309,32 @@ describe('POST /mobile/assignments/:id/reopen', () => {
     expect(res.json().error.code).toBe('ASSIGNMENT_NOT_REOPENABLE');
   });
 
+  it('detail kaleng hanya tampil pada tugas aktif milik petugas aktif', async () => {
+    const app = await getApp();
+    const active = await db.query.assignments.findFirst({ where: eq(schema.assignments.canId, IDS.canActive) });
+    if (!active) throw new Error('Fixture tugas aktif tidak ditemukan');
+    const read = (id: string, jwt: string) => app.inject({
+      method: 'GET', url: `/v1/mobile/assignments/${id}/can-details`, headers: { authorization: `Bearer ${jwt}` },
+    });
+
+    const allowed = await read(active.id, token);
+    expect(allowed.statusCode).toBe(200);
+    expect(allowed.headers['cache-control']).toBe('no-store');
+    expect(allowed.json().data).toEqual({
+      assignment_id: active.id, can_id: IDS.canActive, qr_code: null, owner_whatsapp: `6289903${TAG}`,
+      owner_address: 'Alamat sintetis untuk uji detail', rt: '001', rw: '001', last_collection: null,
+    });
+    const denied = await read(active.id, otherToken);
+    expect(denied.statusCode).toBe(404);
+    expect(denied.json()).not.toHaveProperty('data');
+    await db.update(schema.officers).set({ isActive: false }).where(eq(schema.officers.id, IDS.officer));
+    try {
+      expect((await read(active.id, token)).statusCode).toBe(404);
+    } finally {
+      await db.update(schema.officers).set({ isActive: true }).where(eq(schema.officers.id, IDS.officer));
+    }
+  });
+
   it('ACK operasi Tidak Dijemput tetap sama saat replay, tetapi replay tidak menutup tugas yang dibuka kembali', async () => {
     const app = await getApp();
     const task = await db.query.assignments.findFirst({ where: eq(schema.assignments.canId, IDS.canActive) });
@@ -335,6 +362,9 @@ describe('POST /mobile/assignments/:id/reopen', () => {
     const applied = await db.query.assignments.findFirst({ where: eq(schema.assignments.id, task.id) });
     expect(applied?.skipOperationId).toBe(payload.operation_id);
     expect(applied?.updatedAt.getTime()).toBeGreaterThan(task.updatedAt.getTime());
+    const closedDetails = await app.inject({ method: 'GET', url: url + '/can-details', headers: { authorization: `Bearer ${token}` } });
+    expect(closedDetails.statusCode).toBe(404);
+    expect(closedDetails.json()).not.toHaveProperty('data');
 
     const replays = await Promise.all([skip(token), skip(token)]);
     for (const reply of replays) {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { OnlineTaskCanDetails } from './can-details.tsx';
 import { api } from './api.ts';
 import type { ConditionProposal } from './api.ts';
 import { failureMessage, skipReasons, time, visitOutcomes } from './domain.ts';
@@ -128,6 +129,8 @@ export function TaskDetail({ account, task, online, onBack, onCollect, onVisit, 
       }}>‹ Kembali</button>
       <h1 id="field-task-title">{visit ? 'Kunjungan kaleng nonaktif' : skip ? 'Tandai tidak dijemput' : 'Detail penjemputan'}</h1>
       <TaskContext task={task} />
+      {!skip && (online ? <OnlineTaskCanDetails account={account} task={task} />
+        : <p className="muted">Kontak, alamat, dan penjemputan terakhir hanya tersedia saat terhubung.</p>)}
       {!skip && <ProposalStatus account={account} task={task} online={online} />}
       {visit ? (
         <div className="field-actions">

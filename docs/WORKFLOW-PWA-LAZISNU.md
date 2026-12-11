@@ -23,12 +23,12 @@ uji Safari di iPhone nyata atau staging HTTPS.
 tersedia. Aktivasi staging HTTPS (PWA-13) dan uji perangkat fisik
 (PWA-12) tertahan; pilot (PWA-14) belum dapat dimulai.
 
-**PWA-12 lokal — review ulang lulus untuk cakupan prioritas.** Migrasi
-`0032`, replay setelah respons hilang, pemulihan per catatan, dan upgrade
-IndexedDB v4→v5 diuji ulang. Lihat [hasil review ulang](HASIL-UJI-PWA-12-2026-12-11.md#review-ulang-antrean-dan-migrasi)
-dan [Draft PR #241](https://github.com/bagus01darmawan-wq/lazisnu/pull/241).
-CI hanya membuktikan commit yang sudah ada di PR; perubahan lokal masih
-perlu dijalankan di CI branch fitur, tanpa deploy atau merge.
+**PWA-12 lokal dan CI — Prioritas 1 lulus.** Migrasi `0032`, replay setelah
+respons hilang, pemulihan per catatan, dan upgrade IndexedDB v4→v5 diuji ulang.
+[CI Draft PR #241](https://github.com/bagus01darmawan-wq/lazisnu/actions/runs/48834624590)
+lulus pada `c3771c8` tanpa deploy atau merge. Uji penerimaan Safari/iPhone
+fisik dilewati pada putaran ini; hasil CI bukan bukti penerimaan perangkat.
+Lihat [hasil review ulang](HASIL-UJI-PWA-12-2026-12-11.md#review-ulang-antrean-dan-migrasi).
 
 ## Tujuan dan keputusan awal
 
@@ -101,6 +101,16 @@ tanpa tombol kirim ulang atau hapus. Build, typecheck, 14 tes PWA,
 upgrade IndexedDB v4→v5 dengan antrean dari semua jenis yang sudah ada di v4,
 respons hilang, replay, revisi kedaluwarsa, petugas tidak aktif, dan tugas
 yang sudah dibuka kembali. Uji iPhone fisik dan staging belum dijalankan.
+
+**Status Prioritas 2 (PWA-05/08/09):** detail tugas penjemputan/kunjungan
+menampilkan kontak, alamat dan penjemputan terakhir untuk tugas aktif yang
+masih dalam cakupan petugas. Riwayat penjemputan menampilkan detail kaleng
+dari respons riwayat milik petugas. Beranda menampilkan pengingat toleransi
+dari kalender server dan pengingat tanda tangan periode aksi dengan pintasan
+ke Setoran. Tanggal bersifat informatif, bukan kunci aksi. Kontak, alamat,
+penjemputan terakhir di detail tugas, dan status pengingat baru hanya
+tersedia saat online; IndexedDB tetap menyimpan data tugas, angka riwayat,
+dan antrean minimum. Tidak ada perubahan skema IndexedDB untuk Prioritas 2.
 
 **Dependensi rilis:** terapkan migrasi backend `0032_assignments_skip_operation`
 dan rilis backend yang mengembalikan `updated_at` tugas serta ACK
@@ -370,7 +380,7 @@ Rujukan kode untuk kontrak batch, koreksi, dan ACK. [Skema mobile](../apps/backe
 | Pengelolaan akun | `/v1/auth/password/status`, `password`, `sessions`, dan `sessions/:id` |
 | Usulan kondisi | `/v1/mobile/assignments/:id/proposal-status` |
 | Beranda dan statistik | `/v1/mobile/dashboard`, `tasks/stats-range`, `period-context`, `period-info` |
-| Tugas dan kaleng | `/v1/mobile/tasks`, `scan/:qrCode`, `cans/:canId/ensure-assignment`, jalur kunjungan, skip/reopen, dan penutupan periode |
+| Tugas dan kaleng | `/v1/mobile/tasks`, `scan/:qrCode`, `assignments/:id/can-details` (detail online tugas aktif petugas sendiri), `cans/:canId/ensure-assignment`, jalur kunjungan, skip/reopen, dan penutupan periode |
 | Transaksi | `/v1/mobile/collections` untuk hasil kunjungan isi, `collections/batch` untuk penjemputan biasa, `collections/:id/resubmit`, `history`, `sync/status` |
 | Kunjungan dan penutupan | `/v1/mobile/cans/:canId/visits`, `visits`, `assignments/:id/skip`, `assignments/:id/reopen`, `periods/complete` |
 | Setoran dan BA | `/v1/mobile/submissions` dan rute tanda tangan, countersign, finalisasi, reopen, BA, PDF, serta versi dokumen di bawahnya |

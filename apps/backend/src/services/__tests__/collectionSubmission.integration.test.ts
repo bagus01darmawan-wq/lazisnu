@@ -6,6 +6,7 @@ import { ErrorCode } from '../../utils/errorCatalog';
 import Fastify from 'fastify';
 import { collectionsRoutes } from '../../routes/mobile/collections';
 import { syncRoutes } from '../../routes/mobile/sync';
+import { tasksRoutes } from '../../routes/mobile/tasks';
 import { currentOperationalPeriod } from '../../utils/operationalTimeZone';
 import { sendWhatsAppNotification } from '../whatsapp';
 import { cancelGatewayBranchJob } from '../gatewayDeliveryStatus';
@@ -348,10 +349,11 @@ describe('Collection Submission Integration Test', () => {
         officerId, canId: can.id, periodYear: period.year, periodMonth: period.month, status: 'ACTIVE',
       }).returning();
       app.addHook('onRequest', async request => {
-        request.currentUser = { userId, officerId, role: 'PETUGAS' };
+        request.currentUser = { userId, officerId, role: 'PETUGAS', branchId };
       });
       await app.register(syncRoutes, { prefix: '/mobile' });
       await app.register(collectionsRoutes, { prefix: '/mobile' });
+      await app.register(tasksRoutes, { prefix: '/mobile' });
 
       // Payload dari perangkat dibuat saat profil masih A. Ia tidak membawa nomor tujuan.
       const item = {
@@ -414,6 +416,18 @@ describe('Collection Submission Integration Test', () => {
       expect(sendWhatsAppNotification).toHaveBeenNthCalledWith(2, phoneC, 'Profil C', 16000,
         expect.any(String), expect.objectContaining({ collectionId: correctionId, isResubmit: true }));
       expect(cancelGatewayBranchJob).toHaveBeenCalledWith(branchId, `test-collection-${id}`);
+
+      // Tugas baru pada kaleng yang sama membaca profil kini dan nominal versi terakhir, bukan versi asli.
+      const next = new Date(period.year, period.month, 1);
+      const [newTask] = await db.insert(schema.assignments).values({
+        officerId, canId: can.id, periodYear: next.getFullYear(), periodMonth: next.getMonth() + 1, status: 'ACTIVE',
+      }).returning({ id: schema.assignments.id });
+      const details = await app.inject({ method: 'GET', url: `/mobile/assignments/${newTask.id}/can-details` });
+      expect(details.statusCode).toBe(200);
+      expect(details.json().data).toMatchObject({
+        owner_whatsapp: phoneC,
+        last_collection: { nominal: 16000, date: collectedAt.toISOString() },
+      });
     } finally {
       await app.close();
       await withImmutableRulesDisabled(async () => {

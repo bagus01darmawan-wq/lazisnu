@@ -44,6 +44,13 @@ test('login, profil, unggah batch, replay dan logout lewat origin PWA', async ()
   const tasks = await fetch(host + '/api/tasks?kind=PICKUP', { headers });
   assert.equal((await tasks.json()).data.items.length, 1);
   assert.equal(fixture.requests.at(-1).url, '/v1/mobile/tasks?kind=PICKUP');
+  const details = await fetch(host + '/api/assignments/' + fixture.task.id + '/can-details', { headers });
+  assert.equal(details.status, 200);
+  assert.equal(details.headers.get('cache-control'), 'no-store');
+  assert.equal((await details.json()).data.owner_address, fixture.task.owner_address);
+  const calendar = await fetch(host + '/api/period-info?year=2026&month=12', { headers });
+  assert.equal((await calendar.json()).data.period_status, 'TOLERANCE');
+  assert.equal(fixture.requests.at(-1).url, '/v1/mobile/period-info?year=2026&month=12');
   const wrong = await fetch(host + '/api/tasks', { headers: { ...headers, 'X-PWA-Account': 'different' } });
   assert.equal(wrong.status, 403);
 

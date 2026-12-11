@@ -26,6 +26,7 @@ const mobileRoutes = new Map([
   ['/api/dashboard', ['GET', pickupRoles]],
   ['/api/tasks/stats-range', ['GET', pickupRoles]],
   ['/api/period-context', ['GET', pwaRoles]],
+  ['/api/period-info', ['GET', pickupRoles]],
   ['/api/staf/ringkasan', ['GET', approvalRoles]],
   ['/api/collections', ['POST', pickupRoles]],
   ['/api/periods/complete', ['POST', pickupRoles]],
@@ -52,7 +53,7 @@ function mobileEndpoint(path) {
   if (scan) return ['GET', pickupRoles];
   if (/^\/api\/assignments\/[0-9a-f-]{36}\/(?:skip|reopen)$/.test(path)
       || /^\/api\/cans\/[0-9a-f-]{36}\/visits$/.test(path)) return ['POST', pickupRoles];
-  if (/^\/api\/assignments\/[0-9a-f-]{36}\/proposal-status$/i.test(path)) return ['GET', pickupRoles];
+  if (/^\/api\/assignments\/[0-9a-f-]{36}\/(?:proposal-status|can-details)$/i.test(path)) return ['GET', pickupRoles];
   if (collectionCorrection.test(path)) return ['POST', pickupRoles];
   const submission = path.match(submissionAction);
   if (submission) return bySubmission.get(submission[1]);

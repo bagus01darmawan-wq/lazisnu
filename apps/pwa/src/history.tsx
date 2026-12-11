@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { beginWrite } from './app-activity.ts';
 import { api } from './api.ts';
+import { CanDetailsRows } from './can-details.tsx';
 import { canCorrect, failureMessage, parseNominal, rupiah, time, validCollectionNominal } from './domain.ts';
-import type { CollectionEntry, CorrectionEntry, HistoryItem } from './domain.ts';
+import type { CanDetails, CollectionEntry, CorrectionEntry, HistoryItem } from './domain.ts';
 import { storage } from './storage.ts';
 
 type Target = { kind: 'local'; item: CollectionEntry } | { kind: 'server'; item: HistoryItem };
@@ -123,6 +124,7 @@ export function CollectionHistory({ account, entries, corrections, offline, refr
   canWrite: () => boolean; afterSave: () => void;
 }) {
   const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [details, setDetails] = useState(new Map<string, CanDetails>());
   const [page, setPage] = useState(0);
   const [pages, setPages] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -135,17 +137,19 @@ export function CollectionHistory({ account, entries, corrections, offline, refr
     const request = ++version.current;
     setBusy(true);
     setError('');
+    if (nextPage === 1 || offline) setDetails(new Map());
     try {
       const cached = await storage.history(account);
       if (request !== version.current) return;
       setHistory(cached);
       if (offline || !navigator.onLine) return;
-      const totalPages = await api.history(account, nextPage);
+      const result = await api.history(account, nextPage);
       const current = await storage.history(account);
       if (request !== version.current) return;
       setPage(nextPage);
-      setPages(totalPages);
+      setPages(result.pages);
       setHistory(current);
+      setDetails(previous => nextPage === 1 ? result.details : new Map([...previous, ...result.details]));
     } catch (failure) {
       if (request === version.current) setError(failureMessage(failure));
     } finally {
@@ -195,6 +199,7 @@ export function CollectionHistory({ account, entries, corrections, offline, refr
         <h1 id="history-title">Riwayat penjemputan</h1>
         <p>Riwayat server dan catatan perangkat</p>
       </div>
+      {offline && <p className="muted">Kontak dan alamat hanya tersedia saat terhubung.</p>}
       {notice && <p className="notice" role="status">{notice}</p>}
       {error && <p className="alert" role="alert">{error}</p>}
       {rows.length === 0 ? (
@@ -204,6 +209,7 @@ export function CollectionHistory({ account, entries, corrections, offline, refr
           const corrections = row.corrections;
           const hasOpenCorrection = corrections.some(item => item.state === 'queued' || item.source.id === row.key);
           const target = row.target;
+          const detail = !offline && row.state === 'synced' ? details.get(row.key) : undefined;
           return (
             <li className="history-item" key={row.key}>
               <div className="history-top">
@@ -211,6 +217,12 @@ export function CollectionHistory({ account, entries, corrections, offline, refr
                 <strong>{rupiah.format(row.item.nominal)}</strong>
               </div>
               <span className={'status ' + row.state}>{statusLabels[row.state]}</span>
+              {detail && (
+                <details className="history-can-details">
+                  <summary aria-label={'Detail kaleng ' + row.item.owner_name}>Detail kaleng</summary>
+                  <CanDetailsRows details={detail} showCode />
+                </details>
+              )}
               {row.error && <p className="muted">{row.error}</p>}
               {row.uncertain && <p className="muted">Koreksi tersedia setelah status pengiriman dikonfirmasi.</p>}
               {corrections.map(correction => (

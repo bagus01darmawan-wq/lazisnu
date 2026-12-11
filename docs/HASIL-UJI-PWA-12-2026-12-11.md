@@ -44,6 +44,25 @@ ditambahkan, kedua suite lulus 10/10 pada commit dasar **dan** patch,
 masing-masing di database baru. Rerun seluruh suite dengan flag tersebut
 mencapai batas waktu 165 detik; belum ada hasil hijau untuk suite penuh lokal.
 
+## Tindak lanjut 12 Desember — CI Prioritas 1 dan pekerjaan Prioritas 2
+
+- [CI Draft PR #241](https://github.com/bagus01darmawan-wq/lazisnu/actions/runs/48834624590)
+  lulus pada commit `c3771c8`: PWA, backend, web, mobile, dan `CI status`.
+  Job deploy staging dan produksi dilewati.
+- PWA-05/08/09: detail tugas dan riwayat penjemputan, serta pengingat masa
+  toleransi/tanda tangan pada periode aksi ditambah di worktree lokal.
+  Tidak ada kontak atau alamat baru di cache offline. Jadwal kalender
+  tidak mengubah kewenangan atau status tugas/setoran.
+- Prioritas 2 lokal: 17 tes PWA, 14 tes backend terfokus, serta typecheck dan
+  build PWA/backend lulus. Fastify/PostgreSQL menolak akses petugas lain
+  dan mengembalikan nominal koreksi terakhir. Chromium dengan fixture
+  (profil Pixel 7) memeriksa pintasan Setoran, detail online, dan tidak
+  adanya kontak/alamat di IndexedDB. Antrean tetap bisa disinkronkan.
+  Log lokal: `~/codex-recovery/pwa-prioritas2.EKG60m/`. CI di atas belum
+  mencakup patch Prioritas 2.
+- Uji penerimaan Safari dan iPhone fisik dilewati pada putaran ini. Tidak
+  ada aktivasi staging atau penerimaan pilot.
+
 ## Menjalankan kembali
 
 Dari workspace dengan dependensi native yang cocok:

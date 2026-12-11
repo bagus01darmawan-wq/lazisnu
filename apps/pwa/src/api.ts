@@ -1,6 +1,6 @@
 import { beginWrite } from './app-activity.ts';
 import { BATCH_SIZE, toBatchItem } from './domain.ts';
-import type { BatchResult, HistoryItem, PwaUser, SkipEntry, SyncTarget, Task, VisitHistoryItem, Workspace } from './domain.ts';
+import type { BatchResult, CanDetails, HistoryItem, PwaUser, SkipEntry, SyncTarget, Task, VisitHistoryItem, Workspace } from './domain.ts';
 import { storage } from './storage.ts';
 
 export class ApiError extends Error {
@@ -140,6 +140,24 @@ function fieldTask(item: TaskDto): Task | undefined {
   };
 }
 
+type PeriodRef = { year: number; month: number };
+type PeriodContext = {
+  display_period: PeriodRef;
+  awaiting_signature?: { period: string; waiting_for: string }[];
+};
+
+const periodKey = ({ year, month }: PeriodRef) => year + '-' + String(month).padStart(2, '0');
+const getPeriodContext = (account: string) => authenticated<PeriodContext>('period-context', account);
+
+interface PeriodCalendar {
+  period: string;
+  period_status: 'OPEN' | 'TOLERANCE' | 'LOCKED';
+  due_date: string;
+  tolerance_end: string;
+  days_to_due: number;
+  days_to_lock: number;
+}
+
 function readTasks(account: string, query: URLSearchParams) {
   return authenticated<{ items: TaskDto[]; pagination: { total_pages: number } }>('tasks?' + query, account);
 }
@@ -181,10 +199,28 @@ export const api = {
   },
 
   async displayPeriod(account: string) {
-    const { display_period } = await authenticated<{ display_period: { year: number; month: number } }>(
-      'period-context', account,
-    );
-    return display_period.year + '-' + String(display_period.month).padStart(2, '0');
+    return periodKey((await getPeriodContext(account)).display_period);
+  },
+
+  async periodReminders(account: string, period: string) {
+    const [year, month] = period.split('-');
+    const [context, schedule] = await Promise.allSettled([
+      getPeriodContext(account),
+      authenticated<PeriodCalendar>('period-info?' + new URLSearchParams({ year, month }), account),
+    ]);
+    const current = context.status === 'fulfilled' && context.value?.display_period
+      && periodKey(context.value.display_period) === period ? context.value : undefined;
+    const waiting = current?.awaiting_signature?.find(item => item.period === period)?.waiting_for;
+    const calendar = schedule.status === 'fulfilled' && schedule.value?.period === period
+      && ['OPEN', 'TOLERANCE', 'LOCKED'].includes(schedule.value.period_status)
+      && [schedule.value.due_date, schedule.value.tolerance_end].every(date => Number.isFinite(Date.parse(date)))
+      && [schedule.value.days_to_due, schedule.value.days_to_lock].every(days => Number.isInteger(days) && days >= 0)
+      ? schedule.value : undefined;
+    return {
+      calendar,
+      waitingFor: waiting === 'PPK' || waiting === 'BENDAHARA_RANTING' ? waiting : undefined,
+      incomplete: !current || !calendar,
+    };
   },
 
   async workspace(account: string): Promise<Workspace> {
@@ -215,6 +251,16 @@ export const api = {
     const task = fieldTask(result);
     if (!task || result.status !== 'ACTIVE') throw new ApiError('Kaleng ini tidak memiliki tugas aktif.', 409);
     return task;
+  },
+
+  async taskDetails(account: string, task: Pick<Task, 'id' | 'can_id'>): Promise<CanDetails> {
+    const result = await authenticated<CanDetails & { assignment_id: string; can_id: string }>(
+      'assignments/' + encodeURIComponent(task.id) + '/can-details', account,
+    );
+    if (result?.assignment_id !== task.id || result.can_id !== task.can_id) {
+      throw new Error('Detail kaleng tidak cocok dengan tugas ini.');
+    }
+    return result;
   },
 
   async proposalStatus(account: string, task: Task) {
@@ -272,7 +318,7 @@ export const api = {
   },
 
   async history(account: string, page: number) {
-    const data = await authenticated<{ items: HistoryItem[]; pagination: { total_pages: number } }>(
+    const data = await authenticated<{ items: (HistoryItem & CanDetails)[]; pagination: { total_pages: number } }>(
       'history?' + new URLSearchParams({ page: String(page), limit: '30' }), account,
     );
     const items = data.items.map(item => ({
@@ -281,7 +327,10 @@ export const api = {
       submit_sequence: item.submit_sequence ?? 1,
     }));
     await storage.putHistory(account, items);
-    return data.pagination.total_pages;
+    // Kontak hanya untuk UI online; jangan masukkan ke riwayat atau koreksi offline.
+    const details = new Map<string, CanDetails>(data.items.map(({ id, qr_code, owner_whatsapp, owner_address, rt, rw }) =>
+      [id, { qr_code, owner_whatsapp, owner_address, rt, rw }]));
+    return { pages: data.pagination.total_pages, details };
   },
 
   async sync(account: string, target?: SyncTarget) {

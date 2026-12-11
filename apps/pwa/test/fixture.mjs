@@ -6,6 +6,7 @@ const demoTask = {
   id: '82d338be-0bf3-455d-923a-57a3be860055', can_id: '31df3c9d-82fe-4394-bcea-72910404c728',
   qr_code: 'LAZ-UJI-001', owner_name: 'Kaleng Uji', dukuh_name: 'Dukuh Uji',
   period: '2026-12', physical_condition: 'BAIK', condition: 'AKTIF', is_active: true,
+  owner_whatsapp: '080000000099', owner_address: 'Alamat sintetis PWA', rt: '001', rw: '002',
   kind: 'PICKUP', status: 'ACTIVE', updated_at: '2026-12-01T00:00:00.000Z',
 };
 
@@ -35,7 +36,7 @@ function collectionStats(items) {
   return { collected: items.length, total_nominal: items.reduce((total, item) => total + item.nominal, 0) };
 }
 
-export function createFixture({ freshTask = false } = {}) {
+export function createFixture({ freshTask = false, waitingFor } = {}) {
   const task = freshTask ? { ...demoTask, id: randomUUID() } : demoTask;
   const saved = new Map();
   const skipped = new Map();
@@ -81,7 +82,20 @@ export function createFixture({ freshTask = false } = {}) {
       return send(401, error('UNAUTHORIZED'));
     }
     if (path === '/v1/auth/me') return send(200, ok({ ...user, officer: { is_active: true } }));
-    if (path === '/v1/mobile/period-context') return send(200, ok({ display_period: { year: 2026, month: 12 } }));
+    if (path === '/v1/mobile/period-context') return send(200, ok({
+      display_period: { year: 2026, month: 12 },
+      awaiting_signature: waitingFor ? [{ period: task.period, waiting_for: waitingFor }] : [],
+    }));
+    if (path === '/v1/mobile/period-info') return send(200, ok({
+      period: task.period, period_status: 'TOLERANCE', due_date: '2026-12-27T16:59:59.999Z',
+      tolerance_end: '2027-01-09T16:59:59.999Z', days_to_due: 0, days_to_lock: 2,
+    }));
+    if (path === '/v1/mobile/assignments/' + task.id + '/can-details') {
+      const { id, can_id, qr_code, owner_whatsapp, owner_address, rt, rw } = task;
+      if (saved.size || skipped.size) return send(404, error('ASSIGNMENT_NOT_FOUND'));
+      return send(200, ok({ assignment_id: id, can_id, qr_code, owner_whatsapp, owner_address, rt, rw,
+        last_collection: { nominal: 0, date: '2026-11-25T05:00:00.000Z' } }));
+    }
     if (path === '/v1/mobile/dashboard') {
       const today = jakartaDay(Date.now());
       const weekday = new Date(today).getUTCDay();
@@ -134,6 +148,7 @@ export function createFixture({ freshTask = false } = {}) {
     if (path === '/v1/mobile/history') {
       const items = [...saved.values()].map(item => ({
         ...item, id: item.server_id, owner_name: task.owner_name, period: task.period, submit_sequence: 1,
+        qr_code: task.qr_code, owner_whatsapp: task.owner_whatsapp, owner_address: task.owner_address, rt: task.rt, rw: task.rw,
       }));
       return send(200, ok({ items, pagination: { total_pages: items.length ? 1 : 0 } }));
     }

@@ -250,3 +250,7 @@ input, select, textarea {
 .proposal-status { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
 .proposal-status .status { margin-top: 0; }
 .proposal-status .amount-list dd { overflow-wrap: anywhere; }
+.can-details { padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; }
+.can-details > p { margin: 12px 0; }
+.history-can-details { margin-top: 8px; }
+.history-can-details summary { cursor: pointer; min-height: 44px; padding: 10px 0; color: var(--green); font-weight: 650; }
