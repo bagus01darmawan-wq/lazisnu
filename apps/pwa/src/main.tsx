@@ -6,13 +6,14 @@ import { Login } from './auth.tsx';
 import { AccountProfile } from './account-profile.tsx';
 import { ApprovalPage } from './approvals.tsx';
 import { AdminRecapPage } from './admin-recap.tsx';
-import { canRestoreOffline, failureMessage as message, isQr, parseNominal, roleNames, time } from './domain.ts';
-import type { CollectionEntry, Condition, CorrectionEntry, PwaUser, SkipReason, Task, VisitEntry, VisitOutcome, Workspace } from './domain.ts';
+import { canRestoreOffline, failureMessage as message, isQr, parseNominal, roleNames, skipBlocksTask, time, validCollectionNominal } from './domain.ts';
+import type { CollectionEntry, Condition, CorrectionEntry, PwaUser, SkipEntry, SkipReason, SyncTarget, Task, VisitEntry, VisitOutcome, Workspace } from './domain.ts';
 import { Scanner } from './scanner.tsx';
 import { CollectionHistory } from './history.tsx';
 import { DashboardPage, RangePage } from './dashboard.tsx';
 import { PeriodCompletion, TaskContext, TaskDetail } from './field-tasks.tsx';
 import { UncollectedHistory, VisitHistory } from './field-history.tsx';
+import { SyncRecovery } from './sync-recovery.tsx';
 import { SetoranPage } from './setoran.tsx';
 import { submissionApi } from './submissions-api.ts';
 import { fieldPages, fieldTab, navigateTo, pageForRole, useRequestedPage } from './navigation.ts';
@@ -132,16 +133,26 @@ function CollectionForm({ task, onBack, onSave }: {
   const [nominal, setNominal] = useState('');
   const [condition, setCondition] = useState(task.physical_condition);
   const [saving, setSaving] = useState(false);
+  const [confirmEmpty, setConfirmEmpty] = useState(false);
   const [error, setError] = useState('');
 
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
     if (saving) return;
     const amount = parseNominal(nominal);
-    if (amount === null || (visit && amount === 0)) {
-      setError(visit ? 'Nominal kaleng isi harus lebih dari Rp0.' : 'Masukkan nominal rupiah yang valid.');
+    if (amount === null || !validCollectionNominal(amount, visit)) {
+      setError(visit && amount === 0 ? 'Nominal kaleng isi harus lebih dari Rp0.' : 'Masukkan nominal rupiah maksimal Rp10 juta.');
       return;
     }
+    if (amount === 0) {
+      setError('');
+      setConfirmEmpty(true);
+      return;
+    }
+    void save(amount);
+  }
+
+  async function save(amount: number) {
     setSaving(true);
     setError('');
     try {
@@ -160,14 +171,23 @@ function CollectionForm({ task, onBack, onSave }: {
       <form className="form" onSubmit={submit}>
         <label htmlFor="nominal">Nominal (Rp)</label>
         <input id="nominal" type="text" inputMode="numeric" pattern="[0-9]+" required
-          value={nominal} onChange={event => setNominal(event.target.value)} maxLength={16} placeholder="0" />
+          value={nominal} onChange={event => { setNominal(event.target.value); setConfirmEmpty(false); setError(''); }}
+          maxLength={16} placeholder="0" disabled={saving} />
         <label htmlFor="condition">Kondisi fisik kaleng</label>
         <select id="condition" value={condition} onChange={event => setCondition(event.target.value as Condition)}>
           <option value="BAIK">Baik</option>
           <option value="RUSAK">Rusak</option>
           <option value="HILANG">Hilang</option>
         </select>
-        <button className="primary" type="submit" disabled={saving}>{saving ? 'Menyimpan…' : 'Simpan penjemputan'}</button>
+        {confirmEmpty ? (
+          <section className="notice" aria-labelledby="confirm-empty-title">
+            <p id="confirm-empty-title">Nominal Rp0. Apakah kaleng benar-benar kosong?</p>
+            <div className="field-actions">
+              <button className="primary" type="button" disabled={saving} onClick={() => void save(0)}>Ya, simpan Rp0</button>
+              <button className="secondary" type="button" disabled={saving} onClick={() => setConfirmEmpty(false)}>Batal konfirmasi</button>
+            </div>
+          </section>
+        ) : <button className="primary" type="submit" disabled={saving}>{saving ? 'Menyimpan…' : 'Simpan penjemputan'}</button>}
       </form>
       {error && <p className="alert" role="alert">{error}</p>}
     </section>
@@ -183,7 +203,9 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
   const [workspace, setWorkspace] = useState<Workspace>();
   const [entries, setEntries] = useState<CollectionEntry[]>([]);
   const [visits, setVisits] = useState<VisitEntry[]>([]);
+  const [skips, setSkips] = useState<SkipEntry[]>([]);
   const [corrections, setCorrections] = useState<CorrectionEntry[]>([]);
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [showRange, setShowRange] = useState(false);
   const [search, setSearch] = useState('');
@@ -216,6 +238,7 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
 
   useEffect(() => {
     setTask(undefined);
+    setRecoveryOpen(false);
     setShowRange(false);
     setOrdering(false);
   }, [page]);
@@ -232,17 +255,18 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
   }, [account, period, historyRevision]);
 
   const loadEntries = useCallback(async () => {
-    const [items, changes, activity] = await Promise.all([
-      storage.entries(account), storage.corrections(account), storage.visits(account),
+    const [items, changes, activity, skipped] = await Promise.all([
+      storage.entries(account), storage.corrections(account), storage.visits(account), storage.skips(account),
     ]);
     if (mounted.current) {
       setEntries(items);
       setCorrections(changes);
       setVisits(activity);
+      setSkips(skipped);
     }
   }, [account]);
 
-  const sync = useCallback(async function syncCollections() {
+  const sync = useCallback(async function syncCollections(target?: SyncTarget) {
     if (!mounted.current) return;
     if (syncLock.current || actionLock.current) {
       syncRequested.current = true;
@@ -261,7 +285,7 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
       onVerify(verified);
       setOffline(false);
       await withFieldLock(account, async () => {
-        await api.sync(account);
+        await api.sync(account, target);
         await loadEntries();
         const result = await api.workspace(account);
         if (mounted.current) {
@@ -329,9 +353,10 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
   }, [account, initiallyOffline, loadEntries, onSignOut, sync]);
 
   function openTask(next: Task) {
-    if (entries.some(item => item.assignment_id === next.id) || visits.some(item => item.assignment_id === next.id)) {
+    const skipped = skips.some(item => skipBlocksTask(item, next));
+    if (entries.some(item => item.assignment_id === next.id) || visits.some(item => item.assignment_id === next.id) || skipped) {
       setTab('Riwayat');
-      setHistoryView(visits.some(item => item.assignment_id === next.id) ? 'Kunjungan' : 'Terjemput');
+      setHistoryView(skipped ? 'Tidak dijemput' : visits.some(item => item.assignment_id === next.id) ? 'Kunjungan' : 'Terjemput');
       setError('Tugas ini sudah dicatat di perangkat. Lihat statusnya di Riwayat.');
       return;
     }
@@ -373,28 +398,33 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
     }
   }
 
-  async function enqueueTask(outcome: { nominal: number; condition: Condition } | VisitOutcome) {
+  async function enqueueTask(outcome: { nominal: number; condition: Condition } | VisitOutcome | { reason: SkipReason; notes: string }) {
     if (!task || saveLock.current) return;
     if (!canWrite()) {
       throw new Error('Verifikasi sesi sebelum menyimpan. Sambungkan internet dan sinkronkan.');
     }
     const now = new Date().toISOString();
+    const id = crypto.randomUUID();
     const base = {
-      account, assignment_id: task.id, can_id: task.can_id,
-      offline_id: crypto.randomUUID(), owner_name: task.owner_name, period: task.period,
-      state: 'queued' as const,
+      account, assignment_id: task.id, owner_name: task.owner_name, period: task.period, state: 'queued' as const,
     };
+    const collection = { ...base, can_id: task.can_id, offline_id: id };
+    let entry: CollectionEntry | VisitEntry | SkipEntry;
+    if (typeof outcome === 'string') {
+      entry = { ...collection, outcome, visited_at: now };
+    } else if ('reason' in outcome) {
+      if (task.kind === 'VISIT' || !task.updated_at) throw new Error('Revisi tugas belum tersedia. Muat ulang daftar dengan koneksi aktif.');
+      entry = { ...base, operation_id: id, assignment_updated_at: task.updated_at, qr_code: task.qr_code,
+        reason_code: outcome.reason, notes: outcome.notes, created_at: now };
+    } else {
+      entry = { ...collection, collected_at: now, nominal: outcome.nominal, physical_condition: outcome.condition,
+        attempted: false, ...(task.kind === 'VISIT' ? { visit_outcome: 'ISI' as const } : {}) };
+    }
     saveLock.current = true;
     try {
-      const entry: CollectionEntry | VisitEntry = typeof outcome === 'string'
-        ? { ...base, outcome, visited_at: now }
-        : {
-            ...base, collected_at: now, nominal: outcome.nominal, physical_condition: outcome.condition,
-            attempted: false, ...(task.kind === 'VISIT' ? { visit_outcome: 'ISI' as const } : {}),
-          };
       await withFieldLock(account, async () => {
         if (!canWrite()) throw new Error('Akun aktif berubah. Masuk kembali untuk mencatat tugas.');
-        await storage.enqueue(entry);
+        await storage.enqueue(entry, task.updated_at);
       });
     } catch (failure) {
       if (failure instanceof DOMException && failure.name === 'ConstraintError') {
@@ -407,8 +437,9 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
     if (!mounted.current) return;
     setTask(undefined);
     setTab('Riwayat');
-    setHistoryView(typeof outcome === 'string' ? 'Kunjungan' : 'Terjemput');
-    setNotice(typeof outcome === 'string' ? 'Kunjungan tersimpan di perangkat.' : 'Penjemputan tersimpan di perangkat.');
+    setHistoryView('reason_code' in entry ? 'Tidak dijemput' : 'outcome' in entry ? 'Kunjungan' : 'Terjemput');
+    setNotice('reason_code' in entry ? 'Tidak Dijemput tersimpan di perangkat; menunggu konfirmasi server.'
+      : 'outcome' in entry ? 'Kunjungan tersimpan di perangkat.' : 'Penjemputan tersimpan di perangkat.');
     await loadEntries().catch(() => setError('Riwayat belum dapat dibuka ulang.'));
     if (navigator.onLine) void sync();
   }
@@ -448,25 +479,6 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
       .catch(() => setError('Perubahan tersimpan di server. Daftar offline akan dimuat ulang saat sinkronisasi.'));
   }
 
-  async function skipTask(reason: SkipReason, notes: string) {
-    if (!task || task.kind === 'VISIT') return;
-    await updateField(async () => {
-      const local = await storage.entries(account);
-      if (local.some(item => item.assignment_id === task.id)) {
-        throw new Error('Tugas ini sudah dicatat di perangkat. Periksa Riwayat.');
-      }
-      const result = await api.skipAssignment(account, task, reason, notes);
-      if (result?.id !== task.id || result.status !== 'UNCOLLECTED') {
-        throw new Error('Konfirmasi tugas belum lengkap. Periksa Riwayat sebelum mengulangi.');
-      }
-      await hideCachedTasks(item => item.id === task.id);
-      setTask(undefined);
-      setTab('Riwayat');
-      setHistoryView('Tidak dijemput');
-      setNotice('Tugas ditandai tidak dijemput.');
-    }, 'Status tugas belum terkonfirmasi. Buka Riwayat untuk memeriksanya.');
-  }
-
   async function reopenTask(item: Task) {
     await updateField(async () => {
       if (item.period !== await api.displayPeriod(account)) {
@@ -489,9 +501,9 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
       if (period !== await api.displayPeriod(account)) {
         throw new Error('Periode aksi telah berubah. Tinjau daftar terbaru sebelum menyelesaikan periode.');
       }
-      const [items, activity] = await Promise.all([storage.entries(account), storage.visits(account)]);
-      if ([...items, ...activity].some(item => item.period <= period && item.state === 'queued')) {
-        throw new Error('Sinkronkan penjemputan dan kunjungan yang masih menunggu sebelum menyelesaikan periode.');
+      const [items, activity, skipped] = await Promise.all([storage.entries(account), storage.visits(account), storage.skips(account)]);
+      if ([...items, ...activity, ...skipped].some(item => item.period <= period && item.state === 'queued')) {
+        throw new Error('Sinkronkan catatan lapangan yang masih menunggu sebelum menyelesaikan periode.');
       }
       const result = await api.completePeriod(account, period);
       if (result?.period !== period || typeof result.message !== 'string') {
@@ -537,18 +549,28 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
   function pendingForPeriod(period: string) {
     return entries.filter(entry => entry.period === period && entry.state !== 'synced').length
       + corrections.filter(entry => entry.source.period === period && entry.state !== 'synced').length
-      + visits.filter(entry => entry.period === period && entry.state !== 'synced').length;
+      + visits.filter(entry => entry.period === period && entry.state !== 'synced').length
+      + skips.filter(entry => entry.period === period && entry.state !== 'synced').length;
   }
 
   const queued = entries.filter(entry => entry.state === 'queued').length
     + corrections.filter(entry => entry.state === 'queued').length
-    + visits.filter(entry => entry.state === 'queued').length;
+    + visits.filter(entry => entry.state === 'queued').length
+    + skips.filter(entry => entry.state === 'queued').length;
   const pendingReview = entries.filter(entry => entry.state === 'review').length
     + corrections.filter(entry => entry.state === 'review').length
-    + visits.filter(entry => entry.state === 'review').length;
+    + visits.filter(entry => entry.state === 'review').length
+    + skips.filter(entry => entry.state === 'review').length;
   const recorded = new Set([...entries, ...visits].map(entry => entry.assignment_id));
   const query = ordering ? '' : search.trim().toLocaleLowerCase('id');
-  const available = (workspace?.tasks ?? []).filter(item => !recorded.has(item.id));
+  const skipByTask = new Map<string, SkipEntry[]>();
+  for (const entry of skips) {
+    const list = skipByTask.get(entry.assignment_id);
+    if (list) list.push(entry);
+    else skipByTask.set(entry.assignment_id, [entry]);
+  }
+  const available = (workspace?.tasks ?? []).filter(item => !recorded.has(item.id)
+    && !skipByTask.get(item.id)?.some(entry => skipBlocksTask(entry, item)));
   const pickups = available.filter(item => item.kind !== 'VISIT');
   const visitTasks = available.filter(item => item.kind === 'VISIT');
   const tasksOfKind = taskKind === 'PICKUP' ? pickups : visitTasks;
@@ -577,15 +599,22 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
               </button>
             </aside>
 
+            {(queued > 0 || pendingReview > 0) && !recoveryOpen && (
+              <button className="link compact" type="button" onClick={() => setRecoveryOpen(true)}>Tinjau antrean</button>
+            )}
             {notice && <p className="notice" role="status">{notice}</p>}
             {error && <p className="alert" role="alert">{error}</p>}
-            {task ? (
+            {recoveryOpen ? (
+              <SyncRecovery entries={entries} visits={visits} skips={skips} corrections={corrections}
+                online={navigator.onLine} busy={working || changingTask} onClose={() => setRecoveryOpen(false)}
+                onRetry={target => void sync(target)} />
+            ) : task ? (
               collecting ? (
                 <CollectionForm key={task.id} task={task} onBack={() => setCollecting(false)}
                   onSave={(nominal, condition) => enqueueTask({ nominal, condition })} />
               ) : (
                 <TaskDetail key={task.id} account={account} task={task} online={online} onBack={() => setTask(undefined)}
-                  onCollect={() => setCollecting(true)} onVisit={enqueueTask} onSkip={skipTask} />
+                  onCollect={() => setCollecting(true)} onVisit={enqueueTask} onSkip={(reason, notes) => enqueueTask({ reason, notes })} />
               )
             ) : tab === 'Beranda' ? (
               showRange ? (
@@ -673,7 +702,7 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
                     refreshKey={historyRevision} canWrite={canWrite} afterSave={afterCorrection} />
                 ) : historyView === 'Tidak dijemput' ? (
                   <UncollectedHistory account={account} period={workspace?.period} offline={offline}
-                    revision={historyRevision} onReopen={reopenTask} />
+                    entries={skips} revision={historyRevision} onReopen={reopenTask} />
                 ) : (
                   <VisitHistory account={account} entries={visits} offline={offline} revision={historyRevision} />
                 )}
@@ -684,7 +713,7 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
       </main>
       <nav className="bottom-nav" aria-label="Navigasi petugas">
         {tabs.map(item => <button key={item} type="button" aria-current={page !== 'profil' && tab === item ? 'page' : undefined} disabled={changingTask}
-          onClick={() => { setTab(item); setTask(undefined); setShowRange(false); setOrdering(false); setNotice(''); setError(''); }}>
+          onClick={() => { setTab(item); setTask(undefined); setRecoveryOpen(false); setShowRange(false); setOrdering(false); setNotice(''); setError(''); }}>
           <Icon tab={item} /><span>{item}</span>
         </button>)}
       </nav>

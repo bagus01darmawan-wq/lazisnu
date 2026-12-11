@@ -592,6 +592,7 @@ export async function tasksRoutes(fastify: FastifyInstance) {
         status: a.status,
         skip_reason_code: a.skipReasonCode,
         assigned_at: a.assignedAt,
+        updated_at: a.updatedAt,
         period: `${a.periodYear}-${String(a.periodMonth).padStart(2, '0')}`,
       }));
 
@@ -802,7 +803,7 @@ export async function tasksRoutes(fastify: FastifyInstance) {
           eq(schema.assignments.officerId, officerId!),
           eq(schema.assignments.canId, can.id),
         ),
-        columns: { id: true, status: true, kind: true, periodYear: true, periodMonth: true, assignedAt: true },
+        columns: { id: true, status: true, kind: true, periodYear: true, periodMonth: true, assignedAt: true, updatedAt: true },
         orderBy: [desc(schema.assignments.periodYear), desc(schema.assignments.periodMonth)],
       });
 
@@ -854,6 +855,7 @@ export async function tasksRoutes(fastify: FastifyInstance) {
         physical_condition: can.physicalCondition,
         physical_condition_source: can.physicalConditionSource,
         assigned_at: activeAssignment.assignedAt,
+        updated_at: myAssignments.find(item => item.id === activeAssignment.id)?.updatedAt,
         period: verdict.period,
         // C1-T2: badge Toleransi (chip periode di HP pada T9) + countdown.
         tolerance: verdict.tolerance,
@@ -875,49 +877,64 @@ export async function tasksRoutes(fastify: FastifyInstance) {
         return sendError(reply, 403, 'FORBIDDEN', 'Bukan akun petugas');
       }
 
-      const assignment = await db.query.assignments.findFirst({
-        where: and(
-          eq(schema.assignments.id, id),
-          eq(schema.assignments.officerId, officerId),
-          eq(schema.assignments.status, 'ACTIVE')
-        ),
-      });
-
-      if (!assignment) {
-        return sendError(reply, 403, 'ASSIGNMENT_INVALID', 'Assignment tidak valid, bukan milik Anda, atau sudah selesai');
-      }
-
-      // C1-T4 (§7.5): skip pasca-FINAL ditolak (betulkan = reopen T7 dulu).
-      try {
-        await assertAssignmentSkippable(db, assignment);
-      } catch (skipErr: unknown) {
-        const appErr = AppError.fromUnknown(skipErr, 'Setoran sudah FINAL');
-        return sendError(reply, appErr.statusCode, appErr.code, appErr.message);
-      }
-
-      // APK lama (pra-rilis pemilih alasan) belum mengirim reason_code → OTHER.
+      const owned = and(eq(schema.assignments.id, id), eq(schema.assignments.officerId, officerId));
+      const invalid = () => new AppError('ASSIGNMENT_INVALID', 'Assignment tidak valid, bukan milik Anda, atau sudah selesai', 403);
+      const changed = () => new AppError('SKIP_ASSIGNMENT_CHANGED', 'Tugas telah berubah. Periksa riwayat atau hubungi admin sebelum mencatat ulang.', 409);
       const reasonCode = body.reason_code ?? 'OTHER';
-      const isLegacySkip = !body.reason_code;
+      const notes = body.notes || (!body.reason_code ? 'APK lama tanpa reason_code (dipetakan ke OTHER)' : null);
 
-      await db.update(schema.assignments)
-        .set({
-          status: 'UNCOLLECTED',
-          // Kode alasan baku. APK lama yang belum mengirim kode dipetakan ke OTHER
-          // (masa transisi) dan ditandai di `notes` agar tetap bisa diaudit.
-          skipReasonCode: reasonCode,
-          notes: body.notes || (isLegacySkip ? 'APK lama tanpa reason_code (dipetakan ke OTHER)' : null),
-          updatedAt: new Date(),
-          completedAt: new Date(),
-        })
-        .where(eq(schema.assignments.id, id));
+      await db.transaction(async (tx) => {
+        const snapshot = await tx.query.assignments.findFirst({ where: owned });
+        if (!snapshot) throw invalid();
+
+        // Sama seperti penjemputan: kunci kaleng sebelum memeriksa ulang tugas.
+        // Cegah skip usang menimpa hasil penjemputan atau aksi perangkat lain.
+        const can = await lockCanRow(tx, snapshot.canId);
+        const assignment = await tx.query.assignments.findFirst({ where: owned });
+        if (!assignment) throw invalid();
+        if (assignment.canId !== snapshot.canId) throw changed();
+        if (body.operation_id) {
+          const active = await tx.query.officers.findFirst({
+            where: and(eq(schema.officers.id, officerId), eq(schema.officers.userId, user.userId), eq(schema.officers.isActive, true)),
+            columns: { id: true },
+          });
+          if (!active) throw invalid();
+        }
+        if (body.operation_id && body.operation_id === assignment.skipOperationId) {
+          if (assignment.status === 'UNCOLLECTED' && assignment.skipReasonCode === reasonCode
+            && assignment.notes === notes) return; // Commit sebelumnya, ACK hilang.
+          throw changed();
+        }
+        if (body.operation_id && (assignment.updatedAt.toISOString() !== body.assignment_updated_at
+          || assignment.kind !== 'PICKUP' || !can.isActive || can.condition === 'NON_AKTIF')) throw changed();
+        if (assignment.status !== 'ACTIVE') throw invalid();
+
+        await assertAssignmentSkippable(tx, assignment);
+        const now = new Date();
+        const [updated] = await tx.update(schema.assignments)
+          .set({
+            status: 'UNCOLLECTED', skipReasonCode: reasonCode, notes,
+            skipOperationId: body.operation_id ?? null,
+            updatedAt: new Date(Math.max(now.getTime(), assignment.updatedAt.getTime() + 1)),
+            completedAt: now,
+          })
+          .where(and(owned, eq(schema.assignments.status, 'ACTIVE'),
+            sql`date_trunc('milliseconds', ${schema.assignments.updatedAt}) = ${assignment.updatedAt.toISOString().slice(0, -1)}::timestamp`))
+          .returning({ id: schema.assignments.id });
+        if (!updated) throw changed();
+      });
 
       return sendSuccess(reply, {
         id,
         status: 'UNCOLLECTED',
         reason_code: reasonCode,
+        ...(body.operation_id ? { operation_id: body.operation_id } : {}),
         message: 'Kaleng ditandai tidak dijemput',
       });
     } catch (error) {
+      if (error instanceof z.ZodError) {
+        return sendError(reply, 400, 'VALIDATION_ERROR', 'Alasan atau identitas operasi Tidak Dijemput tidak valid');
+      }
       if (error instanceof AppError || isAppError(error)) {
         return sendError(reply, (error as AppError).statusCode, (error as AppError).code, (error as AppError).message);
       }
@@ -970,13 +987,14 @@ export async function tasksRoutes(fastify: FastifyInstance) {
           );
         }
 
-        const reopenNote = `Diaktifkan kembali oleh petugas pada ${new Date().toISOString()}`;
+        const now = new Date();
+        const reopenNote = `Diaktifkan kembali oleh petugas pada ${now.toISOString()}`;
         return tx
           .update(schema.assignments)
           .set({
             status: 'ACTIVE',
             completedAt: null,
-            updatedAt: new Date(),
+            updatedAt: new Date(Math.max(now.getTime(), existing.updatedAt.getTime() + 1)),
             notes: existing.notes ? `${existing.notes} | ${reopenNote}` : reopenNote,
           })
           .where(and(eq(schema.assignments.id, id), eq(schema.assignments.status, 'UNCOLLECTED')))

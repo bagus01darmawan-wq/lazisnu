@@ -230,6 +230,7 @@ export const assignments = pgTable('assignments', {
   completedAt: timestamp('completed_at'),
   /** Kode alasan baku saat tugas tidak terjemput; `notes` tetap pelengkap bebas. */
   skipReasonCode: varchar('skip_reason_code', { length: 40 }),
+  skipOperationId: uuid('skip_operation_id'),
   notes: text('notes'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),

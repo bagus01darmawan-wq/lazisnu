@@ -40,6 +40,7 @@ export interface Task {
   dukuh_name: string;
   kind?: 'PICKUP' | 'VISIT';
   skip_reason_code?: SkipReason | null;
+  updated_at?: string;
   physical_condition: Condition;
   period: string;
 }
@@ -100,6 +101,28 @@ export interface VisitEntry {
   error?: string;
 }
 
+export interface SkipEntry {
+  account: string;
+  operation_id: string;
+  assignment_id: string;
+  assignment_updated_at: string;
+  owner_name: string;
+  qr_code: string;
+  period: string;
+  reason_code: SkipReason;
+  notes: string;
+  created_at: string;
+  state: CollectionEntry['state'];
+  error?: string;
+}
+
+export type SyncTarget = { kind: 'collection' | 'visit' | 'correction' | 'skip'; id: string };
+
+export function skipBlocksTask(entry: SkipEntry, task: Pick<Task, 'id' | 'updated_at'>): boolean {
+  return entry.assignment_id === task.id && (entry.state !== 'synced' || !task.updated_at
+    || entry.assignment_updated_at === task.updated_at);
+}
+
 export interface VisitHistoryItem {
   id: string;
   offline_id: string | null;
@@ -139,10 +162,12 @@ export function toBatchItem(entry: CollectionEntry) {
 export function applyAcknowledgement(entry: CollectionEntry, result: BatchResult): CollectionEntry {
   if (entry.state !== 'queued' || entry.offline_id !== result.offline_id) return entry;
   if (result.status === 'COMPLETED' || result.status === 'ALREADY_SYNCED') {
-    return { ...entry, state: 'synced', server_id: result.server_id ?? entry.server_id, error: undefined };
+    if (typeof result.server_id !== 'string' || !result.server_id.trim()) return entry;
+    return { ...entry, state: 'synced', server_id: result.server_id, error: undefined };
   }
-  if (result.status === 'FAILED' && result.can_retry === false) {
-    return { ...entry, state: 'review', error: result.error || 'Transaksi ditolak server.' };
+  if (result.status === 'FAILED') {
+    if (result.can_retry === false) return { ...entry, state: 'review', error: result.error || 'Transaksi ditolak server.' };
+    return { ...entry, error: result.error || 'Belum dikonfirmasi. Coba kirim ulang saat terhubung.' };
   }
   return entry;
 }
@@ -178,6 +203,12 @@ export interface CorrectionEntry {
 export function canCorrect(collectedAt: string, now = Date.now()): boolean {
   const collected = Date.parse(collectedAt);
   return Number.isFinite(collected) && now >= collected && now - collected <= 86_400_000;
+}
+
+export const MAX_COLLECTION_NOMINAL = 10_000_000;
+
+export function validCollectionNominal(amount: number, filledVisit = false): boolean {
+  return Number.isSafeInteger(amount) && amount >= (filledVisit ? 1 : 0) && amount <= MAX_COLLECTION_NOMINAL;
 }
 
 export function parseNominal(value: string): number | null {

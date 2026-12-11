@@ -181,8 +181,8 @@ export async function assertSubmissionOpen(
 ): Promise<void> {
   // Syarat review-T4 #2: kunci baris submission (SELECT … FOR UPDATE) agar
   // submit yang commit tepat setelah FINAL commit tidak lolos di READ
-  // COMMITTED. Di luar transaksi (rute skip, autocommit) klausa ini tidak
-  // berpengaruh — perilaku "baris belum ada = terbuka" tetap.
+  // COMMITTED. Pemanggil yang menulis (termasuk skip) memakai transaksi;
+  // "baris belum ada = terbuka" tetap berlaku.
   await dbOrTx.execute(sql`SELECT id FROM ppk_submissions WHERE officer_id = ${officerId} AND period_year = ${year} AND period_month = ${month} FOR UPDATE`);
   const sub = await dbOrTx.query.ppkSubmissions.findFirst({
     where: and(
@@ -441,13 +441,10 @@ export async function submitCollection(
 
   // C1-T4 (§7.5): setoran periode yang sudah FINAL terkunci penuh.
   // C1-T7: + jendela reopen (now diinjeksi agar uji deterministik).
-  const target = await tx.query.assignments.findFirst({
-    where: eq(schema.assignments.id, data.assignmentId),
-    columns: { periodYear: true, periodMonth: true },
-  });
-  if (target) {
-    await assertSubmissionOpen(tx, data.officerId, target.periodYear, target.periodMonth, now);
-  }
+  // Ulangi pemeriksaan setelah lock kaleng: aksi Tidak Dijemput dari
+  // perangkat lain bisa commit sejak validasi awal di route/batch.
+  const target = await validateAssignmentForSubmit(tx, data.assignmentId, data.canId, data.officerId);
+  await assertSubmissionOpen(tx, data.officerId, target.periodYear, target.periodMonth, now);
 
   const [collection] = await tx.insert(schema.collections).values({
     assignmentId: data.assignmentId,

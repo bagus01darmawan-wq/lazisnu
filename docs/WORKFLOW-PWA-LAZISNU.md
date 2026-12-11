@@ -1,9 +1,9 @@
 # Workflow PWA Lazisnu
 
-PWA Lazisnu memberi petugas yang menggunakan **iPhone** akses ke alur kerja
-aplikasi mobile Lazisnu melalui web yang bisa dipasang ke Layar Utama.
-Workflow mencakup penjemputan lapangan, alur staf lintas peran, pengujian,
-rilis, dan operasi.
+PWA Lazisnu ditargetkan menjadi **pengganti APK bagi petugas penjemputan
+(`PETUGAS`/PPK) yang menggunakan iPhone**, melalui web yang bisa dipasang ke
+Layar Utama. APK tetap didukung untuk Android. Workflow mencakup penjemputan
+lapangan, alur staf lintas peran, pengujian, rilis, dan operasi.
 
 **Status dokumen** · Branch `feat/pwa-petugas` di worktree `lazisnu-pwa`
 memuat Beranda dan statistik petugas, penjemputan, koreksi nominal,
@@ -18,6 +18,17 @@ serta tautan langsung. Implementasi ada di
 secara lokal pada 11 Desember 2026. Lihat [hasil PWA-12](HASIL-UJI-PWA-12-2026-12-11.md)
 untuk cakupan yang lulus dan sisa penerimaan. Hasil lokal tidak menggantikan
 uji Safari di iPhone nyata atau staging HTTPS.
+
+**Kondisi saat ini** · VM staging belum menyala dan iPhone fisik belum
+tersedia. Aktivasi staging HTTPS (PWA-13) dan uji perangkat fisik
+(PWA-12) tertahan; pilot (PWA-14) belum dapat dimulai.
+
+**PWA-12 lokal — review ulang lulus untuk cakupan prioritas.** Migrasi
+`0032`, replay setelah respons hilang, pemulihan per catatan, dan upgrade
+IndexedDB v4→v5 diuji ulang. Lihat [hasil review ulang](HASIL-UJI-PWA-12-2026-12-11.md#review-ulang-antrean-dan-migrasi)
+dan [Draft PR #241](https://github.com/bagus01darmawan-wq/lazisnu/pull/241).
+CI hanya membuktikan commit yang sudah ada di PR; perubahan lokal masih
+perlu dijalankan di CI branch fitur, tanpa deploy atau merge.
 
 ## Tujuan dan keputusan awal
 
@@ -39,7 +50,7 @@ Paket rilis pertama dan urutan perluasan ditetapkan pada PWA-00.
 | --- | --- | --- |
 | Peran dan fitur rilis pertama | Kebutuhan petugas, urutan kerja lintas peran, dan kemampuan memberikan dukungan | Peta fitur dan prototipe |
 | Versi perangkat yang didukung | Inventarisasi model iPhone dan versi iOS petugas untuk menentukan versi minimum. Catat cakupan uji Chrome Android secara terpisah | Matriks uji dan pemilihan alat scan |
-| Peran PWA terhadap APK | Usulan awal berjalan berdampingan. Putuskan apakah PWA menjadi pilihan tambahan, pengganti bertahap, atau kanal untuk kelompok tertentu | Pilot, panduan perangkat, dan strategi transisi |
+| Peran PWA terhadap APK | Keputusan pemilik: PWA menggantikan APK untuk petugas penjemputan di iPhone setelah penerimaan dan pilot. APK tetap dilayani di Android; kedua kanal berjalan berdampingan selama transisi | Pilot, panduan perangkat, dan strategi transisi |
 | Aplikasi, domain, dan sesi | Fondasi lokal `apps/pwa` memakai React, Vite, dan sesi satu origin dengan API mobile. Tetapkan origin HTTPS staging dan produksi sebelum deployment | Staging dan produksi |
 | Kebijakan kerja offline | Tetapkan masa sesi offline, jenis data yang boleh disimpan, dampak logout di perangkat bersama, dan pekerjaan yang selalu perlu akses server | Implementasi sesi dan penyimpanan |
 | Pilot dan ambang operasi | Tetapkan ranting, akun uji, operator, jendela rilis, ambang antrean/kinerja, dan siapa yang memutuskan perluasan atau penghentian | Staging dan produksi |
@@ -66,6 +77,45 @@ Untuk setiap fitur, catat layar asal, peran, endpoint, status online/offline,
 dan bukti penerimaan. Beri keputusan eksplisit untuk setiap perbedaan dengan
 APK, termasuk fungsi yang sudah disediakan di dashboard web.
 
+## Penerimaan sebagai pengganti APK di iPhone
+
+Acuan perbandingan kode: mobile `1.2.0` pada `staging` `91e4b49` dan PWA
+pada [Draft PR #241](https://github.com/bagus01darmawan-wq/lazisnu/pull/241).
+Ini bukan perbandingan dengan APK yang terpasang di perangkat. Yang harus
+setara adalah **hasil kerja petugas**, termasuk pencatatan uang dan pemulihan
+saat jaringan putus; tampilan dan teknologi tidak harus identik.
+
+| Urutan | ID | Celah dan kriteria penerimaan |
+| --- | --- | --- |
+| Prioritas 1 | PWA-06 | Sebelum disimpan ke antrean, PWA meminta konfirmasi penjemputan Rp0 dan menolak nominal di atas Rp10 juta per penjemputan, sesuai perilaku APK. Uji batas nominal serta batal konfirmasi saat online dan offline. |
+| Prioritas 1 | PWA-07, PWA-08 | Petugas bisa menandai **Tidak Dijemput** beserta alasan saat offline. Aksi bertahan setelah aplikasi ditutup, terikat pada akun dan penugasan asal, dan dikonfirmasi server saat jaringan pulih. Coba ulang tidak menggandakan hasil; jika periode atau akses berubah, penolakan terlihat dan catatan lokal tetap tersedia untuk ditinjau. |
+| Prioritas 1 | PWA-07, PWA-08 | Sediakan pemulihan per catatan gagal untuk penjemputan, koreksi dan aksi lapangan: tampilkan sebab dan pilihan tindak lanjut. Izinkan kirim ulang jika memang dapat dicoba ulang; jangan otomatis mengirim ulang penolakan permanen, menghapus catatan, atau menyatakan uang sudah tercatat sebelum ada konfirmasi server. |
+| Prioritas 2 | PWA-05, PWA-08, PWA-09 | Lengkapi detail kaleng/riwayat yang tersedia dan diizinkan API: nomor HP, alamat, penjemputan terakhir, serta pengingat toleransi periode dan setoran menunggu tanda tangan. Tetapkan data apa yang boleh disimpan offline. |
+| Keputusan terpisah | PWA-09, PWA-10, PWA-11 | Tentukan bersama pemilik apakah Web Push, padanan biometrik, atau langkah terpisah **Generate PDF** untuk admin perlu masuk paket pertama. Jangan jadikan kemiripan UI atau cara kerja native sebagai syarat tanpa alasan operasional. |
+
+**Status Prioritas 1:** konfirmasi nominal, antrean **Tidak Dijemput**,
+dan panel **Tinjau antrean** sudah diimplementasikan. Catatan yang boleh
+dicoba ulang memakai ID dan isi yang sama; penolakan final tetap terlihat
+tanpa tombol kirim ulang atau hapus. Build, typecheck, 14 tes PWA,
+50 tes backend terfokus dan simulasi Chromium lulus lokal. Uji mencakup
+upgrade IndexedDB v4→v5 dengan antrean dari semua jenis yang sudah ada di v4,
+respons hilang, replay, revisi kedaluwarsa, petugas tidak aktif, dan tugas
+yang sudah dibuka kembali. Uji iPhone fisik dan staging belum dijalankan.
+
+**Dependensi rilis:** terapkan migrasi backend `0032_assignments_skip_operation`
+dan rilis backend yang mengembalikan `updated_at` tugas serta ACK
+`operation_id` sebelum mengaktifkan PWA baru. Jika daftar lama belum
+punya revisi tugas, muat ulang saat online sebelum mencatat Tidak Dijemput.
+IndexedDB naik dari v4 ke v5 tanpa menghapus antrean; gunakan build pemulihan
+yang kompatibel dengan v5, jangan hapus data situs untuk rollback.
+
+Sebelum beralih, petugas harus bisa menyelesaikan pekerjaan dari
+login sampai setoran di **Safari dan PWA dari Layar Utama iPhone fisik**,
+termasuk mode pesawat, tutup/buka ulang, pemulihan kegagalan, dan satu
+konfirmasi server pada staging HTTPS. Jalankan pilot terbatas setelah
+penerimaan lulus; perluasan memerlukan persetujuan pemilik. Sampai itu
+tercapai, pertahankan kanal lama dan prosedur alternatif bagi petugas.
+
 ## Daftar kerja A sampai Z
 
 Status yang dipakai adalah **Terbuka**, **Dikerjakan**, **Tertahan**,
@@ -75,20 +125,20 @@ dependensi, pengampu, ref, dan bukti pada ID yang sama.
 
 | ID | Pekerjaan dan keluaran | Dependensi | Kriteria selesai | Status |
 | --- | --- | --- | --- | --- |
-| PWA-00 | Tetapkan paket rilis untuk petugas iPhone, peran, versi iOS yang didukung, kebutuhan offline, dan peran APK selama transisi. | — | Keputusan dan penanggung jawab tercatat, termasuk fitur yang dijadwalkan setelah rilis pertama. | Dikerjakan |
+| PWA-00 | Tetapkan paket rilis untuk petugas iPhone, peran, versi iOS yang didukung, kebutuhan offline, dan peran APK selama transisi. | — | Keputusan dan penanggung jawab tercatat, termasuk fitur yang dijadwalkan setelah rilis pertama. | Target pengganti APK untuk petugas iPhone disetujui. Versi minimum iOS dan keputusan rilis menunggu bukti penerimaan. |
 | PWA-01 | Audit Android, web admin, API, skema, aturan periode, dan kontrak bersama. Petakan fitur, payload, role, fallback browser, dan celah kontrak. | PWA-00 | Matriks fitur dan kontrak terisi, termasuk uji API yang harus dipertahankan serta gap yang memang memerlukan backend. | Dikerjakan |
 | PWA-02 | Rancang navigasi dan keadaan UI, pilih fondasi aplikasi, siapkan TypeScript, manifest, ikon Lazisnu, service worker, serta build lokal. | PWA-01 | Prototipe menunjukkan alur per peran. Build membuka halaman utama online dan shell dapat dibuka ulang offline setelah persiapan awal. Pemasangan dan peluncuran dari Layar Utama dibuktikan di iPhone. | Lulus lokal |
 | PWA-03 | Bangun login, OTP, refresh dan logout browser, serta pengelolaan kata sandi petugas dan sesi perangkat di Profil. | PWA-02 | Akun dapat mengelola akses perangkat sesuai sesi dan peran. Data antrean lokal mengikuti akun. | Pengelolaan akun diimplementasikan lokal. Bukti login awal tercatat di bawah. |
 | PWA-04 | Buat penyimpanan offline per identitas dan periode, migrasi IndexedDB, transaksi penyimpanan, dan penanganan kegagalan kuota. | PWA-02, PWA-03 | Bukti reload, tutup paksa, perubahan skema, unit penyimpanan gagal, dan perpindahan akun membuktikan keadaan dapat dipulihkan. | Lulus lokal |
 | PWA-05 | Bangun Beranda, statistik rentang tanggal, daftar/detail dan urutan tugas, serta cache penugasan untuk periode aksi. | PWA-03, PWA-04 | Akun melihat angka server, penugasan yang tersedia di perangkat, dan waktu pembaruan data. | Diimplementasikan lokal. |
-| PWA-06 | Terapkan scan kamera, QR dari gambar, dan kode manual. Hubungkan validasi serta formulir nominal, kondisi fisik dan waktu penjemputan. | PWA-05 | Satu scan membuka satu alur pencatatan. Jalur alternatif berfungsi saat kamera gagal dan rekaman dibuat dengan aturan penugasan serta periode yang benar. | Lulus lokal |
-| PWA-07 | Sambungkan penyimpanan penjemputan ke batch sync, pengulangan, rekonsiliasi, dan indikator pending/perlu tindakan. | PWA-03–06 | Satu transaksi offline bertahan setelah tutup aplikasi, mendapat ACK yang cocok, dan terlihat satu kali di server serta riwayat. Replay dan batch parsial lulus. | Lulus lokal |
+| PWA-06 | Terapkan scan kamera, QR dari gambar, dan kode manual. Hubungkan validasi serta formulir nominal, kondisi fisik dan waktu penjemputan. | PWA-05 | Satu scan membuka satu alur pencatatan. Jalur alternatif berfungsi saat kamera gagal dan rekaman dibuat dengan aturan penugasan serta periode yang benar. | Lulus lokal, termasuk konfirmasi Rp0 dan batas Rp10 juta di PWA. |
+| PWA-07 | Sambungkan penyimpanan penjemputan ke batch sync, pengulangan, rekonsiliasi, dan indikator pending/perlu tindakan. | PWA-03–06 | Satu transaksi offline bertahan setelah tutup aplikasi, mendapat ACK yang cocok, dan terlihat satu kali di server serta riwayat. Replay dan batch parsial lulus. | Lulus lokal. Panel Tinjau antrean dan kirim ulang per catatan tersedia. |
 | PWA-08 | Lengkapi kondisi/nonaktif, kunjungan, skip/reopen, periode, riwayat, filter, detail, dan koreksi. | PWA-07 | Skenario yang termasuk cakupan rilis mengikuti aturan APK dan server, termasuk koreksi offline dan penolakan setelah kewenangan atau periode berubah. | Dikerjakan. Riwayat, koreksi, kunjungan, lewati/buka tugas, penyelesaian periode, dan status usulan kondisi tersedia di kode. |
 | PWA-09 | Bangun setoran, tanda tangan dua peran, status FINAL/buka kembali, BA, versi dokumen, dan PDF. | PWA-03, PWA-07 | Petugas dan keuangan menyelesaikan alur pada dua sesi berbeda. Perubahan status dan akses BA/PDF tervalidasi di server. | Dikerjakan. Alur petugas dan keuangan sudah diimplementasikan. |
 | PWA-10 | Bangun persetujuan dan ringkasan Staf Pengumpulan, akses Setoran Staf Keuangan, serta rekap baca Admin Ranting dan Kecamatan. | PWA-03, PWA-01, PWA-09 untuk fitur setoran | Tampilan, tindakan, dan data mengikuti peran serta cakupan wilayah dari backend. | Diimplementasikan lokal. |
 | PWA-11 | Siapkan panduan pemasangan iPhone, pembaruan versi, tautan langsung, serta tindak lanjut kemampuan perangkat. | PWA-02, PWA-03 serta fitur tujuan tautan | Akun membuka halaman sesuai peran dan dapat memuat versi baru sambil mempertahankan antrean. Aktivasi push mengikuti kesiapan staging. | Dikerjakan. Instalasi, pembaruan, dan tautan langsung tersedia di kode. Web Push menunggu staging. |
 | PWA-12 | Catat CI, rujukan uji kontrak, integrasi, E2E, aksesibilitas, kinerja, serta matriks browser. | PWA-02, lalu fitur pada paket rilis | Build dan cek otomatis lulus. Bukti iPhone tersedia untuk fitur dalam paket rilis. Hasil Chrome Android dan regresi APK/web admin dicatat menurut cakupannya. | Uji lokal sebagian lulus; lihat [cakupan dan sisa](HASIL-UJI-PWA-12-2026-12-11.md). Belum ada bukti perangkat nyata atau staging. |
-| PWA-13 | Siapkan staging HTTPS, akun dan data per peran/wilayah, deployment, monitoring, serta pemulihan versi. | Fitur dalam paket rilis dan infrastruktur staging. PWA-12 bila pengujian diaktifkan kembali. | Origin HTTPS melayani PWA dan terhubung ke backend staging. Akses petugas, panduan pemasangan, monitor, dan prosedur pemulihan tersedia. | Dikerjakan. Konfigurasi dan panduan tersedia di repo. Aktivasi ditunda selama VM mati. |
+| PWA-13 | Siapkan staging HTTPS, akun dan data per peran/wilayah, deployment, monitoring, serta pemulihan versi. | Fitur dalam paket rilis dan infrastruktur staging. PWA-12 untuk penerimaan rilis. | Origin HTTPS melayani PWA dan terhubung ke backend staging. Akses petugas, panduan pemasangan, monitor, dan prosedur pemulihan tersedia. | Dikerjakan. Konfigurasi dan panduan tersedia di repo. Aktivasi ditunda selama VM mati. |
 | PWA-14 | Rilis pilot produksi dan perluas bertahap. Siapkan panduan instalasi, penanganan data belum sinkron, dan bantuan. | PWA-13 dan keputusan pemilik | Persetujuan rilis, baseline metrik, penanggung jawab, hasil pantauan pilot, dan keputusan perluasan tercatat. | Terbuka |
 | PWA-15 | Operasikan layanan, tangani insiden, uji versi berikutnya, dan evaluasi penggunaan PWA/APK. | PWA-14 | Ada pemantauan aktif, jadwal pemeliharaan, prosedur pemulihan yang diuji, dan keputusan dukungan tiap kanal. | Terbuka |
 
@@ -145,7 +195,9 @@ bersangkutan terpenuhi.
 - **Tugas tidak dijemput.** Pilih alasan dari detail tugas penjemputan.
   Riwayat menampilkan alasan dan filter periode. Petugas dapat membuka
   kembali tugas penjemputan pada periode aksi selama setoran periode itu
-  belum final. Kedua perubahan status memerlukan koneksi.
+  belum final. **Tidak Dijemput** kini dapat dicatat offline bila revisi
+  tugas sudah tersimpan, lalu dikirim dengan ID operasi tetap. Membuka
+  kembali tugas tetap memerlukan koneksi.
 - **Selesaikan periode.** Dari Tugas, tinjau periode aksi lalu konfirmasi.
   PWA meminta sinkronisasi catatan penjemputan dan kunjungan yang masih
   menunggu pada periode terkait. Setelah server menerima tindakan,
@@ -356,9 +408,9 @@ didukung. [Web Push di iOS](https://webkit.org/blog/13878/)
 | Instalasi dan navigasi | Instal dan buka dari ikon, buka dari browser, kembali melalui tombol perangkat, deep link, portrait/landscape | Shell, rute serta pesan instalasi sesuai platform target |
 | Sesi dan izin | OTP benar/salah/kedaluwarsa, refresh serentak, hilang koneksi, akun dicabut, ganti peran, logout dengan data pending | Akses server tervalidasi, cache tersembunyi sesuai identitas, dan data yang belum terkirim tetap tercatat |
 | Tugas, periode, scan | Periode aksi berbeda dari bulan kalender, kaleng periode lama, pindah penugasan, dua hasil scan cepat, izin kamera ditolak, foto QR, kode manual | Satu pencatatan sah, alternatif scan bekerja, keadaan tugas dan periode dipahami |
-| Offline dan replay | Catat saat mode pesawat, reload atau tutup paksa, kembali online, respons hilang setelah commit, batch sebagian gagal, ulang dari dua tab | Data lokal utuh, ACK per item, satu transaksi yang sama di server, kesalahan dapat ditinjau |
+| Offline dan replay | Penjemputan dan **Tidak Dijemput** saat mode pesawat, reload atau tutup paksa, kembali online, respons hilang setelah commit, batch sebagian gagal, dan ulang dari dua tab | Data lokal utuh, ACK per item, satu hasil sah di server, kesalahan dapat ditinjau dan dipulihkan per catatan |
 | Penyimpanan dan versi | Kuota penuh, akses penyimpanan gagal, migrasi IndexedDB, tab lama dan baru terbuka, perbarui service worker atau rollback dengan antrean pending | Tidak ada klaim tersimpan sebelum commit lokal. Antrean yang masih tersedia tetap dapat dibaca, dipulihkan, dan dikirim |
-| Aturan donasi | Rp0, kunjungan nonaktif, `ISI`, koreksi offline, periode FINAL, APK dan PWA mengirim untuk tugas sama | Nominal dan waktu sesuai transaksi, invalid dilaporkan, aturan penugasan mencegah konflik diam-diam |
+| Aturan donasi | Konfirmasi Rp0, batas Rp10 juta, kunjungan nonaktif `ISI`, koreksi offline, periode FINAL, APK dan PWA mengirim untuk tugas sama | Nominal dan waktu sesuai transaksi, invalid ditolak, aturan penugasan mencegah konflik diam-diam |
 | Persetujuan, setoran, BA | Dua akun pada dua perangkat, urutan tanda tangan, PDF lama dan baru, akses silang wilayah, status perubahan periode | Identitas penanda tangan, versi dokumen, akses, dan status sesuai rekam server |
 | Push dan ganti akun | Izin diterima/ditolak, halaman aktif dan PWA tertutup, ganti akun, logout offline, tekan notifikasi lama | Notifikasi sesuai akun, deep link memeriksa ulang sesi dan akses, hasil dicatat per platform |
 | UX dan kinerja | Layar HP kecil, sinyal lemah, fokus dan keyboard, pembaca layar, target sentuh, format rupiah, daftar panjang | Alur inti tetap dapat dipakai dan target kinerja pilot terukur |
@@ -376,13 +428,14 @@ sertifikat, akun, dan monitor menunggu VM tersedia.
 **CI dan artefak rilis.** Simpan artefak produksi dengan identitas commit
 dan versi yang dapat direproduksi. Gunakan konfigurasi lingkungan yang
 terpisah dan catat artefak sebelumnya untuk pemulihan. Jalankan pemeriksaan
-CI, smoke test, dan pemeriksaan staging bila pengujian diaktifkan kembali.
+CI, smoke test, dan pemeriksaan staging sebelum pilot. Selama VM belum
+tersedia, lanjutkan uji lokal/CI di branch fitur atau Draft PR tanpa deploy.
 
 1. **Siapkan staging.** Gunakan origin HTTPS, akun dan data uji yang
    disepakati, serta konfigurasi notifikasi yang mengarah pada penerima
    terkontrol. Catat ref backend, build PWA, manifest, versi service
    worker, dan versi database lokal. Tes awal memakai data sintetis.
-2. **Uji di lapangan terbatas jika diaktifkan kembali.** Petugas pengguna iPhone mencoba alur
+2. **Uji di lapangan terbatas sebelum beralih.** Petugas pengguna iPhone mencoba alur
    biasa, termasuk tutup dan buka ulang PWA ketika offline, lalu tunggu
    konfirmasi setelah koneksi pulih. Cocokkan nominal, waktu, akun,
    penugasan, ID operasi, ACK, dan hasil di server. Catat bukti dari
@@ -410,8 +463,9 @@ CI, smoke test, dan pemeriksaan staging bila pengujian diaktifkan kembali.
    bersama petugas saat insiden.
 7. **Evaluasi kanal aplikasi.** Tinjau cakupan fitur dan browser, tingkat
    keberhasilan pilot, kebutuhan perangkat, serta biaya dukungan.
-   Keputusan mengurangi dukungan APK mengikuti bukti bahwa akun aktif,
-   alur bisnis dan transaksi tertunda bisa ditangani selama transisi.
+   Alihkan petugas iPhone setelah bukti menunjukkan akun aktif, alur
+   bisnis dan transaksi tertunda dapat ditangani oleh PWA. APK tetap
+   didukung untuk pengguna Android.
 
 Pertahankan alur backend yang digunakan APK dan dashboard web selama pilot.
 Rujukan proses bisnis dan pengujian yang sudah ada. [Siklus periode dan Berita Acara](implementation/C1-RENCANA-SIKLUS-PERIODE-APPROVE-BERITA-ACARA-2026-09-19.md) · [Contoh rollout berdampingan](implementation/C1-T12-ROLLOUT-DUALRUN-2026-09-22.md) · [Checklist uji mobile staging](audit/checklist-uji-mobile-staging-2026-09-18.md)

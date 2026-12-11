@@ -1,13 +1,13 @@
 import { beginWrite } from './app-activity.ts';
-import { applyAcknowledgement, canCorrect } from './domain.ts';
-import type { BatchResult, CollectionEntry, CorrectionEntry, DashboardSnapshot, HistoryItem, VisitEntry, Workspace } from './domain.ts';
+import { applyAcknowledgement, canCorrect, skipBlocksTask, validCollectionNominal } from './domain.ts';
+import type { BatchResult, CollectionEntry, CorrectionEntry, DashboardSnapshot, HistoryItem, SkipEntry, VisitEntry, Workspace } from './domain.ts';
 
 let connection: Promise<IDBDatabase> | undefined;
 
 function database(): Promise<IDBDatabase> {
   if (!connection) {
     connection = new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('lazisnu-pwa', 4);
+      const request = indexedDB.open('lazisnu-pwa', 5);
       request.onupgradeneeded = event => {
         const db = request.result;
         if (event.oldVersion < 1) {
@@ -28,6 +28,11 @@ function database(): Promise<IDBDatabase> {
         if (event.oldVersion < 4) {
           db.createObjectStore('dashboards', { keyPath: 'account' });
           db.createObjectStore('taskOrders', { keyPath: ['account', 'period'] });
+        }
+        if (event.oldVersion < 5) {
+          const skips = db.createObjectStore('skips', { keyPath: ['account', 'operation_id'] });
+          skips.createIndex('account', 'account');
+          skips.createIndex('assignment', ['account', 'assignment_id']);
         }
       };
       request.onsuccess = () => {
@@ -132,18 +137,48 @@ export const storage = {
     return read('visits', store => store.index('account').getAll(account));
   },
 
-  async enqueue(entry: CollectionEntry | VisitEntry) {
+  skips(account: string): Promise<SkipEntry[]> {
+    return read('skips', store => store.index('account').getAll(account));
+  },
+
+  async enqueue(entry: CollectionEntry | VisitEntry | SkipEntry, assignmentUpdatedAt?: string) {
+    if ('nominal' in entry && !validCollectionNominal(entry.nominal, entry.visit_outcome === 'ISI')) {
+      throw new Error('Nominal penjemputan di luar batas.');
+    }
     const db = await database();
-    const transaction = db.transaction(['collections', 'visits'], 'readwrite');
-    const isVisit = 'outcome' in entry;
-    const target = transaction.objectStore(isVisit ? 'visits' : 'collections');
-    const other = transaction.objectStore(isVisit ? 'collections' : 'visits');
-    const request = other.getKey([entry.account, entry.assignment_id]);
-    request.onsuccess = () => {
-      if (request.result === undefined) target.add(entry);
+    const transaction = db.transaction(['collections', 'visits', 'skips'], 'readwrite');
+    const collections = transaction.objectStore('collections');
+    const visits = transaction.objectStore('visits');
+    const skips = transaction.objectStore('skips');
+    const key = [entry.account, entry.assignment_id];
+    const collection = collections.getKey(key);
+    const visit = visits.getKey(key);
+    const priorSkips = skips.index('assignment').getAll(key);
+    let blocked = false;
+    priorSkips.onsuccess = () => {
+      blocked = collection.result !== undefined || visit.result !== undefined
+        || (priorSkips.result as SkipEntry[]).some(item => skipBlocksTask(item, {
+          id: entry.assignment_id, updated_at: 'assignment_updated_at' in entry ? entry.assignment_updated_at : assignmentUpdatedAt,
+        }));
+      if (!blocked) {
+        const target = 'outcome' in entry ? visits : 'reason_code' in entry ? skips : collections;
+        target.add(entry);
+      }
     };
     await waitForTransaction(transaction);
-    if (request.result !== undefined) throw new DOMException('Tugas sudah dicatat.', 'ConstraintError');
+    if (blocked) throw new DOMException('Tugas sudah dicatat.', 'ConstraintError');
+  },
+
+  async finishSkip(entry: SkipEntry, state: 'synced' | 'review', error?: string) {
+    const db = await database();
+    const transaction = db.transaction('skips', 'readwrite');
+    const store = transaction.objectStore('skips');
+    const request = store.get([entry.account, entry.operation_id]);
+    request.onsuccess = () => {
+      const current = request.result as SkipEntry | undefined;
+      if (current?.state === 'queued') store.put({ ...current, state, error });
+    };
+    await waitForTransaction(transaction);
   },
 
   async finishVisit(entry: VisitEntry, state: 'synced' | 'review', error?: string) {
@@ -200,7 +235,7 @@ export const storage = {
     request.onsuccess = () => {
       const current = request.result as CollectionEntry | undefined;
       if (current?.state === 'queued' && current.attempted === false && canCorrect(current.collected_at)
-          && (current.visit_outcome !== 'ISI' || nominal > 0)) {
+          && validCollectionNominal(nominal, current.visit_outcome === 'ISI')) {
         store.put({ ...current, nominal });
         updated = true;
       }
@@ -232,6 +267,7 @@ export const storage = {
   },
 
   async enqueueCorrection(correction: CorrectionEntry) {
+    if (!validCollectionNominal(correction.nominal)) throw new Error('Nominal koreksi di luar batas.');
     const db = await database();
     const transaction = db.transaction('corrections', 'readwrite');
     transaction.objectStore('corrections').add(correction);

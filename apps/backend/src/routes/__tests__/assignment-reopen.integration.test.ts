@@ -307,4 +307,59 @@ describe('POST /mobile/assignments/:id/reopen', () => {
     expect(res.statusCode).toBe(409);
     expect(res.json().error.code).toBe('ASSIGNMENT_NOT_REOPENABLE');
   });
+
+  it('ACK operasi Tidak Dijemput tetap sama saat replay, tetapi replay tidak menutup tugas yang dibuka kembali', async () => {
+    const app = await getApp();
+    const task = await db.query.assignments.findFirst({ where: eq(schema.assignments.canId, IDS.canActive) });
+    if (!task) throw new Error('Fixture tugas aktif tidak ditemukan');
+    const url = `/v1/mobile/assignments/${task.id}`;
+    const payload = { operation_id: randomUUID(), assignment_updated_at: task.updatedAt.toISOString(), reason_code: 'OWNER_ABSENT' };
+    const skip = (jwt: string, body = payload) => app.inject({
+      method: 'POST', url: url + '/skip', headers: { authorization: `Bearer ${jwt}` }, payload: body,
+    });
+
+    const denied = await skip(otherToken);
+    expect(denied.statusCode).toBe(403);
+    const stale = await skip(token, { ...payload, assignment_updated_at: new Date(0).toISOString() });
+    expect(stale.statusCode).toBe(409);
+    await db.update(schema.officers).set({ isActive: false }).where(eq(schema.officers.id, IDS.officer));
+    try {
+      const inactive = await skip(token);
+      expect(inactive.statusCode).toBe(403);
+    } finally {
+      await db.update(schema.officers).set({ isActive: true }).where(eq(schema.officers.id, IDS.officer));
+    }
+
+    // Request pertama selesai di backend, tetapi body respons tidak dipakai klien.
+    expect((await skip(token)).statusCode).toBe(200);
+    const applied = await db.query.assignments.findFirst({ where: eq(schema.assignments.id, task.id) });
+    expect(applied?.skipOperationId).toBe(payload.operation_id);
+    expect(applied?.updatedAt.getTime()).toBeGreaterThan(task.updatedAt.getTime());
+
+    const replays = await Promise.all([skip(token), skip(token)]);
+    for (const reply of replays) {
+      expect(reply.statusCode).toBe(200);
+      expect(reply.json().data).toMatchObject({ id: task.id, operation_id: payload.operation_id, status: 'UNCOLLECTED' });
+    }
+    expect(await db.query.assignments.findFirst({ where: eq(schema.assignments.id, task.id) })).toEqual(applied);
+    expect((await skip(token, { ...payload, reason_code: 'OTHER' })).statusCode).toBe(409);
+    const secondOperation = await skip(token, { ...payload, operation_id: randomUUID() });
+    expect(secondOperation.statusCode).toBe(409);
+
+    const reopened = await app.inject({ method: 'POST', url: url + '/reopen', headers: { authorization: `Bearer ${token}` } });
+    expect(reopened.statusCode).toBe(200);
+    const delayed = await skip(token);
+    expect(delayed.statusCode).toBe(409);
+    const afterReplay = await db.query.assignments.findFirst({ where: eq(schema.assignments.id, task.id) });
+    expect(afterReplay?.status).toBe('ACTIVE');
+
+    const legacy = await app.inject({
+      method: 'POST', url: url + '/skip', headers: { authorization: `Bearer ${token}` }, payload: { reason_code: 'OWNER_ABSENT' },
+    });
+    expect(legacy.statusCode).toBe(200);
+    expect(legacy.json().data).toMatchObject({ id: task.id, status: 'UNCOLLECTED', reason_code: 'OWNER_ABSENT' });
+    expect(legacy.json().data).not.toHaveProperty('operation_id');
+    const afterLegacy = await db.query.assignments.findFirst({ where: eq(schema.assignments.id, task.id) });
+    expect(afterLegacy?.skipOperationId).toBeNull();
+  });
 });

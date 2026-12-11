@@ -103,7 +103,7 @@ export function TaskDetail({ account, task, online, onBack, onCollect, onVisit, 
     event.preventDefault();
     const action = visit
       ? outcome && (() => onVisit(outcome))
-      : online && reason && (() => onSkip(reason, notes.trim()));
+      : task.updated_at && reason && (() => onSkip(reason, notes.trim()));
     if (!action || sending.current) return;
     sending.current = true;
     setBusy(true);
@@ -156,10 +156,11 @@ export function TaskDetail({ account, task, online, onBack, onCollect, onVisit, 
           <label htmlFor="skip-notes">Catatan (opsional)</label>
           <textarea id="skip-notes" maxLength={255} rows={3} value={notes} disabled={busy}
             onChange={event => setNotes(event.target.value)} />
-          <button className="primary" type="submit" disabled={busy || !reason || !online}>
+          <button className="primary" type="submit" disabled={busy || !reason || !task.updated_at}>
             {busy ? 'Menyimpan…' : 'Tandai tidak dijemput'}
           </button>
-          {!online && <p className="muted">Sambungkan internet untuk mengubah status tugas.</p>}
+          {!task.updated_at ? <p className="muted">Muat ulang daftar tugas dengan koneksi aktif sebelum mencatat.</p>
+            : !online && <p className="muted">Disimpan di perangkat dan dikirim saat kembali terhubung.</p>}
         </form>
       ) : (
         <div className="field-actions">

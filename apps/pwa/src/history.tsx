@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { beginWrite } from './app-activity.ts';
 import { api } from './api.ts';
-import { canCorrect, failureMessage, parseNominal, rupiah, time } from './domain.ts';
+import { canCorrect, failureMessage, parseNominal, rupiah, time, validCollectionNominal } from './domain.ts';
 import type { CollectionEntry, CorrectionEntry, HistoryItem } from './domain.ts';
 import { storage } from './storage.ts';
 
@@ -27,8 +27,8 @@ function CorrectionForm({ target, onCancel, onSave }: {
     event.preventDefault();
     if (saving.current) return;
     const nominal = parseNominal(amount);
-    if (nominal === null || nominal === target.item.nominal) {
-      setError('Masukkan nominal rupiah baru.');
+    if (nominal === null || nominal === target.item.nominal || !validCollectionNominal(nominal)) {
+      setError('Masukkan nominal rupiah baru maksimal Rp10 juta.');
       return;
     }
     if (target.kind === 'local' && target.item.visit_outcome === 'ISI' && nominal === 0) {

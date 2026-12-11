@@ -21,6 +21,11 @@ Berkas konfigurasi tersedia di [Dockerfile PWA](../apps/pwa/Dockerfile),
 
 ## Aktivasi setelah infrastruktur tersedia
 
+Sebelum mengaktifkan build dengan **Tidak Dijemput offline**, terapkan
+migrasi backend `0032_assignments_skip_operation` dan verifikasi bahwa
+API mengirim revisi tugas dan ACK `operation_id`. Pertahankan dukungan
+payload skip APK lama; jangan rilis PWA baru terhadap backend lama.
+
 1. Buat image dari checkout yang memuat commit PWA. Beri tag berdasarkan
    commit dan simpan digest registry yang dihasilkan. Contoh perintah dari
    root repo pada mesin build yang sudah punya akses registry.
@@ -56,7 +61,8 @@ Berkas konfigurasi tersedia di [Dockerfile PWA](../apps/pwa/Dockerfile),
    kesehatan backend staging melalui monitor backend. Catat hostname,
    revisi backend, commit dan digest PWA, serta versi IndexedDB untuk
    setiap rilis. Skema IndexedDB dari tahap implementasi ini adalah
-   versi 4. [Penyimpanan PWA](../apps/pwa/src/storage.ts)
+   versi 5 (migrasi v4 menyimpan antrean lama). Untuk rollback, pakai build
+   yang masih dapat membuka v5. [Penyimpanan PWA](../apps/pwa/src/storage.ts)
 
 ## Akses petugas dan data staging
 

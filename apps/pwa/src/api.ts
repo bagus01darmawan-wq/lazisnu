@@ -1,11 +1,18 @@
 import { beginWrite } from './app-activity.ts';
 import { BATCH_SIZE, toBatchItem } from './domain.ts';
-import type { BatchResult, HistoryItem, PwaUser, SkipReason, Task, VisitHistoryItem, Workspace } from './domain.ts';
+import type { BatchResult, HistoryItem, PwaUser, SkipEntry, SyncTarget, Task, VisitHistoryItem, Workspace } from './domain.ts';
 import { storage } from './storage.ts';
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number, readonly code = '', readonly retryAfterSeconds?: number) {
+  readonly status: number;
+  readonly code: string;
+  readonly retryAfterSeconds?: number;
+
+  constructor(message: string, status: number, code = '', retryAfterSeconds?: number) {
     super(message);
+    this.status = status;
+    this.code = code;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -129,6 +136,7 @@ function fieldTask(item: TaskDto): Task | undefined {
     period: item.period,
     physical_condition: condition === 'RUSAK' || condition === 'HILANG' ? condition : 'BAIK',
     skip_reason_code: item.skip_reason_code,
+    updated_at: item.updated_at,
   };
 }
 
@@ -236,10 +244,11 @@ export const api = {
     };
   },
 
-  skipAssignment(account: string, task: Task, reason: SkipReason, notes: string) {
-    return authenticated<{ id: string; status: 'UNCOLLECTED' }>(
-      'assignments/' + encodeURIComponent(task.id) + '/skip', account,
-      { reason_code: reason, ...(notes ? { notes } : {}) },
+  skipAssignment(account: string, entry: SkipEntry) {
+    return authenticated<{ id: string; status: 'UNCOLLECTED'; operation_id: string; reason_code: string }>(
+      'assignments/' + encodeURIComponent(entry.assignment_id) + '/skip', account,
+      { reason_code: entry.reason_code, ...(entry.notes ? { notes: entry.notes } : {}),
+        operation_id: entry.operation_id, assignment_updated_at: entry.assignment_updated_at },
     );
   },
 
@@ -275,8 +284,10 @@ export const api = {
     return data.pagination.total_pages;
   },
 
-  async sync(account: string) {
-    const pending = (await storage.entries(account)).filter(entry => entry.state === 'queued');
+  async sync(account: string, target?: SyncTarget) {
+    const selected = (kind: SyncTarget['kind'], id: string) => !target || (target.kind === kind && target.id === id);
+    const pending = (await storage.entries(account)).filter(entry => entry.state === 'queued'
+      && selected('collection', entry.offline_id));
     const assignments = pending.filter(entry => !entry.visit_outcome).map(entry => entry.assignment_id);
     for (let index = 0; index < assignments.length; index += BATCH_SIZE) {
       const batch = await storage.prepareBatch(account, assignments.slice(index, index + BATCH_SIZE));
@@ -308,7 +319,7 @@ export const api = {
       }
     }
     for (const entry of await storage.visits(account)) {
-      if (entry.state !== 'queued') continue;
+      if (entry.state !== 'queued' || !selected('visit', entry.offline_id)) continue;
       try {
         const result = await authenticated<{ id: string; offline_id: string }>(
           'cans/' + encodeURIComponent(entry.can_id) + '/visits', account, {
@@ -327,8 +338,22 @@ export const api = {
         await storage.finishVisit(entry, 'review', error.message);
       }
     }
+    for (const entry of await storage.skips(account)) {
+      if (entry.state !== 'queued' || !selected('skip', entry.operation_id)) continue;
+      try {
+        const ack = await api.skipAssignment(account, entry);
+        if (ack?.id !== entry.assignment_id || ack.status !== 'UNCOLLECTED'
+          || ack.operation_id !== entry.operation_id || ack.reason_code !== entry.reason_code) {
+          throw new Error('Konfirmasi Tidak Dijemput belum lengkap. Catatan tetap dalam antrean.');
+        }
+        await storage.finishSkip(entry, 'synced');
+      } catch (error) {
+        if (!terminalActionFailure(error)) throw error;
+        await storage.finishSkip(entry, 'review', error.message);
+      }
+    }
     for (const entry of await storage.corrections(account)) {
-      if (entry.state !== 'queued') continue;
+      if (entry.state !== 'queued' || !selected('correction', entry.operation_id)) continue;
       try {
         const result = await authenticated<{ id: string; submit_sequence: number }>(
           'collections/' + encodeURIComponent(entry.source.id) + '/resubmit', account, {

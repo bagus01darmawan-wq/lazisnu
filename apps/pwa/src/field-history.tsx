@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api.ts';
 import { failureMessage, skipReasons, time, visitOutcomes } from './domain.ts';
-import type { Task, VisitEntry, VisitHistoryItem } from './domain.ts';
+import type { SkipEntry, Task, VisitEntry, VisitHistoryItem } from './domain.ts';
 
-export function UncollectedHistory({ account, period, offline, revision, onReopen }: {
+export function UncollectedHistory({ account, period, offline, revision, entries, onReopen }: {
   account: string;
   period?: string;
   offline: boolean;
+  entries: SkipEntry[];
   revision: number;
   onReopen: (task: Task) => Promise<void>;
 }) {
@@ -60,6 +61,15 @@ export function UncollectedHistory({ account, period, offline, revision, onReope
     }
   }
 
+  const samePeriod = (value: string) => allPeriods || !period || value === period;
+  const localByAssignment = new Map<string, SkipEntry>();
+  for (const entry of entries) {
+    if (entry.state === 'synced' && ((!offline && page > 0) || !samePeriod(entry.period))) continue;
+    const previous = localByAssignment.get(entry.assignment_id);
+    if (!previous || previous.created_at <= entry.created_at) localByAssignment.set(entry.assignment_id, entry);
+  }
+  const local = [...localByAssignment.values()].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const remote = items.filter(item => samePeriod(item.period) && !localByAssignment.has(item.id));
   return (
     <section aria-labelledby="uncollected-title">
       <div className="section-title"><h1 id="uncollected-title">Tidak dijemput</h1></div>
@@ -74,21 +84,36 @@ export function UncollectedHistory({ account, period, offline, revision, onReope
       {offline && <p className="notice">Sambungkan internet untuk memuat ulang riwayat atau membuka tugas.</p>}
       {error && <p className="alert" role="alert">{error}</p>}
       {busy && !items.length && <p role="status" className="muted">Memuat riwayat…</p>}
-      {!busy && !items.length && !offline && !error && <p className="empty">Belum ada tugas yang ditandai tidak dijemput.</p>}
-      <ul className="task-list">{items.map(task => (
-        <li className="history-item" key={task.id}>
-          <div className="history-top">
-            <div><strong>{task.owner_name}</strong><small>{task.qr_code} · {task.period}</small></div>
-          </div>
-          <p className="muted">{(task.skip_reason_code && skipReasons[task.skip_reason_code]) || 'Diselesaikan tanpa penjemputan'}</p>
-          {task.period === period && (
-            <button className="link compact" type="button" disabled={offline || !!reopening}
-              onClick={() => void reopen(task)}>
-              {reopening === task.id ? 'Membuka…' : 'Buka kembali tugas'}
-            </button>
-          )}
-        </li>
-      ))}</ul>
+      {!busy && !local.length && !remote.length && !offline && !error && <p className="empty">Belum ada tugas yang ditandai tidak dijemput.</p>}
+      <ul className="task-list">
+        {local.map(entry => (
+          <li className="history-item" key={entry.operation_id}>
+            <div className="history-top">
+              <div><strong>{entry.owner_name}</strong><small>{entry.qr_code} · {entry.period}</small></div>
+            </div>
+            <p className="muted">{skipReasons[entry.reason_code]}</p>
+            <span className={'status ' + entry.state}>
+              {entry.state === 'synced' ? 'Dikonfirmasi server' : entry.state === 'queued' ? 'Menunggu sinkronisasi' : 'Perlu ditinjau'}
+            </span>
+            {entry.error && <p className="muted">{entry.error}</p>}
+          </li>
+        ))}
+        {remote.map(task => (
+          <li className="history-item" key={task.id}>
+            <div className="history-top">
+              <div><strong>{task.owner_name}</strong><small>{task.qr_code} · {task.period}</small></div>
+            </div>
+            <p className="muted">{(task.skip_reason_code && skipReasons[task.skip_reason_code]) || 'Diselesaikan tanpa penjemputan'}</p>
+            <span className="status synced">Dikonfirmasi server</span>
+            {task.period === period && (
+              <button className="link compact" type="button" disabled={offline || !!reopening}
+                onClick={() => void reopen(task)}>
+                {reopening === task.id ? 'Membuka…' : 'Buka kembali tugas'}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
       {!offline && page < pages && (
         <button className="secondary after-list" type="button" disabled={busy} onClick={() => void load(page + 1)}>
           {page ? 'Muat lebih banyak' : 'Muat riwayat'}

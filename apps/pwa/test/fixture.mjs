@@ -6,7 +6,7 @@ const demoTask = {
   id: '82d338be-0bf3-455d-923a-57a3be860055', can_id: '31df3c9d-82fe-4394-bcea-72910404c728',
   qr_code: 'LAZ-UJI-001', owner_name: 'Kaleng Uji', dukuh_name: 'Dukuh Uji',
   period: '2026-12', physical_condition: 'BAIK', condition: 'AKTIF', is_active: true,
-  kind: 'PICKUP', status: 'ACTIVE',
+  kind: 'PICKUP', status: 'ACTIVE', updated_at: '2026-12-01T00:00:00.000Z',
 };
 
 function token(type, userId = user.id, role = user.role) {
@@ -38,6 +38,7 @@ function collectionStats(items) {
 export function createFixture({ freshTask = false } = {}) {
   const task = freshTask ? { ...demoTask, id: randomUUID() } : demoTask;
   const saved = new Map();
+  const skipped = new Map();
   const sessions = new Set();
   const requests = [];
   const server = createServer(async (req, res) => {
@@ -113,10 +114,22 @@ export function createFixture({ freshTask = false } = {}) {
       }));
     }
     if (path === '/v1/mobile/tasks') {
-      return send(200, ok({ items: saved.size ? [] : [task], pagination: { total_pages: 1 } }));
+      const items = searchParams.get('status') === 'UNCOLLECTED'
+        ? [...skipped.values()].map(item => ({ ...task, status: 'UNCOLLECTED', skip_reason_code: item.reason_code }))
+        : saved.size || skipped.size ? [] : [task];
+      return send(200, ok({ items, pagination: { total_pages: 1 } }));
     }
     if (path === '/v1/mobile/scan/' + task.qr_code) {
-      return saved.size ? send(409, error('QR_ALREADY_SUBMITTED')) : send(200, ok(task));
+      return saved.size || skipped.size ? send(409, error('QR_ALREADY_SUBMITTED')) : send(200, ok(task));
+    }
+    if (path === '/v1/mobile/assignments/' + task.id + '/skip') {
+      const previous = skipped.get(task.id);
+      if (input.assignment_updated_at !== task.updated_at || saved.size || (previous && previous.operation_id !== input.operation_id)) {
+        return send(409, error('SKIP_ASSIGNMENT_CHANGED'));
+      }
+      const result = previous ?? { id: task.id, status: 'UNCOLLECTED', reason_code: input.reason_code, operation_id: input.operation_id };
+      skipped.set(task.id, result);
+      return send(200, ok(result));
     }
     if (path === '/v1/mobile/history') {
       const items = [...saved.values()].map(item => ({
@@ -140,5 +153,5 @@ export function createFixture({ freshTask = false } = {}) {
     }
     return send(404, error('NOT_FOUND'));
   });
-  return { server, saved, requests, user, task };
+  return { server, saved, skipped, requests, user, task };
 }
