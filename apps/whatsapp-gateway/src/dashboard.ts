@@ -114,7 +114,7 @@ export function createDashboard(accounts: Accounts, store: Store, directory: Bra
     // same-origin still suppresses cross-origin referrers, while avoiding
     // browsers sending Origin: null for same-origin POST under no-referrer.
     reply.header('cache-control', 'no-store').header('x-content-type-options', 'nosniff').header('referrer-policy', 'same-origin')
-      .header('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+      .header('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
       .header('x-frame-options', 'DENY');
     if (!local(request.raw.socket.remoteAddress) || request.headers.host !== expectedHost) return reply.code(404).send({ error: 'not_found' });
     if (request.method !== 'GET' && request.headers.origin !== expectedOrigin) return reply.code(403).send({ error: 'forbidden' });
