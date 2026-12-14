@@ -174,6 +174,7 @@ describe('C1-T9 peran mobile server (DB, R2 mock)', () => {
     const [asg1] = await db.insert(schema.assignments).values({ officerId: off.id, canId: can1.id, periodYear: 2026, periodMonth: 9, status: 'ACTIVE' }).returning();
     await db.transaction(async (tx) => submitCollection(tx as never, {
       assignmentId: asg1.id, canId: can1.id, officerId: off.id, nominal: 50000, collectedAt: new Date(2026, 8, 25, 10, 0, 0),
+      recordObservation: false,
     }, T0));
     const sPpk = await ensurePpkSubmission(off.id, bR1, 2026, 9);
     ppkSubId = sPpk.id;
@@ -195,6 +196,7 @@ describe('C1-T9 peran mobile server (DB, R2 mock)', () => {
     const [asg2] = await db.insert(schema.assignments).values({ officerId: off2.id, canId: can2.id, periodYear: 2026, periodMonth: 9, status: 'ACTIVE' }).returning();
     await db.transaction(async (tx) => submitCollection(tx as never, {
       assignmentId: asg2.id, canId: can2.id, officerId: off2.id, nominal: 40000, collectedAt: new Date(2026, 8, 25, 10, 0, 0),
+      recordObservation: false,
     }, T0));
     const sPpk2 = await ensurePpkSubmission(off2.id, bR2, 2026, 9);
     const uKeu2 = await mkUser('keu2-t9@test.com', '084000000908', 'STAF_KEUANGAN', bR2, null);

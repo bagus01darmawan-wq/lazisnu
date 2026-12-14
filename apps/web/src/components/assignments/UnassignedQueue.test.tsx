@@ -96,7 +96,7 @@ describe('UnassignedQueue rincian per grup', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByText('QR-001')).toBeTruthy();
     expect(screen.getByText('Warga Satu')).toBeTruthy();
-    expect(screen.getByText('AKTIF')).toBeTruthy();
+    expect(screen.getByText('Aktif')).toBeTruthy();
     expect((screen.getByRole('checkbox', { name: /RT 001/ }) as HTMLInputElement).checked).toBe(
       false
     );
