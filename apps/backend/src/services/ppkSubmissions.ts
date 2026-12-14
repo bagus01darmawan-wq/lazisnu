@@ -113,73 +113,81 @@ export async function computePpkTotals(
 // Ensure — upsert hitung ulang selama DRAFT; baris FINAL beku (tak tersentuh).
 // ---------------------------------------------------------------------------
 
-export async function ensurePpkSubmission(officerId: string, branchId: string, year: number, month: number) {
+export async function ensurePpkSubmissionTx(
+  tx: DbOrTx,
+  officerId: string,
+  branchId: string,
+  year: number,
+  month: number,
+) {
   // Protokol identitas: lock stabil {officer}:{periode} — setoran tidak boleh
   // tertimpa total basi dari balapan diluar finalisasi.
-  return db.transaction(async (tx) => {
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`ppk-submission:${officerId}:${year}:${month}`}, 0))`,
-    );
-    const totals = await computePpkTotals(tx, officerId, year, month);
-    const existing = await tx.query.ppkSubmissions.findFirst({
-      where: and(
-        eq(schema.ppkSubmissions.officerId, officerId),
-        eq(schema.ppkSubmissions.periodYear, year),
-        eq(schema.ppkSubmissions.periodMonth, month),
-      ),
-    });
-    if (existing) {
-      if (existing.status === 'FINAL') return existing;
-      // Guard FINAL pada penulisan itu sendiri, bukan hanya bacaan — balapan
-      // melawan finalisasi tidak boleh menimpa angka FINAL.
-      const [updated] = await tx
-        .update(schema.ppkSubmissions)
-        .set({
-          branchId,
-          totalAmount: BigInt(totals.total),
-          collectionCount: totals.collectionCount,
-          bisyarohAmount: BigInt(totals.bisyaroh),
-          netAmount: BigInt(totals.net),
-          formulaSnapshot: { ...PPK_FORMULA_SNAPSHOT },
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(schema.ppkSubmissions.id, existing.id),
-            inArray(schema.ppkSubmissions.status, ['DRAFT', 'PPK_SIGNED']),
-          ),
-        )
-        .returning();
-      return updated ?? existing;
-    }
-    const [created] = await tx
-      .insert(schema.ppkSubmissions)
-      .values({
-        officerId,
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`ppk-submission:${officerId}:${year}:${month}`}, 0))`,
+  );
+  const totals = await computePpkTotals(tx, officerId, year, month);
+  const existing = await tx.query.ppkSubmissions.findFirst({
+    where: and(
+      eq(schema.ppkSubmissions.officerId, officerId),
+      eq(schema.ppkSubmissions.periodYear, year),
+      eq(schema.ppkSubmissions.periodMonth, month),
+    ),
+  });
+  if (existing) {
+    if (existing.status === 'FINAL') return existing;
+    // Guard FINAL pada penulisan itu sendiri, bukan hanya bacaan — balapan
+    // melawan finalisasi tidak boleh menimpa angka FINAL.
+    const [updated] = await tx
+      .update(schema.ppkSubmissions)
+      .set({
         branchId,
-        periodYear: year,
-        periodMonth: month,
         totalAmount: BigInt(totals.total),
         collectionCount: totals.collectionCount,
         bisyarohAmount: BigInt(totals.bisyaroh),
         netAmount: BigInt(totals.net),
         formulaSnapshot: { ...PPK_FORMULA_SNAPSHOT },
-        status: 'DRAFT',
+        updatedAt: new Date(),
       })
-      .onConflictDoNothing({
-        target: [schema.ppkSubmissions.officerId, schema.ppkSubmissions.periodYear, schema.ppkSubmissions.periodMonth],
-      })
+      .where(
+        and(
+          eq(schema.ppkSubmissions.id, existing.id),
+          inArray(schema.ppkSubmissions.status, ['DRAFT', 'PPK_SIGNED']),
+        ),
+      )
       .returning();
-    if (created) return created;
-    // Balapan ensure ganda: baca pemenangnya.
-    return (await tx.query.ppkSubmissions.findFirst({
-      where: and(
-        eq(schema.ppkSubmissions.officerId, officerId),
-        eq(schema.ppkSubmissions.periodYear, year),
-        eq(schema.ppkSubmissions.periodMonth, month),
-      ),
-    }))!;
-  });
+    return updated ?? existing;
+  }
+  const [created] = await tx
+    .insert(schema.ppkSubmissions)
+    .values({
+      officerId,
+      branchId,
+      periodYear: year,
+      periodMonth: month,
+      totalAmount: BigInt(totals.total),
+      collectionCount: totals.collectionCount,
+      bisyarohAmount: BigInt(totals.bisyaroh),
+      netAmount: BigInt(totals.net),
+      formulaSnapshot: { ...PPK_FORMULA_SNAPSHOT },
+      status: 'DRAFT',
+    })
+    .onConflictDoNothing({
+      target: [schema.ppkSubmissions.officerId, schema.ppkSubmissions.periodYear, schema.ppkSubmissions.periodMonth],
+    })
+    .returning();
+  if (created) return created;
+  // Balapan ensure ganda: baca pemenangnya.
+  return (await tx.query.ppkSubmissions.findFirst({
+    where: and(
+      eq(schema.ppkSubmissions.officerId, officerId),
+      eq(schema.ppkSubmissions.periodYear, year),
+      eq(schema.ppkSubmissions.periodMonth, month),
+    ),
+  }))!;
+}
+
+export async function ensurePpkSubmission(officerId: string, branchId: string, year: number, month: number) {
+  return db.transaction((tx) => ensurePpkSubmissionTx(tx, officerId, branchId, year, month));
 }
 
 export interface BranchAggregates {
@@ -191,8 +199,13 @@ export interface BranchAggregates {
   openPpkNames: string[];
 }
 
-export async function computeBranchAggregates(branchId: string, year: number, month: number): Promise<BranchAggregates> {
-  const rows = await db.query.ppkSubmissions.findMany({
+export async function computeBranchAggregates(
+  dbOrTx: DbOrTx,
+  branchId: string,
+  year: number,
+  month: number,
+): Promise<BranchAggregates> {
+  const rows = await dbOrTx.query.ppkSubmissions.findMany({
     where: and(
       eq(schema.ppkSubmissions.branchId, branchId),
       eq(schema.ppkSubmissions.periodYear, year),
@@ -231,7 +244,7 @@ export async function ensureBranchSubmission(branchId: string, year: number, mon
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${`branch-submission:${branchId}:${year}:${month}`}, 0))`,
     );
-    const agg = await computeBranchAggregates(branchId, year, month);
+    const agg = await computeBranchAggregates(tx, branchId, year, month);
     const existing = await tx.query.branchSubmissions.findFirst({
       where: and(
         eq(schema.branchSubmissions.branchId, branchId),
@@ -318,7 +331,7 @@ export async function finalizePpkSubmission(actor: SubmissionActor, input: PpkFi
     // dengan setiap mutasi yang menargetkan (officer, periode) yang sama —
     // bahkan ketika baris belum ada (buat secara aman lewat pola upsert
     // pada ensurePpkSubmission).
-    const probe = await db.query.ppkSubmissions.findFirst({
+    const probe = await tx.query.ppkSubmissions.findFirst({
       where: eq(schema.ppkSubmissions.id, input.submissionId),
       columns: { officerId: true, periodYear: true, periodMonth: true },
     });

@@ -18,7 +18,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { Errors } from '../utils/errorCatalog';
 import { insertActivityLog } from './auditLogService';
 import { assertReopenWindowOpen } from './collectionSubmission';
-import { ensurePpkSubmission, assertPpkBendaharaScope, type SubmissionActor } from './ppkSubmissions';
+import { ensurePpkSubmissionTx, assertPpkBendaharaScope, type SubmissionActor } from './ppkSubmissions';
 import { periodKey } from './periodCalendar';
 import type { DbOrTx } from './ppkSubmissions';
 
@@ -135,7 +135,7 @@ export async function recordEmergencyAggregate(
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${`ppk-submission:${input.officerId}:${input.year}:${input.month}`}, 0))`,
     );
-    const sub = await ensurePpkSubmission(input.officerId, officer.branchId, input.year, input.month);
+    const sub = await ensurePpkSubmissionTx(tx, input.officerId, officer.branchId, input.year, input.month);
     if (sub.status === 'FINAL') {
       throw Errors.CONFLICT('Setoran sudah FINAL — reopen dulu bila agregat berubah.');
     }
