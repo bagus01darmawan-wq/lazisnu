@@ -36,10 +36,11 @@ const preflightPath = path.resolve(
 
 function q2Sql(): string {
   const text = fs.readFileSync(preflightPath, 'utf8');
-  const start = text.indexOf(`\\echo 'Q2.`);
-  const end = text.indexOf(`\\echo 'Q3.`);
-  if (start < 0 || end < 0) throw new Error('Q2 tidak ditemukan di preflight');
-  return text.slice(start, end).replace(/^\\echo[^\n]*\n/, '').trim();
+  const start = text.indexOf('\\if :has_source_visit_id');
+  const elseIdx = text.indexOf('\\else', start);
+  const end = text.indexOf('\\endif', elseIdx);
+  if (start < 0 || elseIdx < 0 || end < 0) throw new Error('cabang Q2 tidak ditemukan di preflight');
+  return text.slice(start + '\\if :has_source_visit_id'.length, elseIdx).trim();
 }
 
 function q1Sql(): string {
@@ -290,6 +291,48 @@ describe('preflight unify tasks — Q1', () => {
     expect(konflik).toContain(IDS.visitKosongOther);
     // Identitas tidak cukup: visit tanpa assignment tetap terlihat, bukan ditebak.
     expect(perlu).toContain(IDS.visitKosongUnlinked);
+  });
+
+  it('Q2 punya guard pra/pasca migrasi 0033 tanpa referensi kolom di cabang pra', () => {
+    const text = fs.readFileSync(preflightPath, 'utf8');
+    const q2Start = text.indexOf("\\echo 'Q2.");
+    const q3Start = text.indexOf("\\echo 'Q3.");
+    const q2 = text.slice(q2Start, q3Start);
+    const ifIdx = q2.indexOf('\\if :has_source_visit_id');
+    expect(q2.indexOf('information_schema.columns')).toBeGreaterThanOrEqual(0);
+    expect(ifIdx).toBeGreaterThan(q2.indexOf('information_schema.columns'));
+    const elseIdx = q2.indexOf('\\else', ifIdx);
+    const endIdx = q2.indexOf('\\endif', elseIdx);
+    expect(elseIdx).toBeGreaterThan(ifIdx);
+    expect(endIdx).toBeGreaterThan(elseIdx);
+    const postBranch = q2.slice(ifIdx, elseIdx);
+    const preBranch = q2
+      .slice(elseIdx, endIdx)
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('\\echo'))
+      .join('\n');
+    expect(postBranch).toMatch(/WITH collection_latest AS/);
+    expect(preBranch).not.toMatch(/source_visit_id/);
+    expect(preBranch).toMatch(/PERLU_REKONSILIASI/);
+  });
+
+  it('Q9 punya guard pra/pasca migrasi 0032 tanpa referensi kolom di cabang pra', () => {
+    const text = fs.readFileSync(preflightPath, 'utf8');
+    const q9Start = text.indexOf("\\echo 'Q9.");
+    const q10Start = text.indexOf("\\echo 'Q10.");
+    const q9 = text.slice(q9Start, q10Start);
+    const ifIdx = q9.indexOf('\\if :has_task_id');
+    const elseIdx = q9.indexOf('\\else', ifIdx);
+    const endIdx = q9.indexOf('\\endif', elseIdx);
+    expect(ifIdx).toBeGreaterThanOrEqual(0);
+    expect(elseIdx).toBeGreaterThan(ifIdx);
+    expect(endIdx).toBeGreaterThan(elseIdx);
+    const preSqlish = q9
+      .slice(elseIdx, endIdx)
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('\\echo'))
+      .join('\n');
+    expect(preSqlish).not.toMatch(/task_id/);
   });
 
   it('preflight memaksa penghentian pada error SQL pertama (ON_ERROR_STOP selalu aktif)', () => {

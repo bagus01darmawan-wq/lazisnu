@@ -48,6 +48,13 @@ HAVING count(*) > 1
 ORDER BY effective_results DESC, can_id;
 
 \echo 'Q2. Pasangan visit↔koleksi pada kaleng/periode yang sama, dibedakan menurut kekuatan bukti'
+SELECT EXISTS (
+  SELECT 1 FROM information_schema.columns
+  WHERE table_schema = 'public'
+    AND table_name = 'collections'
+    AND column_name = 'source_visit_id'
+) AS has_source_visit_id \gset
+\if :has_source_visit_id
 -- Keluaran kategori:
 --   TERTAUT             : visit ISI dengan assignment identik pada tugas yang sama,
 --                         atau rantai koreksi (collections.source_visit_id) menunjuk
@@ -93,6 +100,34 @@ JOIN collection_latest c
   AND c.period_month = v.period_month
 WHERE v.outcome IN ('ISI', 'KOSONG')
 ORDER BY kategori, v.can_id, v.period_year, v.period_month, v.visited_at;
+\else
+\echo 'Q2 pra-migrasi: kolom relasi sumber pada collections belum ada — relasi sumber belum dapat dinilai. Jalankan ulang Q2 setelah migrasi 0033.'
+SELECT 'PERLU_REKONSILIASI' AS kategori,
+       v.can_id, v.period_year, v.period_month,
+       v.id               AS visit_id,
+       v.outcome          AS visit_outcome,
+       v.officer_id       AS visit_officer_id,
+       v.assignment_id    AS visit_assignment_id,
+       c.id               AS collection_id,
+       c.assignment_id    AS collection_assignment_id,
+       c.officer_id       AS collection_officer_id,
+       c.nominal,
+       v.visited_at,
+       'Relasi sumber belum dapat dinilai: kolom relasi sumber pada collections belum ada (migrasi 0033).' AS alasan
+FROM can_visits v
+JOIN (
+  SELECT c.id, c.can_id, c.assignment_id, c.officer_id, c.nominal, c.submit_sequence,
+         a.period_year, a.period_month
+  FROM collections c
+  JOIN assignments a ON a.id = c.assignment_id
+  WHERE c.sync_status = 'COMPLETED'
+) c
+  ON c.can_id = v.can_id
+  AND c.period_year = v.period_year
+  AND c.period_month = v.period_month
+WHERE v.outcome IN ('ISI', 'KOSONG')
+ORDER BY v.can_id, v.period_year, v.period_month, v.visited_at;
+\endif
 
 \echo 'Q3. Segmen assignment per kaleng/periode (deteksi transfer vs duplikat nyata)'
 SELECT can_id, period_year, period_month,
@@ -152,7 +187,7 @@ FROM cans b
 WHERE b.lifecycle_status = 'DIKEMBALIKAN' OR b.condition = 'DIKEMBALIKAN'
 ORDER BY b.updated_at DESC;
 
-\echo 'Q9. Assignment/tugas yang belum tertaut ke period_can_tasks (setelah migrasi 0025)'
+\echo 'Q9. Assignment/tugas yang belum tertaut ke period_can_tasks (setelah migrasi 0032)'
 SELECT EXISTS (
   SELECT 1 FROM information_schema.columns
   WHERE table_schema = 'public'
@@ -165,7 +200,7 @@ SELECT EXISTS (
   WHERE task_id IS NULL
   ORDER BY period_year DESC, period_month DESC;
 \else
-  \echo 'Q9 dilewati: kolom assignments.task_id belum ada. Jalankan Q9 setelah migrasi 0025.'
+  \echo 'Q9 dilewati: kolom assignments.task_id belum ada. Jalankan Q9 setelah migrasi 0032.'
 \endif
 
 \echo 'Q10. Distribusi status/kondisi kaleng (baseline angka sebelum cutover)'
