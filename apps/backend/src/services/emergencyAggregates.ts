@@ -14,7 +14,7 @@
  */
 import { db } from '../config/database';
 import * as schema from '../database/schema';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { Errors } from '../utils/errorCatalog';
 import { insertActivityLog } from './auditLogService';
 import { assertReopenWindowOpen } from './collectionSubmission';
@@ -128,50 +128,66 @@ export async function recordEmergencyAggregate(
   await assertPpkBendaharaScope(db, input.witnessUserId, officer.branchId);
 
   // Baris submission dipakai sebagai gerbang kunci (FINAL/jendela).
-  const sub = await ensurePpkSubmission(input.officerId, officer.branchId, input.year, input.month);
-  if (sub.status === 'FINAL') {
-    throw Errors.CONFLICT('Setoran sudah FINAL — reopen dulu bila agregat berubah.');
-  }
-  assertReopenWindowOpen(sub, now);
+  // Seluruh "baca FINAL → catat agregat" dilaksanakan dalam satu transaksi
+  // terkunci pada identitas (petugas, periode) — periksa FINAL tidak boleh
+  // basi di perlombaan dengan finalisasi (temuan 04).
+  const [saved, previous] = await db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`ppk-submission:${input.officerId}:${input.year}:${input.month}`}, 0))`,
+    );
+    const sub = await ensurePpkSubmission(input.officerId, officer.branchId, input.year, input.month);
+    if (sub.status === 'FINAL') {
+      throw Errors.CONFLICT('Setoran sudah FINAL — reopen dulu bila agregat berubah.');
+    }
+    assertReopenWindowOpen(sub, now);
 
-  const old = await db.query.ppkEmergencyAggregates.findFirst({
-    where: and(
-      eq(schema.ppkEmergencyAggregates.officerId, input.officerId),
-      eq(schema.ppkEmergencyAggregates.periodYear, input.year),
-      eq(schema.ppkEmergencyAggregates.periodMonth, input.month),
-    ),
-  });
+    const [old] = await tx
+      .select({
+        amount: schema.ppkEmergencyAggregates.amount,
+        reason: schema.ppkEmergencyAggregates.reason,
+      })
+      .from(schema.ppkEmergencyAggregates)
+      .where(
+        and(
+          eq(schema.ppkEmergencyAggregates.officerId, input.officerId),
+          eq(schema.ppkEmergencyAggregates.periodYear, input.year),
+          eq(schema.ppkEmergencyAggregates.periodMonth, input.month),
+        ),
+      )
+      .limit(1);
 
-  const [saved] = await db
-    .insert(schema.ppkEmergencyAggregates)
-    .values({
-      officerId: input.officerId,
-      branchId: officer.branchId,
-      periodYear: input.year,
-      periodMonth: input.month,
-      amount: BigInt(input.amount),
-      reason: input.reason,
-      witnessUserId: input.witnessUserId,
-      createdBy: actor.userId,
-      note,
-      updatedAt: now,
-    })
-    .onConflictDoUpdate({
-      target: [
-        schema.ppkEmergencyAggregates.officerId,
-        schema.ppkEmergencyAggregates.periodYear,
-        schema.ppkEmergencyAggregates.periodMonth,
-      ],
-      set: {
+    const [row] = await tx
+      .insert(schema.ppkEmergencyAggregates)
+      .values({
+        officerId: input.officerId,
+        branchId: officer.branchId,
+        periodYear: input.year,
+        periodMonth: input.month,
         amount: BigInt(input.amount),
         reason: input.reason,
         witnessUserId: input.witnessUserId,
         createdBy: actor.userId,
         note,
         updatedAt: now,
-      },
-    })
-    .returning();
+      })
+      .onConflictDoUpdate({
+        target: [
+          schema.ppkEmergencyAggregates.officerId,
+          schema.ppkEmergencyAggregates.periodYear,
+          schema.ppkEmergencyAggregates.periodMonth,
+        ],
+        set: {
+          amount: BigInt(input.amount),
+          reason: input.reason,
+          witnessUserId: input.witnessUserId,
+          createdBy: actor.userId,
+          note,
+          updatedAt: now,
+        },
+      })
+      .returning();
+    return [row, old ?? null] as const;
+  });
 
   try {
     await insertActivityLog({
@@ -180,13 +196,13 @@ export async function recordEmergencyAggregate(
       actionType: 'EMERGENCY_AGGREGATE_RECORDED',
       entityType: 'ppk_emergency_aggregate',
       entityId: saved.id,
-      oldData: old ? { amount: Number(old.amount), reason: old.reason } : null,
+      oldData: previous ? { amount: Number(previous.amount), reason: previous.reason } : null,
       newData: {
         period: periodKey(input.year, input.month),
         amount: input.amount,
         reason: input.reason,
         witness_user_id: input.witnessUserId,
-        replaced: !!old,
+        replaced: !!previous,
       },
       ipAddress: 'emergency-aggregate',
       userAgent: null,

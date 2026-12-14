@@ -1,4 +1,4 @@
-import React, {useCallback, useMemo, useState} from 'react';
+import React, {useCallback, useState} from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -12,25 +12,20 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import {GestureDetector} from 'react-native-gesture-handler';
 import {useFocusEffect, useNavigation} from '@react-navigation/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import LinearGradient from 'react-native-linear-gradient';
 import type {Task} from '@lazisnu/shared-types';
-import {CanCondition} from '@lazisnu/shared-types';
 import {useTasksStore, useSyncStore, usePeriodStore} from '../stores';
 import {Colors, ComponentSizes, Layout, Radius, Shadows, Spacing, Typography} from '../theme';
 import type {MainNavigationProp} from '../navigation/types';
 import {TaskItem, TaskSearchBar} from './tasks';
 import {SyncIssuesSheet} from '../components/SyncIssuesSheet';
 import {SyncStatusModal} from '../components/SyncStatusModal';
-import {useTabSwipeSwitch} from '../hooks/useTabSwipeSwitch';
 import {matchesTaskQuery} from '../utils';
 
 const TASK_FILTERS_HEIGHT = 54;
-
-type TaskTab = 'aktif' | 'nonaktif';
 
 const TasksScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
@@ -69,16 +64,9 @@ const TasksScreen: React.FC = () => {
   const [syncStatusVisible, setSyncStatusVisible] = useState(false);
   const syncWaiting = pendingCount + pendingCorrectionsCount + pendingActionsCount;
   const syncReview = permanentFailedCount + failedCorrectionsCount + failedActionsCount;
-  const [taskTab, setTaskTab] = useState<TaskTab>('aktif');
   const [pulling, setPulling] = useState(false);
   const [refreshingByPull, setRefreshingByPull] = useState(false);
   const refreshing = refreshingByPull || (isLoading && page === 1);
-
-  // Geser samping untuk berpindah tab Aktif ↔ Non-Aktif (urutan pill).
-  const tabSwipeGesture = useTabSwipeSwitch({
-    onNext: () => setTaskTab('nonaktif'),
-    onPrevious: () => setTaskTab('aktif'),
-  });
 
   // Refetch setiap kali tab kembali fokus: layar tab tidak pernah di-unmount,
   // dan aksi di layar lain (jemput, reopen dari Riwayat) mengubah data tugas —
@@ -105,24 +93,8 @@ const TasksScreen: React.FC = () => {
     ToastAndroid.show('Kode QR disalin', ToastAndroid.SHORT);
   }, []);
 
-  // Tugas penjemputan: semua assignment ACTIVE dengan kind PICKUP. Kaleng
-  // NON_AKTIF tetap disaring dari tab ini sebagai jaring pengaman data lama.
-  const filteredTasks = tasks.filter(task => {
-    if (task.kind === 'VISIT' || task.condition === CanCondition.NON_AKTIF) {
-      return false;
-    }
-    return matchesTaskQuery(task, searchQuery);
-  });
-
-  // Tugas kunjungan: assignment VISIT bulan ini, sudah per petugas dan
-  // tersimpan di cache yang sama dengan tugas penjemputan.
-  const visitTasks = useMemo<Task[]>(() => {
-    return tasks.filter(
-      task =>
-        (task.kind === 'VISIT' || task.condition === CanCondition.NON_AKTIF) &&
-        matchesTaskQuery(task, searchQuery),
-    );
-  }, [tasks, searchQuery]);
+  // Satu daftar tugas: Aktif dan Masa jeda adalah penjemputan yang sama.
+  const filteredTasks = tasks.filter(task => matchesTaskQuery(task, searchQuery));
 
   // Pengganti drag-reorder: react-native-draggable-flatlist 4.0.3 tidak
   // kompatibel dengan reanimated 4 + gesture-handler 3 (scroll daftar mati
@@ -130,11 +102,11 @@ const TasksScreen: React.FC = () => {
   // pribadi kini dipindah lewat menu tekan-lama pada kartu tugas.
   const showReorderMenu = useCallback(
     (task: Task) => {
-      const {tasks} = useTasksStore.getState();
-      const index = tasks.findIndex(t => t.id === task.id);
+      const currentTasks = useTasksStore.getState().tasks;
+      const index = currentTasks.findIndex(t => t.id === task.id);
       if (index < 0) return;
       const move = (to: number) => {
-        const next = [...tasks];
+        const next = [...currentTasks];
         const [moved] = next.splice(index, 1);
         if (moved) next.splice(to, 0, moved);
         reorderTasks(next.map(t => t.id));
@@ -147,7 +119,7 @@ const TasksScreen: React.FC = () => {
       if (index > 0) {
         buttons.push({text: 'Naikkan', onPress: () => move(index - 1)});
       }
-      if (index < tasks.length - 1) {
+      if (index < currentTasks.length - 1) {
         buttons.push({text: 'Turunkan', onPress: () => move(index + 1)});
       }
       buttons.push({text: 'Batal', style: 'cancel'});
@@ -168,17 +140,6 @@ const TasksScreen: React.FC = () => {
     [copyToClipboard, navigation, showReorderMenu],
   );
 
-  const renderVisitItem = useCallback(
-    ({item}: {item: Task}) => (
-      <TaskItem
-        item={item}
-        onCopy={copyToClipboard}
-        onPress={task => navigation.navigate('TaskDetail', {task})}
-      />
-    ),
-    [copyToClipboard, navigation],
-  );
-
   const renderEmpty = () => (
     <View style={styles.emptyContainer}>
       <View style={styles.emptyIcon}>
@@ -186,49 +147,6 @@ const TasksScreen: React.FC = () => {
       </View>
       <Text style={styles.emptyTitle}>Semua tugas selesai</Text>
       <Text style={styles.emptyText}>Tidak ada penjemputan yang masih menunggu.</Text>
-    </View>
-  );
-
-  const renderEmptyVisit = () => (
-    <View style={styles.emptyContainer}>
-      <View style={styles.emptyIcon}>
-        <Icon name={'package-variant-closed'} size={44} color={Colors.brand.deepGreen} />
-      </View>
-      <Text style={styles.emptyTitle}>Tidak ada kaleng non-aktif</Text>
-      <Text style={styles.emptyText}>Tidak ada kunjungan yang masih menunggu.</Text>
-    </View>
-  );
-
-  const filters = (
-    <View style={styles.filterWrap}>
-      <View style={styles.taskFilters}>
-        {[
-          {label: 'Aktif', count: filteredTasks.length, value: 'aktif' as const},
-          {label: 'Non-Aktif', count: visitTasks.length, value: 'nonaktif' as const},
-        ].map(option => {
-          const selected = taskTab === option.value;
-          return (
-            <TouchableOpacity
-              key={option.value}
-              accessibilityRole="tab"
-              accessibilityState={{selected}}
-              onPress={() => setTaskTab(option.value)}
-              activeOpacity={0.8}
-              style={[styles.taskFilter, selected && styles.taskFilterSelected]}>
-              <Text
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.75}
-                style={[styles.taskFilterLabel, selected && styles.taskFilterLabelSelected]}>
-                {option.label}
-              </Text>
-              <Text style={[styles.taskFilterCount, selected && styles.taskFilterCountSelected]}>
-                {option.count}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
     </View>
   );
 
@@ -243,9 +161,7 @@ const TasksScreen: React.FC = () => {
             <Text style={styles.headerSubtitle}>
               {isLoading && page === 1
                 ? 'Memuat penugasan...'
-                : taskTab === 'aktif'
-                  ? `${filteredTasks.length} tugas ditampilkan`
-                  : `${visitTasks.length} kaleng non-aktif`}
+                : `${filteredTasks.length} tugas ditampilkan`}
             </Text>
           </View>
           {(refreshing || pulling) && (
@@ -302,79 +218,59 @@ const TasksScreen: React.FC = () => {
         </TouchableOpacity>
       )}
 
-      <GestureDetector gesture={tabSwipeGesture}>
-        <View style={styles.listWrap}>
-          {Platform.OS !== 'android' && filters}
-          <FlatList
-            data={taskTab === 'aktif' ? filteredTasks : visitTasks}
-            renderItem={
-              taskTab === 'aktif'
-                ? renderTaskItem
-                : info => (
-                    <>
-                      {info.index === 0 && (
-                        <Text style={styles.listSectionTitle}>
-                          Perlu Dikunjungi ({visitTasks.length})
-                        </Text>
-                      )}
-                      {renderVisitItem(info)}
-                    </>
-                  )
+      <View style={styles.listWrap}>
+        <FlatList
+          data={filteredTasks}
+          renderItem={renderTaskItem}
+          keyExtractor={item => item.id}
+          contentContainerStyle={[
+            styles.listContainer,
+            Platform.OS === 'android' && styles.androidListContainer,
+          ]}
+          alwaysBounceVertical
+          onScroll={
+            Platform.OS === 'ios'
+              ? event => setPulling(event.nativeEvent.contentOffset.y < 0)
+              : undefined
+          }
+          onScrollEndDrag={() => setPulling(false)}
+          scrollEventThrottle={16}
+          ListEmptyComponent={isLoading ? undefined : renderEmpty}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={async () => {
+                setRefreshingByPull(true);
+                try {
+                  const request = fetchTasks();
+                  fetchStats();
+                  checkStatus();
+                  await request;
+                } finally {
+                  setRefreshingByPull(false);
+                }
+              }}
+              colors={[refreshing ? 'transparent' : Colors.brand.emerald]}
+              progressBackgroundColor={refreshing ? 'transparent' : undefined}
+              tintColor="transparent"
+            />
+          }
+          onEndReached={() => {
+            if (!isLoading && page < totalPages) {
+              loadMore();
             }
-            keyExtractor={item => item.id}
-            contentContainerStyle={[
-              styles.listContainer,
-              Platform.OS === 'android' && styles.androidListContainer,
-            ]}
-            alwaysBounceVertical
-            onScroll={
-              Platform.OS === 'ios'
-                ? event => setPulling(event.nativeEvent.contentOffset.y < 0)
-                : undefined
-            }
-            onScrollEndDrag={() => setPulling(false)}
-            scrollEventThrottle={16}
-            ListHeaderComponent={Platform.OS === 'android' ? filters : undefined}
-            stickyHeaderIndices={Platform.OS === 'android' ? [0] : undefined}
-            ListEmptyComponent={
-              isLoading ? undefined : taskTab === 'aktif' ? renderEmpty : renderEmptyVisit
-            }
-            refreshControl={
-              <RefreshControl
-                refreshing={refreshing}
-                onRefresh={async () => {
-                  setRefreshingByPull(true);
-                  try {
-                    const request = fetchTasks();
-                    fetchStats();
-                    checkStatus();
-                    await request;
-                  } finally {
-                    setRefreshingByPull(false);
-                  }
-                }}
-                colors={[refreshing ? 'transparent' : Colors.brand.emerald]}
-                progressBackgroundColor={refreshing ? 'transparent' : undefined}
-                tintColor="transparent"
-              />
-            }
-            onEndReached={() => {
-              if (!isLoading && page < totalPages) {
-                loadMore();
-              }
-            }}
-            onEndReachedThreshold={0.5}
-            ListFooterComponent={
-              isLoading && page > 1 ? (
-                <ActivityIndicator style={styles.loadingFooter} color={Colors.brand.emerald} />
-              ) : undefined
-            }
-            showsVerticalScrollIndicator={false}
-            maxToRenderPerBatch={10}
-            windowSize={5}
-          />
-        </View>
-      </GestureDetector>
+          }}
+          onEndReachedThreshold={0.5}
+          ListFooterComponent={
+            isLoading && page > 1 ? (
+              <ActivityIndicator style={styles.loadingFooter} color={Colors.brand.emerald} />
+            ) : undefined
+          }
+          showsVerticalScrollIndicator={false}
+          maxToRenderPerBatch={10}
+          windowSize={5}
+        />
+      </View>
       <SyncStatusModal
         visible={syncStatusVisible}
         onClose={() => setSyncStatusVisible(false)}

@@ -60,6 +60,7 @@ export async function correctCollection(
       requiredBranchId: input.requiredBranchId,
       operationId: input.operationId,
       correctedAt: input.correctedAt,
+      actorUserId: ctx.userId,
     });
 
     return { oldCollection, newCollection, replayed };

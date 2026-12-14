@@ -19,12 +19,10 @@ const region = {
   branchCode: 'LBG',
   total: 18,
   assignmentTotal: 12,
-  assignableCans: 12,
-  assignedAssignableCans: 12,
+  assignableCans: 16,
+  assignedAssignableCans: 16,
   unassignedAssignableCans: 0,
-  visitableCans: 4,
-  assignedVisitableCans: 4,
-  nonAssignableCans: 6,
+  nonAssignableCans: 2,
   breakdown: { AKTIF: 12, RUSAK: 0, HILANG: 0, NON_AKTIF: 4, DIKEMBALIKAN: 2 },
   nonActive: 4,
   assigned: 12,
@@ -65,7 +63,7 @@ describe('RegionCards — ringkasan Kelola Kaleng', () => {
   beforeEach(() => apiGet.mockReset());
   afterEach(cleanup);
 
-  it('menggabungkan cakupan PICKUP dan VISIT, menghapus angka inventory, dan menampilkan dikembalikan', async () => {
+  it('menampilkan cakupan tugas gabungan dan kaleng Nonaktif', async () => {
     apiGet.mockResolvedValue(response());
     renderCards('cans');
 
@@ -76,9 +74,7 @@ describe('RegionCards — ringkasan Kelola Kaleng', () => {
     expect(screen.getByText('16/16')).toBeTruthy();
     expect(screen.queryByText('belum')).toBeNull();
     expect(screen.queryByText('penugasan')).toBeNull();
-    expect(screen.queryByText(/nonaktif/i)).toBeNull();
-    expect(screen.getByText('Dikembalikan')).toBeTruthy();
-    expect(screen.getByText('2')).toBeTruthy();
+    expect(screen.getByText(/nonaktif/i)).toBeTruthy();
   });
 
   it('tetap mempertahankan metrik kartu halaman Penugasan', async () => {
@@ -86,7 +82,7 @@ describe('RegionCards — ringkasan Kelola Kaleng', () => {
     renderCards('assignments');
 
     expect(await screen.findByText('coverage penugasan')).toBeTruthy();
-    expect(screen.getByText('12/12')).toBeTruthy();
+    expect(screen.getByText('16/16')).toBeTruthy();
     expect(screen.getByText('dapat ditugaskan')).toBeTruthy();
     expect(screen.getByText('belum')).toBeTruthy();
     expect(screen.queryByText('Total kaleng')).toBeNull();
@@ -99,8 +95,6 @@ describe('RegionCards — ringkasan Kelola Kaleng', () => {
       assignableCans: 0,
       assignedAssignableCans: 0,
       unassignedAssignableCans: 0,
-      visitableCans: 0,
-      assignedVisitableCans: 0,
       nonAssignableCans: 2,
       breakdown: { AKTIF: 0, RUSAK: 0, HILANG: 0, NON_AKTIF: 1, DIKEMBALIKAN: 1 },
       nonActive: 1,
@@ -112,6 +106,6 @@ describe('RegionCards — ringkasan Kelola Kaleng', () => {
     expect(await screen.findByText('0/0')).toBeTruthy();
     expect(screen.queryByText(/NaN|Infinity/)).toBeNull();
     expect(screen.queryByText('belum')).toBeNull();
-    expect(screen.getByText('Dikembalikan')).toBeTruthy();
+    expect(screen.getByText(/nonaktif/i)).toBeTruthy();
   });
 });

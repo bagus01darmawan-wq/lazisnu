@@ -18,86 +18,21 @@ interface ProductivityOfficerRow {
   employeeCode: string;
   branchId: string;
   branchName: string;
-  pickup: {
-    assigned: number;
-    collected: number;
-    filled: number;
-    empty: number;
-    failed: number;
-  };
-  visit: {
-    assigned: number;
-    visited: number;
-    isi: number;
-    empty: number;
-    returned: number;
-    failed: number;
-  };
-}
-
-interface ProductivityTaskRow {
-  officerId: string;
-  fullName: string;
-  employeeCode: string;
-  branchId: string;
-  branchName: string;
-  kind: 'PICKUP' | 'VISIT';
   assigned: number;
-  completed: number;
-  filled: number;
-  empty: number;
-  returned: number | null;
-  failed: number;
+  berisi: number;
+  kosong: number;
+  dikembalikan: number;
+  tidakDijemput: number;
+  belumSelesai: number;
 }
 
-function hasNumericFields(value: unknown, fields: string[]): boolean {
-  if (typeof value !== 'object' || value === null) return false;
-  const record = value as Record<string, unknown>;
-  return fields.every((field) => typeof record[field] === 'number');
-}
-
-function hasSplitProductivityMetrics(value: unknown): value is ProductivityOfficerRow[] {
+function hasUnifiedProductivityMetrics(value: unknown): value is ProductivityOfficerRow[] {
   if (!Array.isArray(value)) return false;
   return value.every((item) => {
     if (typeof item !== 'object' || item === null) return false;
     const officer = item as Record<string, unknown>;
-    return hasNumericFields(officer.pickup, ['assigned', 'collected', 'filled', 'empty', 'failed'])
-      && hasNumericFields(officer.visit, ['assigned', 'visited', 'isi', 'empty', 'returned', 'failed']);
-  });
-}
-
-function toTaskRows(officers: ProductivityOfficerRow[]): ProductivityTaskRow[] {
-  return officers.flatMap((officer) => {
-    const identity = {
-      officerId: officer.officerId,
-      fullName: officer.fullName,
-      employeeCode: officer.employeeCode,
-      branchId: officer.branchId,
-      branchName: officer.branchName,
-    };
-
-    return [
-      {
-        ...identity,
-        kind: 'PICKUP' as const,
-        assigned: officer.pickup.assigned,
-        completed: officer.pickup.collected,
-        filled: officer.pickup.filled,
-        empty: officer.pickup.empty,
-        returned: null,
-        failed: officer.pickup.failed,
-      },
-      {
-        ...identity,
-        kind: 'VISIT' as const,
-        assigned: officer.visit.assigned,
-        completed: officer.visit.visited,
-        filled: officer.visit.isi,
-        empty: officer.visit.empty,
-        returned: officer.visit.returned,
-        failed: officer.visit.failed,
-      },
-    ];
+    return ['assigned', 'berisi', 'kosong', 'dikembalikan', 'tidakDijemput', 'belumSelesai']
+      .every((field) => typeof officer[field] === 'number');
   });
 }
 
@@ -157,9 +92,9 @@ export default function ProduktivitasPage({
         const res = (await api.get(`/admin/productivity/officers?${params.toString()}`)) as unknown as ApiResponse<ProductivityOfficersView>;
         if (!cancelled && res.success && res.data) {
           setScopeName(res.data.scope.branchName ?? 'Seluruh ranting kecamatan');
-          if (!hasSplitProductivityMetrics(res.data.officers)) {
+          if (!hasUnifiedProductivityMetrics(res.data.officers)) {
             setData([]);
-            setDataError('Rincian Penjemputan dan Kunjungan belum tersedia dari backend. Backend perlu diperbarui untuk menampilkan tabel ini.');
+            setDataError('Rincian produktivitas belum tersedia dari backend. Backend perlu diperbarui untuk menampilkan tabel ini.');
             return;
           }
           setData(res.data.officers);
@@ -177,7 +112,7 @@ export default function ProduktivitasPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const columns: ColumnDef<ProductivityTaskRow, unknown>[] = [
+  const columns: ColumnDef<ProductivityOfficerRow, unknown>[] = [
     {
       accessorKey: 'fullName',
       header: () => (
@@ -196,63 +131,45 @@ export default function ProduktivitasPage({
       ),
     },
     {
-      accessorKey: 'kind',
-      header: 'Jenis tugas',
-      enableSorting: false,
-      cell: ({ row }) => (
-        <span className="text-xs font-bold text-[#EAD19B]">
-          {row.original.kind === 'PICKUP' ? 'Penjemputan' : 'Kunjungan'}
-        </span>
-      ),
-    },
-    {
       accessorKey: 'assigned',
-      header: 'Ditugaskan',
+      header: 'Target',
       enableSorting: false,
       cell: ({ row }) => <span className="text-xs font-black text-[#F4F1EA]">{row.original.assigned}</span>,
     },
     {
-      accessorKey: 'completed',
-      header: 'Selesai',
+      accessorKey: 'berisi',
+      header: 'Berisi',
       enableSorting: false,
-      cell: ({ row }) => (
-        <div className="flex flex-col">
-          <span className="text-xs font-black text-[#F4F1EA]">{row.original.completed}</span>
-          <span className="text-[10px] text-[#F4F1EA]/50">
-            {row.original.kind === 'PICKUP' ? 'dijemput' : 'dikunjungi'}
-          </span>
-        </div>
-      ),
+      cell: ({ row }) => <span className="text-xs font-black text-[#1F8243]">{row.original.berisi}</span>,
     },
     {
-      accessorKey: 'filled',
-      header: 'Isi',
-      enableSorting: false,
-      cell: ({ row }) => <span className="text-xs font-black text-[#1F8243]">{row.original.filled}</span>,
-    },
-    {
-      accessorKey: 'empty',
+      accessorKey: 'kosong',
       header: 'Kosong',
       enableSorting: false,
-      cell: ({ row }) => <span className="text-xs font-black text-[#F4F1EA]">{row.original.empty}</span>,
+      cell: ({ row }) => <span className="text-xs font-black text-[#F4F1EA]">{row.original.kosong}</span>,
     },
     {
-      accessorKey: 'returned',
+      accessorKey: 'dikembalikan',
       header: 'Dikembalikan',
       enableSorting: false,
-      cell: ({ row }) => <span className="text-xs font-black text-[#F4F1EA]">{row.original.returned ?? '—'}</span>,
+      cell: ({ row }) => <span className="text-xs font-black text-[#F4F1EA]">{row.original.dikembalikan}</span>,
     },
     {
-      accessorKey: 'failed',
-      header: 'Gagal',
+      accessorKey: 'tidakDijemput',
+      header: 'Tidak Dijemput',
       enableSorting: false,
-      cell: ({ row }) => <span className="text-xs font-black text-[#DE6F4A]">{row.original.failed}</span>,
+      cell: ({ row }) => <span className="text-xs font-black text-[#DE6F4A]">{row.original.tidakDijemput}</span>,
+    },
+    {
+      accessorKey: 'belumSelesai',
+      header: 'Belum Selesai',
+      enableSorting: false,
+      cell: ({ row }) => <span className="text-xs font-black text-[#EAD19B]">{row.original.belumSelesai}</span>,
     },
   ];
 
   const totalPages = Math.max(1, Math.ceil(data.length / pageSize));
   const page = data.slice((currentPage - 1) * pageSize, currentPage * pageSize);
-  const taskRows = toTaskRows(page);
 
   return (
     <div className="space-y-6">
@@ -287,13 +204,9 @@ export default function ProduktivitasPage({
               <div className="min-w-[980px] w-full">
                 <Table
                   columns={columns}
-                  data={taskRows}
+                  data={page}
                   loading={loading}
                   variant="glass"
-                  getCellRowSpan={(row, columnId) => {
-                    if (columnId !== 'fullName') return undefined;
-                    return row.kind === 'PICKUP' ? 2 : 0;
-                  }}
                 />
               </div>
             </div>

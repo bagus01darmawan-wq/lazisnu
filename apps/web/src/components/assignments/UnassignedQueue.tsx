@@ -16,12 +16,25 @@ interface UnassignedQueueProps {
 
 const CONDITION_STYLES: Record<string, string> = {
   AKTIF: 'border-[#1F8243]/30 bg-[#1F8243]/10 text-[#1F8243]',
+  NON_AKTIF: 'border-[#EAD19B]/30 bg-[#EAD19B]/10 text-[#EAD19B]',
   RUSAK: 'border-[#DE6F4A]/30 bg-[#DE6F4A]/10 text-[#DE6F4A]',
   HILANG: 'border-[#F59E0B]/30 bg-[#F59E0B]/10 text-[#F59E0B]',
 };
 
+const CONDITION_LABELS: Record<string, string> = {
+  AKTIF: 'Aktif',
+  NON_AKTIF: 'Masa jeda',
+  RUSAK: 'Rusak',
+  HILANG: 'Hilang',
+  DIKEMBALIKAN: 'Nonaktif',
+};
+
 function conditionStyle(condition: string) {
   return CONDITION_STYLES[condition] ?? 'border-white/15 bg-white/5 text-[#F4F1EA]/60';
+}
+
+function conditionLabel(condition: string) {
+  return CONDITION_LABELS[condition] ?? condition;
 }
 
 function groupMeta(group: WorkQueueGroup) {
@@ -230,7 +243,7 @@ export function UnassignedQueue({
                             <span
                               className={`shrink-0 rounded-lg border px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest ${conditionStyle(can.condition)}`}
                             >
-                              {can.condition.replace('_', ' ')}
+                              {conditionLabel(can.condition)}
                             </span>
                           </li>
                         ))}

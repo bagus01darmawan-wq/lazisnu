@@ -37,6 +37,7 @@ jest.mock('../collectionSubmission', () => ({
   assertCollectedAtInWindow: jest.fn(),
   hashCollectionOperationPayload: jest.requireActual('../collectionSubmission').hashCollectionOperationPayload,
   readCommittedCollection: jest.requireActual('../collectionSubmission').readCommittedCollection,
+  CollectionConfirmationError: jest.requireActual('../collectionSubmission').CollectionConfirmationError,
 }));
 
 const { assertCollectedAtInWindow } = jest.requireMock('../collectionSubmission') as {
@@ -272,6 +273,9 @@ describe('mobileSyncService syncCollectionsBatch', () => {
     const returning = jest.fn().mockResolvedValue([createdAssignment]);
     const onConflictDoNothing = jest.fn(() => ({ returning }));
     const values = jest.fn(() => ({ onConflictDoNothing }));
+    const taskLimit = jest.fn().mockResolvedValue([{ id: 'task-1' }]);
+    const taskWhere = jest.fn(() => ({ limit: taskLimit }));
+    const taskFrom = jest.fn(() => ({ where: taskWhere }));
     const tx = {
       query: {
         cans: {
@@ -289,6 +293,7 @@ describe('mobileSyncService syncCollectionsBatch', () => {
         },
       },
       insert: jest.fn(() => ({ values })),
+      select: jest.fn(() => ({ from: taskFrom })),
     };
 
     (db.query.collections.findFirst as jest.Mock).mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'srv-visit-2' });

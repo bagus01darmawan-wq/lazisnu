@@ -166,6 +166,8 @@ describe('Collection Submission Integration Test', () => {
         officerId,
         nominal: 50000,
         collectedAt: new Date(),
+        condition: 'AKTIF',
+        physicalCondition: 'BAIK',
       });
 
       expect(collection.submitSequence).toBe(1);
@@ -255,14 +257,14 @@ describe('Collection Submission Integration Test', () => {
     await app.register(collectionsRoutes);
     await app.ready();
     try {
-      const payload = {nominal: 0, alasan_resubmit: 'Uji respons ulang', operation_id: 'http-operation-test'};
+      const payload = {nominal: 1, alasan_resubmit: 'Uji respons ulang', operation_id: 'http-operation-test'};
       const url = `/collections/${source!.id}/resubmit`;
       const first = await app.inject({method: 'POST', url, payload});
       const replay = await app.inject({method: 'POST', url, payload});
       expect(first.statusCode).toBe(200);
       expect(replay.statusCode).toBe(200);
       expect(replay.json().data.id).toBe(first.json().data.id);
-      const conflict = await app.inject({method: 'POST', url, payload: {...payload, nominal: 1}});
+      const conflict = await app.inject({method: 'POST', url, payload: {...payload, nominal: 2}});
       expect(conflict.statusCode).toBe(409);
       expect(conflict.json().error.code).toBe(ErrorCode.CONFLICT);
     } finally {

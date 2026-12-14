@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 describe('ProduktivitasPage', () => {
-  it('mengelompokkan dua baris jenis tugas per PPK dan memakai label yang disepakati', async () => {
+  it('menampilkan satu baris hasil gabungan per PPK', async () => {
     apiGet.mockResolvedValue({
       success: true,
       data: {
@@ -31,33 +31,34 @@ describe('ProduktivitasPage', () => {
           employeeCode: 'PPK-01',
           branchId: 'branch-1',
           branchName: 'LAMBANGGELUN',
-          pickup: { assigned: 10, collected: 8, filled: 7, empty: 1, failed: 2 },
-          visit: { assigned: 8, visited: 8, isi: 3, empty: 3, returned: 2, failed: 0 },
+          assigned: 18,
+          berisi: 7,
+          kosong: 4,
+          dikembalikan: 2,
+          tidakDijemput: 3,
+          belumSelesai: 2,
         }],
       },
     });
 
     render(<ProduktivitasPage />);
 
-    const pickupLabel = await screen.findByText('Penjemputan');
-    const visitLabel = screen.getByText('Kunjungan');
-    const pickupRow = pickupLabel.closest('tr');
-    const visitRow = visitLabel.closest('tr');
-
-    expect(pickupRow).not.toBeNull();
-    expect(visitRow).not.toBeNull();
-    expect(within(pickupRow!).getByText('10')).toBeTruthy();
-    expect(within(pickupRow!).getByText('8')).toBeTruthy();
-    expect(within(pickupRow!).getByText('7')).toBeTruthy();
-    expect(within(visitRow!).getAllByText('8')).toHaveLength(2);
-    expect(within(visitRow!).getAllByText('3')).toHaveLength(2);
-    expect(within(visitRow!).getByText('2')).toBeTruthy();
-    expect(screen.getByRole('columnheader', { name: 'Isi' })).toBeTruthy();
-    expect(screen.getByRole('columnheader', { name: 'Gagal' })).toBeTruthy();
-    expect(screen.queryByRole('columnheader', { name: 'Terisi' })).toBeNull();
-    expect(screen.queryByRole('columnheader', { name: 'Belum selesai' })).toBeNull();
-    expect(screen.getByText(/Ditugaskan mengikuti PPK penerima tugas/i)).toBeTruthy();
-    expect(screen.getByText('PPK Uji').closest('td')?.getAttribute('rowspan')).toBe('2');
+    const officerName = await screen.findByText('PPK Uji');
+    const row = officerName.closest('tr');
+    expect(row).not.toBeNull();
+    expect(within(row!).getByText('18')).toBeTruthy();
+    expect(within(row!).getByText('7')).toBeTruthy();
+    expect(within(row!).getByText('4')).toBeTruthy();
+    expect(within(row!).getAllByText('2')).toHaveLength(2);
+    expect(within(row!).getByText('3')).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Target' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Berisi' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Kosong' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Dikembalikan' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Tidak Dijemput' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Belum Selesai' })).toBeTruthy();
+    expect(screen.queryByRole('columnheader', { name: 'Jenis tugas' })).toBeNull();
+    expect(officerName.closest('td')?.getAttribute('rowspan')).not.toBe('2');
   });
 
   it('menjelaskan bila backend belum mengirim rincian per jenis tugas', async () => {

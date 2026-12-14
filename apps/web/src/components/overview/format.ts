@@ -16,10 +16,10 @@ export const MONTH_NAMES_ID = [
 /** Label kondisi dalam bahasa Indonesia (bukan nilai bisnis). */
 export const CONDITION_LABEL: Record<CanCondition, string> = {
   AKTIF: 'Baik',
-  NON_AKTIF: 'Nonaktif',
+  NON_AKTIF: 'Masa jeda',
   RUSAK: 'Rusak',
   HILANG: 'Hilang',
-  DIKEMBALIKAN: 'Dikembalikan',
+  DIKEMBALIKAN: 'Nonaktif',
 };
 
 /**
@@ -113,6 +113,9 @@ export function taskSupportLabel(summary: OverviewSummaryView): string {
   const parts: string[] = [];
   if (summary.taskActive > 0) parts.push(`${summary.taskActive} tugas belum ditutup`);
   if (summary.taskUncollected > 0) parts.push(`${summary.taskUncollected} ditutup tanpa penjemputan`);
+  if ((summary.taskReturnedAdmin ?? 0) > 0) {
+    parts.push(`${summary.taskReturnedAdmin} dikembalikan admin`);
+  }
   return parts.length > 0 ? parts.join(' • ') : 'Tidak ada tugas pada periode ini';
 }
 

@@ -12,17 +12,16 @@
  */
 import { db } from '../config/database';
 import * as schema from '../database/schema';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../utils/AppError';
 import { Errors } from '../utils/errorCatalog';
 import { getLatestCollectionCondition } from './collectionSubmission';
 import { assertCanAccess } from './canService';
-import { syncActiveAssignmentKindForCan } from './assignmentKindService';
+import { syncActiveAssignmentsForCan } from './assignmentLifecycleService';
 import {
-  ASSIGNABLE_CONDITIONS,
   EMPTY_STREAK_THRESHOLD,
-  countTrailingEmptyCollections,
+  countTrailingEmptyResults,
   isTransitionAllowed,
   shouldProposeInactive,
   shouldRestoreActive,
@@ -129,6 +128,7 @@ export async function approveConditionProposal(
   ctx: ApprovalContext,
   reasonNote?: string | null,
   attribution?: { periodYear?: number | null; periodMonth?: number | null } | null,
+  physicalReturned = false,
 ) {
   // Baca usulan tanpa lock untuk mengetahui canId; urutan lock seragam:
   // baris kaleng dulu, baru baris usulan.
@@ -157,6 +157,14 @@ export async function approveConditionProposal(
 
     const from = can.condition as CanConditionValue;
     const to = proposal.toCondition as CanConditionValue;
+
+    if (to === 'DIKEMBALIKAN' && !physicalReturned) {
+      throw new AppError(
+        'PHYSICAL_RETURN_REQUIRED',
+        'Konfirmasi bahwa kaleng fisik sudah dikembalikan wajib dicentang sebelum menyetujui Nonaktif',
+        400,
+      );
+    }
 
     // Kondisi kaleng bisa sudah berubah (mis. diubah manual) — jangan menimpa tanpa validasi.
     if (from !== proposal.fromCondition) {
@@ -204,7 +212,12 @@ export async function approveConditionProposal(
       periodMonth: attribution?.periodMonth ?? null,
     });
 
-    await syncActiveAssignmentKindForCan(tx, proposal.canId, nextLegacy, now);
+    await syncActiveAssignmentsForCan(tx, proposal.canId, nextLegacy, now, {
+      outcome: 'DIKEMBALIKAN_ADMIN',
+      sourceId: proposalId,
+      closedBy: ctx.userId ?? null,
+      reasonCode: proposal.reasonCode,
+    });
 
     await tx.update(schema.canConditionProposals)
       .set({
@@ -280,6 +293,9 @@ export async function getValidCollectionRows(canId: string, limit = 24, client: 
     .select({
       id: schema.collections.id,
       nominal: schema.collections.nominal,
+      resultOutcome: schema.collections.resultOutcome,
+      emptyStreakEligible: schema.collections.emptyStreakEligible,
+      lifecycleStatusAtCollection: schema.collections.lifecycleStatusAtCollection,
       collectedAt: schema.collections.collectedAt,
       assignmentId: schema.collections.assignmentId,
       periodYear: schema.assignments.periodYear,
@@ -292,10 +308,26 @@ export async function getValidCollectionRows(canId: string, limit = 24, client: 
       eq(schema.collections.syncStatus, 'COMPLETED'),
       getLatestCollectionCondition(),
     ))
-    .orderBy(desc(schema.collections.collectedAt))
-    .limit(limit);
+    .orderBy(
+      desc(schema.collections.collectedAt),
+      desc(schema.collections.createdAt),
+      desc(schema.collections.id),
+    )
+    .limit(Math.max(limit * 4, 100));
 
-  return rows;
+  // Satu hasil efektif per tugas logis (kaleng + periode). Data lama bisa
+  // memiliki baris pada dua assignment berbeda untuk kaleng/periode yang sama
+  // (mis. visit-ISI + penjemputan); ambil versi terbaru saja.
+  const seen = new Set<string>();
+  const deduped: typeof rows = [];
+  for (const row of rows) {
+    const key = `${row.periodYear}-${row.periodMonth}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push(row);
+    if (deduped.length >= limit) break;
+  }
+  return deduped;
 }
 
 export async function getValidCollectionNominals(canId: string, limit = 24, client: any = db) {
@@ -330,12 +362,22 @@ export async function evaluateEmptyStreakForCan(canId: string, client: any = db)
 
   const condition = can.condition as CanConditionValue;
   const collectionRows = await getValidCollectionRows(canId, 24, client);
-  const nominals = collectionRows.map((row) => Number(row.nominal));
   // Pemicu otomatisasi = koleksi valid terbaru. Periode mengikuti tugas
   // koleksi itu (assignment), bukan tanggal evaluasi otomatis.
   const trigger = collectionRows[0] ?? null;
-  const emptyStreak = countTrailingEmptyCollections(nominals);
-  const latestNominal = nominals[0] ?? 0;
+  // Restorasi hanya bila hasil pemicu terjadi saat kaleng Masa jeda (atau
+  // data lama tanpa bukti). Restore TIDAK boleh dipicu oleh hasil yang
+  // terjadi saat Aktif tetapi baru tersinkron setelah admin menetapkan
+  // Masa jeda (temuan 05).
+  const restoreAllowedByTrigger =
+    trigger == null ||
+    trigger.lifecycleStatusAtCollection == null ||
+    trigger.lifecycleStatusAtCollection === 'NON_AKTIF';
+  const emptyStreak = countTrailingEmptyResults(collectionRows.map((row) => ({
+    nominal: Number(row.nominal),
+    emptyStreakEligible: row.emptyStreakEligible,
+  })));
+  const latestNominal = Number(collectionRows[0]?.nominal ?? 0);
 
   const runInTransaction = async (fn: (tx: any) => Promise<void>) => {
     if (typeof client.transaction === 'function') {
@@ -347,7 +389,7 @@ export async function evaluateEmptyStreakForCan(canId: string, client: any = db)
 
   const now = new Date();
 
-  if (shouldRestoreActive(condition, latestNominal)) {
+  if (restoreAllowedByTrigger && shouldRestoreActive(condition, latestNominal)) {
     await runInTransaction(async (tx) => {
       const locked = await lockCanRow(tx, canId);
       // Ulangi validasi pada snapshot terkunci (mutasi bersamaan).
@@ -387,7 +429,7 @@ export async function evaluateEmptyStreakForCan(canId: string, client: any = db)
         triggerAssignmentId: trigger?.assignmentId ?? null,
       });
 
-      await syncActiveAssignmentKindForCan(tx, canId, nextLegacy, now);
+      await syncActiveAssignmentsForCan(tx, canId, nextLegacy, now);
     });
     return { can_id: canId, empty_streak: emptyStreak, action: 'RESTORED_ACTIVE' as EmptyStreakAction };
   }
@@ -448,7 +490,7 @@ export async function evaluateEmptyStreakForCan(canId: string, client: any = db)
         triggerAssignmentId: trigger?.assignmentId ?? null,
       });
 
-      await syncActiveAssignmentKindForCan(tx, canId, nextLegacy, now);
+      await syncActiveAssignmentsForCan(tx, canId, nextLegacy, now);
 
       // Usulan pending lain untuk kaleng yang sama tidak lagi relevan.
       await tx.update(schema.canConditionProposals)
@@ -488,7 +530,7 @@ export async function evaluateEmptyStreakForScope(
     .where(and(
       scopeCondition(scope),
       eq(schema.cans.isActive, true),
-      inArray(schema.cans.condition, ASSIGNABLE_CONDITIONS),
+      eq(schema.cans.condition, 'AKTIF'),
     ))
     .limit(limit);
 

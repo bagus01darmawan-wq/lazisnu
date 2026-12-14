@@ -215,18 +215,26 @@ describe('productivityService', () => {
     await db.delete(schema.canConditionProposals).where(eq(schema.canConditionProposals.id, IDS.proposal));
   });
 
-  test('tabel per-PPK memisahkan Penjemputan dan Kunjungan termasuk PPK tanpa penjemputan', async () => {
+  test('tabel per-PPK memakai target dan hasil gabungan tanpa memisahkan jenis', async () => {
     const rows = await getOfficerProductivity(SCOPE, 2026, [9]);
     expect(rows).toHaveLength(2);
     expect(rows.find((row) => row.officer_id === IDS.officer1)).toMatchObject({
       full_name: 'PPK Rajin',
-      pickup: { assigned: 3, collected: 2, filled: 1, empty: 1, failed: 1 },
-      visit: { assigned: 4, visited: 3, isi: 1, empty: 1, returned: 1, failed: 1 },
+      assigned: 7,
+      berisi: 2,
+      kosong: 2,
+      dikembalikan: 1,
+      tidak_dijemput: 2,
+      belum_selesai: 0,
     });
     expect(rows.find((row) => row.officer_id === IDS.officer2)).toMatchObject({
       full_name: 'PPK Kunjungan Saja',
-      pickup: { assigned: 0, collected: 0, filled: 0, empty: 0, failed: 0 },
-      visit: { assigned: 1, visited: 1, isi: 0, empty: 1, returned: 0, failed: 0 },
+      assigned: 1,
+      berisi: 0,
+      kosong: 1,
+      dikembalikan: 0,
+      tidak_dijemput: 0,
+      belum_selesai: 0,
     });
   });
 
