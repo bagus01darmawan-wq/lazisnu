@@ -438,9 +438,8 @@ export const syncService = {
             if (!serverId) continue; // hasil belum diakui — tahan niat, jangan hilang.
             correctionQueue.enqueue({
               collection_id: serverId,
-              nominal_lama: frozenItems.find(
-                item => item.offline_id === pending.offline_id,
-              )?.nominal ?? 0,
+              nominal_lama:
+                frozenItems.find(item => item.offline_id === pending.offline_id)?.nominal ?? 0,
               nominal_baru: pending.nominal,
               alasan_resubmit: pending.reason,
               correction_id: pending.correction_id,
@@ -484,7 +483,9 @@ export const syncService = {
           if (frozenForAttempt.length > 0) {
             offlineQueue.incrementRetryAttempts(frozenForAttempt);
           }
-          devLog(`[Sync] Batch gagal, retry_attempts di-increment untuk ${frozenForAttempt.length} item.`);
+          devLog(
+            `[Sync] Batch gagal, retry_attempts di-increment untuk ${frozenForAttempt.length} item.`,
+          );
         }
       } catch {
         // Network error (5xx, timeout, dll) — tahan semua item beku untuk

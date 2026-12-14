@@ -489,9 +489,10 @@ describe('koreksi visit historis (target_kind visit)', () => {
       nominal_baru: 120000,
       alasan_resubmit: 'nominal hasil kosong tertukar',
     });
-    const visitSpy = jest
-      .spyOn(collectionService, 'correctVisitKosong')
-      .mockResolvedValue({success: true, data: {id: 'coll-1', submit_sequence: 2, message: 'ok'}} as any);
+    const visitSpy = jest.spyOn(collectionService, 'correctVisitKosong').mockResolvedValue({
+      success: true,
+      data: {id: 'coll-1', submit_sequence: 2, message: 'ok'},
+    } as any);
 
     await syncService.flushCorrections();
 
@@ -539,10 +540,12 @@ describe('koreksi visit historis (target_kind visit)', () => {
       isInternetReachable: false,
     });
 
-    const offlineResult = await useCollectionsStore.getState().submitVisitCorrection('visit-offline-1', {
-      nominal: 60000,
-      alasan_resubmit: 'nominal tertukar pada kunjungan ini',
-    });
+    const offlineResult = await useCollectionsStore
+      .getState()
+      .submitVisitCorrection('visit-offline-1', {
+        nominal: 60000,
+        alasan_resubmit: 'nominal tertukar pada kunjungan ini',
+      });
 
     expect(offlineResult).toEqual({success: true, queued: true});
     const pending = correctionQueue.getLatestByVisitId('visit-offline-1');
@@ -551,20 +554,26 @@ describe('koreksi visit historis (target_kind visit)', () => {
 
     // Perangkat boleh online kembali; niat yang sama dikirim dengan id sama.
     (NetInfo.fetch as jest.Mock).mockResolvedValue({isConnected: true, isInternetReachable: true});
-    const visitSpy = jest
-      .spyOn(collectionService, 'correctVisitKosong')
-      .mockResolvedValue({success: true, data: {id: 'coll-9', submit_sequence: 2, message: 'ok'}} as any);
+    const visitSpy = jest.spyOn(collectionService, 'correctVisitKosong').mockResolvedValue({
+      success: true,
+      data: {id: 'coll-9', submit_sequence: 2, message: 'ok'},
+    } as any);
 
-    const onlineResult = await useCollectionsStore.getState().submitVisitCorrection('visit-offline-1', {
-      nominal: 60000,
-      alasan_resubmit: 'nominal tertukar pada kunjungan ini',
-    });
+    const onlineResult = await useCollectionsStore
+      .getState()
+      .submitVisitCorrection('visit-offline-1', {
+        nominal: 60000,
+        alasan_resubmit: 'nominal tertukar pada kunjungan ini',
+      });
 
     expect(onlineResult.success).toBe(true);
     expect(onlineResult.queued).toBeFalsy();
-    expect(visitSpy).toHaveBeenCalledWith('visit-offline-1', expect.objectContaining({
-      operation_id: pendingId,
-    }));
+    expect(visitSpy).toHaveBeenCalledWith(
+      'visit-offline-1',
+      expect.objectContaining({
+        operation_id: pendingId,
+      }),
+    );
     expect(correctionQueue.getLatestByVisitId('visit-offline-1')).toBeUndefined();
   });
 

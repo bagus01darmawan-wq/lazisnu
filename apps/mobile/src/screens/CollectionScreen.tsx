@@ -15,7 +15,11 @@ import {useCollectionStore} from '../stores';
 import type {RootStackParamList} from '../navigation/types';
 import {collectionService} from '../services/api';
 import {AppButton, AppCard, AppHeader, AppTextInput, SegmentedControl} from '../components/ui';
-import {CanCondition, MAX_OFFICER_CORRECTION_NOMINAL, OFFICER_CORRECTION_NOMINAL_MESSAGE} from '@lazisnu/shared-types';
+import {
+  CanCondition,
+  MAX_OFFICER_CORRECTION_NOMINAL,
+  OFFICER_CORRECTION_NOMINAL_MESSAGE,
+} from '@lazisnu/shared-types';
 import {Colors, Layout, Radius, Spacing, Typography} from '../theme';
 import {formatCanAddress, formatCurrency, formatInputCurrency} from '../utils';
 import {GOOD_CAN_CONDITION_LABEL} from './collectionConditionLabels';
@@ -79,10 +83,7 @@ const CollectionScreen: React.FC<Props> = ({navigation, route}) => {
       return;
     }
     if (numericNominal > MAX_OFFICER_CORRECTION_NOMINAL) {
-      Alert.alert(
-        'Nominal Terlalu Besar',
-        OFFICER_CORRECTION_NOMINAL_MESSAGE,
-      );
+      Alert.alert('Nominal Terlalu Besar', OFFICER_CORRECTION_NOMINAL_MESSAGE);
       return;
     }
     openConditionConfirmation('BERISI', numericNominal);

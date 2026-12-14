@@ -77,7 +77,9 @@ function correctionTargetKey(item: {
   collection_id: string;
   visit_id?: string;
 }): string {
-  return item.target_kind === 'visit' ? `visit:${item.visit_id}` : `collection:${item.collection_id}`;
+  return item.target_kind === 'visit'
+    ? `visit:${item.visit_id}`
+    : `collection:${item.collection_id}`;
 }
 
 export const correctionQueue = {

@@ -541,9 +541,12 @@ const HistoryScreen: React.FC = () => {
       nominal < 1 ||
       nominal > MAX_OFFICER_CORRECTION_NOMINAL
     ) {
-      Alert.alert('Nominal Tidak Valid', nominal > MAX_OFFICER_CORRECTION_NOMINAL
-        ? OFFICER_CORRECTION_NOMINAL_MESSAGE
-        : 'Masukkan nominal koreksi yang benar.');
+      Alert.alert(
+        'Nominal Tidak Valid',
+        nominal > MAX_OFFICER_CORRECTION_NOMINAL
+          ? OFFICER_CORRECTION_NOMINAL_MESSAGE
+          : 'Masukkan nominal koreksi yang benar.',
+      );
       return;
     }
     if (visitCorrectionReason.trim().length < 5) {
@@ -554,13 +557,12 @@ const HistoryScreen: React.FC = () => {
     try {
       // Niat koreksi disimpan persisten di antrean — restart/ACK hilang
       // tidak menghilangkannya; syncService memkirim saat online.
-      const response = await useCollectionsStore.getState().submitVisitCorrection(
-        visitCorrection.id,
-        {
+      const response = await useCollectionsStore
+        .getState()
+        .submitVisitCorrection(visitCorrection.id, {
           nominal,
           alasan_resubmit: visitCorrectionReason.trim(),
-        },
-      );
+        });
       if (!response.success) {
         Alert.alert('Koreksi Gagal', response.error || 'Data belum dapat dikoreksi.');
         return;

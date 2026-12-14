@@ -273,11 +273,7 @@ export const offlineQueue = {
    * disimpan sebagai niat terpisah, tidak menimpa payload asal. UI boleh
    * menyatakan koreksi "tersimpan" hanya setelah fungsi ini mengembalikan true.
    */
-  requestCorrectionAfterAck: (
-    offline_id: string,
-    nominal: number,
-    reason: string,
-  ): boolean => {
+  requestCorrectionAfterAck: (offline_id: string, nominal: number, reason: string): boolean => {
     if (!Number.isSafeInteger(nominal) || nominal < 0) return false;
     // Nominal 0 pada hasil Berisi berarti Berisi → Kosong: bukan yang diminta.
     const prospectiveOutcome = nominal > 0 ? 'BERISI' : 'KOSONG';
