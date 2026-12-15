@@ -1,5 +1,7 @@
 # Hasil Implementasi PR Deploy Staging Gateway
 
+> **Status 11 Desember 2026.** [PR #210](https://github.com/bagus01darmawan-wq/lazisnu/pull/210) dan tindak lanjut [#212](https://github.com/bagus01darmawan-wq/lazisnu/pull/212) sudah digabung, dan staging menjalankan overlay gateway. [GW-13](HASIL-VERIFIKASI-GW-13-2026-12-10.md) mencatat uji lintas layanan. Untuk gerbang rollback, restore, dan token scoped, gunakan [runbook GW-14](whatsapp-gateway/RUNBOOK-GW-14-STAGING.md).
+
 Tanggal: 5 Desember 2026
 
 Rencana kerja: `docs/RENCANA-PR-DEPLOY-STAGING-GATEWAY.md` di worktree utama;
@@ -7,7 +9,7 @@ file rencana tersebut belum termasuk dalam PR.
 
 Basis: `staging` `ffc9597` (sesudah PR #209).
 Branch kerja: `fix/staging-gateway-deploy`.
-PR: <https://github.com/bagus01darmawan-wq/lazisnu/pull/210> — **open, draft**.
+PR: <https://github.com/bagus01darmawan-wq/lazisnu/pull/210> — berstatus draft saat laporan awal dibuat.
 
 ## Perubahan yang dibuat
 

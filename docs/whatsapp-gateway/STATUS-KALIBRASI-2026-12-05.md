@@ -5,6 +5,8 @@ Basis: `staging` `34ae1385a5330ad2514d00142758a666b39295dd` (setelah PR #212).
 
 Dokumen ini adalah **pembaruan status**, bukan revisi terhadap catatan historis. Rencana Tahap 1–6 tetap dibaca sebagai gerbang asli; bagian ini menjelaskan mana yang sudah terpenuhi, mana yang baru sebagian, dan mana yang masih terbuka.
 
+Catatan ini memakai bukti yang tersedia pada 5–7 Desember 2026. [Workflow Gateway WhatsApp](../WORKFLOW-GATEWAY-WHATSAPP.md) memuat status 11 Desember untuk Tahap 1–6 dan ID pekerjaan terkait.
+
 ## Ringkasan eksekutif
 
 | Tahap | Status kalibrasi | Bukti utama | Yang masih terbuka |

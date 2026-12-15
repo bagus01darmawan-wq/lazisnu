@@ -1,6 +1,11 @@
 # GW-16 — Monitoring gateway melalui Grafana Cloud dan Discord
 
-**Scope:** staging. Kode, timer opt-in, dan aturan siap diuji; **Grafana Cloud, delivery Discord, dan rollout VM belum diverifikasi**. UptimeRobot Free tetap memantau API/web dari luar VM tiap 5 menit. Jangan hapus Uptime Kuma, Prometheus/Alertmanager lama, atau konfigurasi Alloy yang ada saat validasi ini.
+Kode monitoring masuk staging melalui [PR #234](https://github.com/bagus01darmawan-wq/lazisnu/pull/234) (`7726d0e`) dan
+[deploy staging lulus](https://github.com/bagus01darmawan-wq/lazisnu/actions/runs/48492924278/job/148970967296) pada 10 Desember 2026.
+Aktivasi collector ditunda atas keputusan pemilik. Verifikasi alur aktual
+Alloy, Grafana Cloud, dan Discord masih terbuka. UptimeRobot Free memantau
+API/web dari luar VM tiap lima menit. Pertahankan Uptime Kuma,
+Prometheus/Alertmanager lama, serta konfigurasi Alloy yang ada selama validasi.
 
 ## Alur dan batas data
 
@@ -28,7 +33,7 @@
 
 ## Rollout staging (hanya dengan persetujuan operator)
 
-1. Pastikan kode dan CI lulus, review PR, dan pilih jendela deploy. Merge ke `staging` dapat memicu deploy normal dan reconnect; itu bukan prosedur uji pemutusan GW-14. Jangan mematikan VM/gateway hanya untuk menguji alert.
+1. Setelah aktivasi disetujui, pilih jendela operator dan konfirmasi versi serta health gateway staging. Gunakan fixture pada namespace uji untuk menguji alert.
 2. Setelah gateway staging sehat, pastikan checkout VM `/opt/lazisnu` sudah memuat [template publisher dan unit](../../observability/gw16/). Verifikasi bahwa service Alloy berjalan dengan grup `alloy` atau sesuaikan `Group=` ke grup pembacanya pada host. Pasang unit khusus GW-16. Uji sekali **sebelum** mengaktifkan timer:
 
    ```bash
@@ -45,7 +50,10 @@
 
 ## Bukti penutupan
 
-- [ ] **Unit lokal:** API tanpa token menolak; token antrean scoped mendapat 403; fixture tidak mengekspor identitas sesi/payload; fenced atau store gagal tidak memalsukan status. `promtool test rules alerts-staging.test.yml` menguji 1 menit, pulih dari satu sesi, dan snapshot beku.
+- [x] **Regresi kode dan aturan.** [CI GW-16](https://github.com/bagus01darmawan-wq/lazisnu/actions/runs/48491082934/job/148961852590)
+  lulus untuk sintaks publisher dan fixture aturan `promtool`, termasuk
+  dua slot putus, pemulihan, dan snapshot beku. Cakupan endpoint diuji
+  dalam [suite gateway](../../apps/whatsapp-gateway/test/).
 - [ ] **Integrasi aktual:** amati metrik segar dari staging dan uji contact point. Untuk menguji rule tanpa memutus akun nyata, gunakan fixture di **namespace/label uji tersendiri** dan contact point uji; jangan injeksi seri staging sebenarnya. Jalankan skenario satu nomor putus, dua nomor pulih sebelum satu menit, dua putus sampai Discord, satu kembali online sampai Discord, dan telemetry hilang sampai **satu** alert infrastruktur tanpa alert/pemulihan ranting palsu. Catat waktu, label lingkungan, judul, firing/resolved yang diharapkan, dan hasil. Bandingkan dengan alert VM/old monitoring sebelum pensiun.
 - [ ] **Status final:** nomor uji, otorisasi, pemulihan, dan tidak ada gangguan staging diverifikasi operator. Jangan menandai produksi siap dari fixture atau dari `200` liveness.
 

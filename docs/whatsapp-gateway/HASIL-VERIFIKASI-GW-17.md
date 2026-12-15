@@ -18,7 +18,12 @@ Angka historis 122/137 pada commit `05cef33` tidak menggambarkan staging saat in
 
 - [`whatsapp-gateway-image.yml`](../../.github/workflows/whatsapp-gateway-image.yml) sebelumnya menyebut **18 dari 26 file tes** satu per satu. Delapan yang terlewat di job tersebut: `baileys-lifecycle`, `branch-mapping`, `delivery-receipts`, `gateway`, `inventory-verification`, `offline-batch-patch`, `session-crash-atomicity`, `transport`. Kini CI memanggil `npm test`: build, verifikasi inventaris Baileys terpasang, lalu jalankan semua `test/*.test.mjs` secara serial. Tidak ada assertion yang dilemahkan dan tes Compose/smoke image tetap berjalan.
 - [`security.yml`](../../.github/workflows/security.yml) kini mengaudit **lockfile npm gateway sebagai job terpisah** dari audit pnpm. Job memakai Node 24, permission baca, dan berjalan tanpa instalasi/lifecycle script. Dipicu saat manifest/lockfile gateway atau workflow audit berubah di PR; juga berjalan pada push yang memicu workflow, jadwal, dan dispatch. Kegagalan filter tidak dianggap skip. Tidak ada `audit fix`, tambahan baseline, atau override.
-- Smoke test Docker juga membaca metadata dan file `LICENSE` untuk Baileys dan `libsignal` dari image akhir setelah `npm prune`. Kehadiran file lisensi di image bukan bukti semua kewajiban distribusi terpenuhi. Docker runner tidak tersedia di Proot; cek image akhir ini menunggu GitHub CI pada perubahan GW-17.
+- [PR #235](https://github.com/bagus01darmawan-wq/lazisnu/pull/235) (`11ef6ad`) digabung pada 10 Desember 2026.
+  [Suite gateway di CI](https://github.com/bagus01darmawan-wq/lazisnu/actions/runs/48497480060/job/148983251175) dan
+  [audit lockfile npm](https://github.com/bagus01darmawan-wq/lazisnu/actions/runs/48497480089/job/148983311780) lulus.
+  [Smoke test image akhir](https://github.com/bagus01darmawan-wq/lazisnu/actions/runs/48497480060/job/148983250665) lulus, termasuk
+  pemeriksaan metadata serta file `LICENSE` untuk Baileys dan `libsignal`
+  setelah `npm prune`.
 
 ## Lisensi runtime dan keputusan distribusi
 
@@ -44,4 +49,4 @@ npm ls libsignal --all --omit=dev
 
 Di root monorepo dengan pnpm sesuai `packageManager`: `node scripts/audit-baseline.mjs`. Bandingkan dua hasil audit; mengganti satu lockfile tidak otomatis mengubah pohon dari lockfile lain.
 
-**Gerbang berikutnya:** review patch CI dan jalankan GitHub Actions. Tidak perlu menunggu verifikasi WhatsApp live atau collector GW-16 untuk menjalankan pemeriksaan GW-17. Jangan promosikan atau distribusikan image atas dasar tabel ini saja.
+Pemeriksaan kode dan CI GW-17 selesai. Jika distribusi image ke pihak luar direncanakan, tindak lanjutnya adalah tinjauan kepatuhan lisensi runtime.

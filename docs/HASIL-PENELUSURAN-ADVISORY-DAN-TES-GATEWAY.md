@@ -4,6 +4,8 @@ Tanggal: 5 Desember 2026
 Rencana: [`RENCANA-PENELUSURAN-ADVISORY-DAN-TES-GATEWAY.md`](./RENCANA-PENELUSURAN-ADVISORY-DAN-TES-GATEWAY.md)  
 Batas: penelusuran lokal saja. Tidak ada perubahan dependensi/kode, PR, akses VM, merge/deploy, pairing, reconnect, atau pesan nyata.
 
+Pemeriksaan ini merupakan baseline historis. Untuk suite lengkap, audit lockfile di CI, dan lisensi image akhir setelah PR #235, gunakan [hasil GW-17](whatsapp-gateway/HASIL-VERIFIKASI-GW-17.md).
+
 ## 0. Kondisi checkout dan lingkungan
 
 - Worktree terisolasi: `/tmp/opencode/advisory-tests`, detached HEAD `05cef33b07fc40499fbf7b7bc37ca6d8e2e56d04` (staging sesudah PR #210, sesuai rencana). Working tree utama tidak disentuh.
