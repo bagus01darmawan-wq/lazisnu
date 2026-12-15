@@ -2,6 +2,20 @@
 
 **Keputusan pemilik: tidak ada APK yang sedang dipakai.** Tidak perlu alias API, fallback cache lama, uji upgrade APK, atau menunggu adopsi. Kerjakan di **staging**. Produksi nanti mengikuti merge dari staging; tidak ada jalur perubahan produksi terpisah dalam rencana ini.
 
+## Status cutover — 11 Desember 2026
+
+- [PR #239](https://github.com/bagus01darmawan-wq/lazisnu/pull/239) (`e21a3d0`) mendeploy perubahan API dan kode APK yang memakai
+  `owner_whatsapp`. Audit sebelum penghapusan kolom mencatat 113 kaleng,
+  nol perbedaan nomor lama nonkosong, nol nomor kanonis kosong/placeholder,
+  dan nol dependensi katalog pada kolom lama.
+- [PR #240](https://github.com/bagus01darmawan-wq/lazisnu/pull/240) (`75896d9`) menghapus `cans.owner_phone` melalui migrasi `0030`.
+  [Deploy staging](https://github.com/bagus01darmawan-wq/lazisnu/actions/runs/48616308689/job/149406156948) mengonfirmasi migrasi selesai.
+  Migrasi FCM pada [PR #236](https://github.com/bagus01darmawan-wq/lazisnu/pull/236) diurutkan setelah `0030` sebagai `0031`.
+  [Deploy staging berikutnya](https://github.com/bagus01darmawan-wq/lazisnu/actions/runs/48621660927/job/149425758843) dan
+  [build APK staging `91e4b49`](https://github.com/bagus01darmawan-wq/lazisnu/actions/runs/48621660927/job/149422868472) lulus.
+- Bukti offline berasal dari regresi lokal. Promosi produksi tetap mengikuti
+  keputusan pemilik melalui merge dari staging.
+
 ## 1. Samakan kode di staging
 
 | Bagian | Perubahan |
@@ -21,4 +35,4 @@
 
 - Pada `origin/staging` `56a1c7e`, tugas, scan, riwayat, pencarian dan detail bendahara sudah membaca `owner_whatsapp`. Nama `owner_phone` pada jalur itu hanya alias. Kolom fisik masih ikut ditulis. Riwayat menyimpan tujuan WA secara terpisah dari nomor profil.
 - Pada `origin/main` `a2b3394`, penyatuan `ef1102a` belum masuk. Kode main masih membaca kolom lama pada tugas, scan, pencarian dan detail bendahara. Ini temuan dari repo, bukan hasil audit data produksi. Rencana tetap mengikuti keputusan pemilik: produksi nanti lewat merge dari staging.
-- Tiga rangkaian regresi yang sudah dijalankan sebelumnya: 18 tes mobile, 7 tes integrasi koleksi, dan 8 tes direktori gateway/WA Monitor. Lihat [hasil audit GW-19](HASIL-AUDIT-GW-19.md). Implementasi lokal memakai migrasi `0030_gw19_drop_owner_phone.sql`, yang berhenti bila masih ada nomor lama nonkosong yang berbeda. Nomor `0029` dipakai oleh perubahan FCM di PR #236 yang terpisah; selaraskan urutan jurnal jika PR itu masuk sebelum GW-19. Verifikasi lokal: 35 tes mobile, 41 tes backend (termasuk satu suite yang dijalankan ulang), typecheck kedua aplikasi, serta migrasi dari skema lama dan database kosong. Pada fixture nomor yang berbeda, migrasi berhenti dan kolom lama tetap ada. Deploy kode saja ke staging berhasil melalui PR #239 (`e21a3d0`). Pra-migrasi baca-saja staging: 113 kaleng, nol perbedaan nomor lama nonkosong, nol nomor kanonis kosong/placeholder, dan nol dependensi katalog pada kolom lama. Jurnal staging masih sampai `0028`. PR #236 tidak ikut dirilis; bila `0030` diterapkan dahulu, migrasi FCM yang belum pernah diterapkan harus diberi nomor dan timestamp baru setelah `0030` sebelum PR #236 bisa di-merge.
+- Tiga rangkaian regresi yang sudah dijalankan sebelumnya: 18 tes mobile, 7 tes integrasi koleksi, dan 8 tes direktori gateway/WA Monitor. Lihat [hasil audit GW-19](HASIL-AUDIT-GW-19.md). Migrasi `0030_gw19_drop_owner_phone.sql` berhenti bila masih ada nomor lama nonkosong yang berbeda. Verifikasi lokal: 35 tes mobile, 41 tes backend (termasuk satu suite yang dijalankan ulang), typecheck kedua aplikasi, serta migrasi dari skema lama dan database kosong. Pada fixture nomor yang berbeda, migrasi berhenti dan kolom lama tetap ada.

@@ -1,6 +1,8 @@
 # Rancangan cutover dan rollback penyatuan nomor pemilik
 
-**Status: rancangan, belum siap dijalankan.** Berlaku untuk fase kompatibilitas dua kolom; bukan izin deploy, pemeriksaan server, atau migrasi destruktif. Keputusan operasional dan pengaman yang dapat dibuktikan masih diperlukan. Jangan menambahkan trigger atau mengubah data otomatis. Rencana induk berada di Obsidian: `Lazisnu/Rencana Penyatuan Nomor WhatsApp Pemilik.md`.
+**Status rancangan historis: belum siap dijalankan.** Berlaku untuk fase kompatibilitas dua kolom; bukan izin deploy, pemeriksaan server, atau migrasi destruktif. Keputusan operasional dan pengaman yang dapat dibuktikan masih diperlukan. Jangan menambahkan trigger atau mengubah data otomatis. Rencana induk berada di Obsidian: `Lazisnu/Rencana Penyatuan Nomor WhatsApp Pemilik.md`.
+
+> **Status 11 Desember 2026.** Cutover staging GW-19 sudah selesai melalui deploy kode dan migrasi terpisah. Pembekuan yang dijelaskan di sini adalah rancangan historis fase dua kolom. Rollback setelah penghapusan kolom memerlukan pemulihan skema yang kompatibel. Lihat [hasil cutover GW-19](../whatsapp-gateway/PENJAJAKAN-OWNER-WHATSAPP-GW-19.md#status-cutover--11-desember-2026).
 
 ## Temuan repo yang memengaruhi rancangan
 

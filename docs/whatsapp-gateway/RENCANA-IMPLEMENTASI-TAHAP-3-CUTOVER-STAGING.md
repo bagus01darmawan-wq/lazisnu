@@ -102,3 +102,5 @@ Cutover selesai bila:
 ## Status kalibrasi — 5 Desember 2026
 
 Deploy staging #210 dan #212 menjalankan overlay final, backend serta worker memakai pasangan URL/token gateway, dan probe deploy melaporkan `gateway_queue=ok` dari kedua consumer. Jadi **cutover secara konfigurasi sudah berjalan**. Yang belum ada adalah bukti tertulis inventaris BullMQ/gateway sebelum cutover, klasifikasi backlog, dan serah-terima ke Tahap 4. Kriteria “tidak ada job tak dikenal” belum dapat dinyatakan terpenuhi hanya dari log deploy. Rincian: [STATUS-KALIBRASI-2026-12-05.md](./STATUS-KALIBRASI-2026-12-05.md).
+
+**Pembaruan 11 Desember 2026.** Deploy overlay dan probe staging tetap berjalan sampai `91e4b49`. [GW-13](../HASIL-VERIFIKASI-GW-13-2026-12-10.md) mencatat bukti alur normal Tahap 4. Inventaris baca-saja [GW-14](RUNBOOK-GW-14-STAGING.md) bertanggal 10 Desember dan melengkapi bukti operasi setelah cutover. Inventaris awal dan latihan rollback stack aktif tetap memiliki cakupan terpisah.

@@ -1,9 +1,9 @@
 # GW-14 — Runbook gangguan, rollback, dan pemulihan staging
 
-Basis audit: `staging` `5c9df5a`, 10 Desember 2026. Branch kerja:
-`chore/gw14-ops-readiness`. [Rencana Tahap 5](RENCANA-IMPLEMENTASI-TAHAP-5-GANGGUAN-ROLLBACK.md)
-adalah sumber skenario A–D; dokumen ini mencatat gerbang, pelaksanaan yang
-boleh dilakukan, bukti, dan bagian yang masih tertahan.
+Basis audit awal `staging` `5c9df5a`, 10 Desember 2026.
+[Rencana Tahap 5](RENCANA-IMPLEMENTASI-TAHAP-5-GANGGUAN-ROLLBACK.md)
+menjelaskan skenario A–D. Lihat [status penutupan](#status-penutupan)
+untuk hasil deploy dan verifikasi yang masih diperlukan.
 
 **Batas:** bukan izin menghentikan staging, memulihkan data, menerbitkan port,
 atau memutar token. Tidak ada uji pada produksi. Rollback image dan restore
@@ -49,7 +49,7 @@ Docker Compose nyata tidak dijalankan pada perangkat ini.
    `worker-staging`: proses backend juga dapat memuat worker. Jika jalur
    masuk belum ditahan dan tidak bisa dipastikan, **jangan lakukan gangguan**.
 4. Cocokkan BullMQ (termasuk retry/delayed/paused) dengan snapshot gateway
-   global. `GET /v1/ops/queue-summary` (patch lokal) membaca satu snapshot
+   global. `GET /v1/ops/queue-summary` membaca satu snapshot
    terenkripsi untuk semua ranting, termasuk yang tak lagi di direktori.
    `pending_jobs`, `running_attempts`, atau `unconfirmed_jobs` bukan nol,
    `503`, atau snapshot tidak lengkap berarti **berhenti dan rekonsiliasi**.
@@ -188,10 +188,15 @@ pengguna atau menghentikan layanan bersama. VM tetap pada `5c9df5a`.
 ## Status penutupan
 
 - Audit, uji gangguan jalur monitor dengan data staging, dan rehearsal
-  image gateway terisolasi selesai. Patch token scoped dan ringkasan
-  antrean global masih di branch kerja, belum deploy.
+  image gateway terisolasi selesai.
+- Dukungan token antrean scoped, preflight/probe, dan ringkasan antrean
+  global ter-deploy ke staging melalui [PR #232](https://github.com/bagus01darmawan-wq/lazisnu/pull/232) (`8bf0f9b`).
+  [Deploy staging](https://github.com/bagus01darmawan-wq/lazisnu/actions/runs/48451930978/job/148832716790) lulus. Temuan audit
+  saat itu ditangani di [PR #233](https://github.com/bagus01darmawan-wq/lazisnu/pull/233), lalu [Security](https://github.com/bagus01darmawan-wq/lazisnu/actions/runs/48467577201) lulus.
+  Aktivasi dan rotasi token scoped mengikuti prosedur terpisah di atas.
+  Status aktivasi belum dikonfirmasi melalui pemeriksaan konfigurasi VM.
 - **Tahap 5 belum lulus penuh:** sisa uji akun/browser yang disetujui,
   rehearsal rollback stack aktif, serta pembuktian backup/restore nyata
   lintas DB, Redis, dan gateway ke target terisolasi. Siapkan cara menahan
   ingress/worker dan backup konsisten sebelum operasi live; izin jendela
-  tidak menggantikan gerbang teknis. Jangan buka GW-15 dari hasil parsial.
+  tidak menggantikan gerbang teknis. [Uji kapasitas live GW-15](RENCANA-UJI-KAPASITAS-GW-15.md) menunggu gerbang tersebut.

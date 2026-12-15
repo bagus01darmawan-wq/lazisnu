@@ -113,3 +113,8 @@ restore sintetis, dan uji baca format oleh sumber gateway sebelumnya
 dicatat di [runbook GW-14](RUNBOOK-GW-14-STAGING.md). Uji staging yang
 memutus layanan, memutar token, atau mengubah/restore data tetap perlu
 persetujuan terpisah sesuai gerbang.
+
+**Pembaruan 11 Desember 2026.** Dukungan token scoped dan diagnostik
+GW-14 sudah ter-deploy. [Status runbook](RUNBOOK-GW-14-STAGING.md#status-penutupan)
+mencatat uji terisolasi yang lulus dan sisa verifikasi akun/browser,
+rollback stack aktif, serta backup/restore lintas DB, Redis, dan gateway.
