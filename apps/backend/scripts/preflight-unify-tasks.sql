@@ -9,6 +9,8 @@
 --   psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f apps/backend/scripts/preflight-unify-tasks.sql
 --
 \set ON_ERROR_STOP on
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL search_path = public, pg_catalog;
 --
 -- Hasil yang diharapkan untuk cutover bersih:
 --   q1, q2, q4, q5, q6, q7, q9 = 0 baris (atau daftar rekonsiliasi eksplisit)
@@ -55,51 +57,67 @@ SELECT EXISTS (
     AND column_name = 'source_visit_id'
 ) AS has_source_visit_id \gset
 \if :has_source_visit_id
--- Keluaran kategori:
---   TERTAUT             : visit ISI dengan assignment identik pada tugas yang sama,
---                         atau rantai koreksi (collections.source_visit_id) menunjuk
---                         visit itu — satu kejadian, BUKAN konflik.
---   PERLU_REKONSILIASI  : identitas tidak cukup untuk diputuskan (petugas/
---                         assignment berbeda atau hilang) — bukan konflik yang
---                         bisa ditebak; WAJIB diperiksa manusia.
---   KONFLIK             : identitas tugas sama (petugas sama) tapi tanpa relasi —
---                         dua hasil yang menuntut rekonsiliasi. Termasuk lintas segmen.
+-- Nomor versi unik per assignment+kaleng; jangan memilih pemenang lintas segmen.
 WITH collection_latest AS (
-  SELECT c.id, c.can_id, c.assignment_id, c.officer_id, c.nominal,
-         c.source_visit_id, c.submit_sequence,
+  SELECT DISTINCT ON (c.assignment_id, c.can_id)
+         c.id, c.can_id, c.assignment_id, c.officer_id, c.nominal,
+         c.source_visit_id, c.submit_sequence, c.offline_id,
+         a.can_id AS task_can_id, a.officer_id AS task_officer_id,
          a.period_year, a.period_month
   FROM collections c
   JOIN assignments a ON a.id = c.assignment_id
   WHERE c.sync_status = 'COMPLETED'
+  ORDER BY c.assignment_id, c.can_id, c.submit_sequence DESC
+), evidence AS (
+  SELECT v.can_id, v.period_year, v.period_month,
+         v.id AS visit_id, v.outcome AS visit_outcome,
+         v.officer_id AS visit_officer_id, v.assignment_id AS visit_assignment_id,
+         c.id AS collection_id, c.assignment_id AS collection_assignment_id,
+         c.officer_id AS collection_officer_id, c.can_id AS collection_can_id,
+         c.period_year AS collection_period_year, c.period_month AS collection_period_month,
+         c.submit_sequence, c.source_visit_id, c.nominal, v.visited_at,
+         (COALESCE(c.source_visit_id = v.id, FALSE)
+           OR COALESCE(c.offline_id = v.offline_id, FALSE)) AS linked,
+         (v.assignment_id IS NULL OR v.officer_id IS NULL OR c.officer_id IS NULL) AS identity_missing,
+         (v.can_id IS DISTINCT FROM c.can_id
+           OR v.period_year IS DISTINCT FROM c.period_year
+           OR v.period_month IS DISTINCT FROM c.period_month
+           OR c.task_can_id IS DISTINCT FROM c.can_id
+           OR c.task_officer_id IS DISTINCT FROM c.officer_id
+           OR (v.assignment_id IS NOT NULL AND v.assignment_id <> c.assignment_id)
+           OR (v.officer_id IS NOT NULL AND c.officer_id IS NOT NULL AND v.officer_id <> c.officer_id)
+           OR (COALESCE(c.offline_id = v.offline_id, FALSE)
+               AND c.source_visit_id IS NOT NULL AND c.source_visit_id <> v.id)) AS identity_conflict,
+         ((v.outcome = 'ISI' AND c.nominal = 0)
+          OR (v.outcome = 'KOSONG' AND c.nominal > 0)) AS outcome_conflict
+  FROM can_visits v
+  JOIN collection_latest c ON (
+    (c.can_id = v.can_id AND c.period_year = v.period_year AND c.period_month = v.period_month)
+    OR c.source_visit_id = v.id
+    OR c.offline_id = v.offline_id
+  )
+  WHERE v.outcome IN ('ISI', 'KOSONG')
 )
 SELECT CASE
-         WHEN (v.assignment_id IS NOT NULL AND v.assignment_id = c.assignment_id AND v.outcome = 'ISI')
-           OR c.source_visit_id = v.id
-           THEN 'TERTAUT'
-         WHEN v.assignment_id IS NULL
-            OR v.officer_id IS NULL
-            OR c.officer_id IS NULL
-            OR v.officer_id <> c.officer_id
-           THEN 'PERLU_REKONSILIASI'
-         ELSE 'KONFLIK'
+         WHEN linked AND identity_conflict THEN 'KONFLIK'
+         WHEN NOT identity_missing AND linked THEN 'TERTAUT'
+         WHEN NOT identity_missing AND NOT identity_conflict AND outcome_conflict THEN 'KONFLIK'
+         ELSE 'PERLU_REKONSILIASI'
        END AS kategori,
-       v.can_id, v.period_year, v.period_month,
-       v.id               AS visit_id,
-       v.outcome          AS visit_outcome,
-       v.officer_id       AS visit_officer_id,
-       v.assignment_id    AS visit_assignment_id,
-       c.id               AS collection_id,
-       c.assignment_id    AS collection_assignment_id,
-       c.officer_id       AS collection_officer_id,
-       c.nominal,
-       v.visited_at
-FROM can_visits v
-JOIN collection_latest c
-  ON c.can_id = v.can_id
-  AND c.period_year = v.period_year
-  AND c.period_month = v.period_month
-WHERE v.outcome IN ('ISI', 'KOSONG')
-ORDER BY kategori, v.can_id, v.period_year, v.period_month, v.visited_at;
+       CASE
+         WHEN linked AND identity_conflict THEN 'Tautan sumber bertentangan dengan identitas'
+         WHEN identity_missing THEN 'Identitas tugas atau petugas tidak lengkap'
+         WHEN linked THEN 'Identitas cocok dan ada tautan sumber eksplisit'
+         WHEN identity_conflict THEN 'Pasangan tanpa tautan sah dan identitas berbeda'
+         WHEN outcome_conflict THEN 'Tugas sama dengan hasil berbeda tanpa tautan sumber'
+         ELSE 'Tugas dan hasil saja bukan bukti kejadian yang sama'
+       END AS alasan,
+       can_id, period_year, period_month, visit_id, visit_outcome, visit_officer_id,
+       visit_assignment_id, collection_id, collection_assignment_id, collection_officer_id,
+       collection_can_id, collection_period_year, collection_period_month,
+       submit_sequence, source_visit_id, nominal, visited_at
+FROM evidence
+ORDER BY kategori, can_id, period_year, period_month, visited_at, visit_id, collection_id;
 \else
 \echo 'Q2 pra-migrasi: kolom relasi sumber pada collections belum ada — relasi sumber belum dapat dinilai. Jalankan ulang Q2 setelah migrasi 0033.'
 SELECT 'PERLU_REKONSILIASI' AS kategori,
@@ -111,16 +129,19 @@ SELECT 'PERLU_REKONSILIASI' AS kategori,
        c.id               AS collection_id,
        c.assignment_id    AS collection_assignment_id,
        c.officer_id       AS collection_officer_id,
+       c.submit_sequence,
        c.nominal,
        v.visited_at,
        'Relasi sumber belum dapat dinilai: kolom relasi sumber pada collections belum ada (migrasi 0033).' AS alasan
 FROM can_visits v
 JOIN (
-  SELECT c.id, c.can_id, c.assignment_id, c.officer_id, c.nominal, c.submit_sequence,
+  SELECT DISTINCT ON (c.assignment_id, c.can_id)
+         c.id, c.can_id, c.assignment_id, c.officer_id, c.nominal, c.submit_sequence,
          a.period_year, a.period_month
   FROM collections c
   JOIN assignments a ON a.id = c.assignment_id
   WHERE c.sync_status = 'COMPLETED'
+  ORDER BY c.assignment_id, c.can_id, c.submit_sequence DESC
 ) c
   ON c.can_id = v.can_id
   AND c.period_year = v.period_year
@@ -178,7 +199,7 @@ WHERE outcome = 'DIKEMBALIKAN'
 ORDER BY visited_at;
 
 \echo 'Q8. Status Nonaktif tanpa bukti pengembalian yang dapat ditautkan'
-SELECT b.id, b.owner_name, b.condition, b.lifecycle_status,
+SELECT b.id, b.condition, b.lifecycle_status,
        (SELECT count(*) FROM can_visits v
          WHERE v.can_id = b.id AND v.outcome = 'DIKEMBALIKAN') AS return_visits,
        (SELECT count(*) FROM can_state_history h
@@ -208,3 +229,5 @@ SELECT condition, lifecycle_status, is_active, count(*) AS cans
 FROM cans
 GROUP BY condition, lifecycle_status, is_active
 ORDER BY condition, lifecycle_status, is_active;
+
+COMMIT;

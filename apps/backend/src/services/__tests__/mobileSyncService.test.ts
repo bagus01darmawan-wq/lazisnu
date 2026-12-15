@@ -193,6 +193,7 @@ describe('mobileSyncService syncCollectionsBatch', () => {
       }))
       .mockResolvedValueOnce({
         id: 'srv-committed',
+        syncStatus: 'COMPLETED',
         officerId,
         assignmentId: validItem.assignment_id,
         canId: validItem.can_id,
@@ -331,6 +332,7 @@ describe('mobileSyncService syncCollectionsBatch', () => {
   it('mengembalikan ALREADY_SYNCED hanya bila ID dan seluruh payload cocok', async () => {
     (db.query.collections.findFirst as jest.Mock).mockResolvedValue({
       id: 'srv-1',
+      syncStatus: 'COMPLETED',
       officerId,
       assignmentId: validItem.assignment_id,
       canId: validItem.can_id,
@@ -362,9 +364,68 @@ describe('mobileSyncService syncCollectionsBatch', () => {
     });
   });
 
+  it.each(['KOSONG', 'ISI'] as const)(
+    'mengakui replay %s setelah server memakai ID tugas pengganti, bukan setelah input diubah',
+    async (outcome) => {
+      const item = {
+        ...validItem,
+        nominal: outcome === 'KOSONG' ? 0 : validItem.nominal,
+        result_outcome: outcome === 'KOSONG' ? 'KOSONG' as const : undefined,
+        visit_outcome: outcome === 'ISI' ? 'ISI' as const : undefined,
+      };
+      const resolvedId = '00000000-0000-4000-8000-000000000009';
+      const winner = {
+        id: 'srv-fallback',
+        syncStatus: 'COMPLETED',
+        officerId,
+        assignmentId: resolvedId,
+        canId: item.can_id,
+        nominal: BigInt(item.nominal),
+        collectedAt: new Date(item.collected_at),
+        offlinePayloadHash: hashCollectionOperationPayload({
+          assignmentId: item.assignment_id,
+          canId: item.can_id,
+          nominal: item.nominal,
+          collectedAt: item.collected_at,
+          condition: item.condition,
+          physicalCondition: 'BAIK',
+          resultOutcome: item.result_outcome,
+          visitOutcome: item.visit_outcome,
+        }),
+      };
+      (db.query.cans.findFirst as jest.Mock).mockResolvedValue({branchId: 'branch-1'});
+      (db.query.officers.findFirst as jest.Mock).mockResolvedValue({branchId: 'branch-1'});
+      (db.query.canVisits.findFirst as jest.Mock).mockResolvedValue(outcome === 'ISI' ? {
+        canId: item.can_id,
+        officerId,
+        assignmentId: resolvedId,
+        outcome: 'ISI',
+        visitedAt: new Date(item.collected_at),
+      } : null);
+      (db.query.collections.findFirst as jest.Mock).mockResolvedValue(winner);
+
+      const retry = await syncCollectionsBatch([item], officerId, 'user-123');
+      expect(retry.results).toEqual([{ offline_id: item.offline_id, server_id: winner.id, status: 'ALREADY_SYNCED' }]);
+      expect(db.transaction).not.toHaveBeenCalled();
+
+      const changed = await syncCollectionsBatch([{ ...item, assignment_id: resolvedId }], officerId, 'user-123');
+      expect(changed.results[0]).toMatchObject({ status: 'FAILED', error_code: 'OPERATION_ID_CONFLICT', can_retry: false });
+      expect(db.transaction).not.toHaveBeenCalled();
+
+      // Dua request lolos pre-check paralel: ACK hanya setelah pemenang commit terlihat.
+      (db.query.collections.findFirst as jest.Mock).mockResolvedValueOnce(null);
+      (db.transaction as jest.Mock).mockRejectedValueOnce(Object.assign(new Error('duplicate'), { code: '23505' }));
+      const raced = await syncCollectionsBatch([item], officerId, 'user-123');
+      expect(raced.results).toEqual(retry.results);
+      expect(submitCollection).not.toHaveBeenCalled();
+      expect(sendWhatsAppNotification).not.toHaveBeenCalled();
+    },
+  );
+
   it('menolak pemakaian ulang offline_id dengan payload berbeda untuk diperiksa', async () => {
     (db.query.collections.findFirst as jest.Mock).mockResolvedValue({
       id: 'srv-1',
+      syncStatus: 'COMPLETED',
       officerId,
       assignmentId: validItem.assignment_id,
       canId: validItem.can_id,

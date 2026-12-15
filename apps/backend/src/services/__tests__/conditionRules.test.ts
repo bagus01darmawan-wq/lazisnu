@@ -14,6 +14,7 @@ import {
   conditionLabel,
   countTrailingEmptyCollections,
   countTrailingEmptyResults,
+  evaluateTrailingEmptyResults,
   isAssignableCondition,
   isPlacementCondition,
   isTrackedForCondition,
@@ -78,6 +79,15 @@ describe('hitungan penjemputan kosong berturut-turut', () => {
       { nominal: 0, emptyStreakEligible: true },
       { nominal: 5000, emptyStreakEligible: true },
     ])).toBe(2);
+  });
+
+  it('tidak menghitung atau melewati hasil yang perlu diperiksa sebelum enam kosong pasti', () => {
+    const known = { nominal: 0, emptyStreakEligible: true };
+    const uncertain = { nominal: 0, emptyStreakEligible: false, needsReview: true };
+    expect(evaluateTrailingEmptyResults([...Array(5).fill(known), uncertain, known]))
+      .toEqual({ streak: 5, blockedByReview: true });
+    expect(evaluateTrailingEmptyResults([...Array(6).fill(known), uncertain, known]))
+      .toEqual({ streak: 6, blockedByReview: false });
   });
 });
 

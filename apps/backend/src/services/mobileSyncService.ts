@@ -205,7 +205,11 @@ async function resolveTaskAssignment(
   return getOrCreateTaskAssignment(tx, item.can_id, officerId, period);
 }
 
-/** Kandidat pemenang benturan unik (23605 paralel) — bandingkan lengkap. */
+function allowsTaskFallback(item: BatchCollectionItem): boolean {
+  return item.visit_outcome === 'ISI' || item.result_outcome === 'KOSONG';
+}
+
+/** Fingerprint payload asli; jangan ganti assignment kiriman dengan ID hasil resolusi. */
 function computeBatchItemHash(item: BatchCollectionItem): {
   physicalCondition: 'BAIK' | 'RUSAK' | 'HILANG';
   offlinePayloadHash: string;
@@ -226,39 +230,35 @@ function computeBatchItemHash(item: BatchCollectionItem): {
   return {physicalCondition, offlinePayloadHash};
 }
 
-/**
- * Bandingkan item batch dengan koleksi yang sudah commit (dipakai untuk
- * menuntaskan benturan 23505 di catch). Mengembalikan true hanya bila
- * pemenang benar-benar transaksi yang sama — alias replay identik.
- */
-async function isReplayOfCommittedWinner(
+async function compareCommittedBatchItem(
   item: BatchCollectionItem,
   offlinePayloadHash: string,
   officerId: string,
-): Promise<boolean> {
-  const winner = await db.query.collections.findFirst({
-    where: eq(schema.collections.offlineId, item.offline_id),
-  });
-  if (!winner) return false;
-  const [can, visit] = await Promise.all([
+  winner: typeof schema.collections.$inferSelect,
+): Promise<'MATCH' | 'CONFLICT' | 'FORBIDDEN'> {
+  const [can, officer, visit] = await Promise.all([
     db.query.cans.findFirst({
       where: eq(schema.cans.id, winner.canId),
+      columns: {branchId: true},
+    }),
+    db.query.officers.findFirst({
+      where: eq(schema.officers.id, officerId),
       columns: {branchId: true},
     }),
     db.query.canVisits.findFirst({
       where: eq(schema.canVisits.offlineId, item.offline_id),
     }),
   ]);
-  const winnerOfficer = await db.query.officers.findFirst({
-    where: eq(schema.officers.id, winner.officerId),
-    columns: {branchId: true},
-  });
-  if (!can?.branchId || !winnerOfficer?.branchId || can.branchId !== winnerOfficer.branchId) {
-    return false;
+  if (!can?.branchId || !officer?.branchId || can.branchId !== officer.branchId) {
+    return 'FORBIDDEN';
   }
+  // Untuk payload yang dapat memakai fallback, hash tetap mengikat ID tugas
+  // yang dikirim HP. ID tugas tersimpan adalah hasil resolusi server yang
+  // sudah commit; jangan resolusi ulang berdasarkan periode/status hari ini.
   const identical =
+    winner.syncStatus === 'COMPLETED' &&
     winner.officerId === officerId &&
-    winner.assignmentId === item.assignment_id &&
+    (winner.assignmentId === item.assignment_id || allowsTaskFallback(item)) &&
     winner.canId === item.can_id &&
     Number(winner.nominal) === item.nominal &&
     winner.offlinePayloadHash === offlinePayloadHash &&
@@ -270,7 +270,7 @@ async function isReplayOfCommittedWinner(
         visit.outcome === 'ISI' &&
         visit.visitedAt.getTime() === new Date(item.collected_at).getTime()
       : visit == null);
-  return identical;
+  return identical ? 'MATCH' : 'CONFLICT';
 }
 
 /**
@@ -290,37 +290,11 @@ async function processSyncItem(
   });
 
   if (existing) {
-    const [can, officer, visit] = await Promise.all([
-      db.query.cans.findFirst({
-        where: eq(schema.cans.id, existing.canId),
-        columns: {branchId: true},
-      }),
-      db.query.officers.findFirst({
-        where: eq(schema.officers.id, officerId),
-        columns: {branchId: true},
-      }),
-      db.query.canVisits.findFirst({
-        where: eq(schema.canVisits.offlineId, item.offline_id),
-      }),
-    ]);
-    if (!can || !officer?.branchId || can.branchId !== officer.branchId) {
+    const replay = await compareCommittedBatchItem(item, offlinePayloadHash, officerId, existing);
+    if (replay === 'FORBIDDEN') {
       throw Errors.FORBIDDEN('Data transaksi ini tidak dapat diakses oleh petugas ini');
     }
-    const identical =
-      existing.officerId === officerId &&
-      existing.assignmentId === item.assignment_id &&
-      existing.canId === item.can_id &&
-      Number(existing.nominal) === item.nominal &&
-      existing.offlinePayloadHash === offlinePayloadHash &&
-      existing.collectedAt.getTime() === new Date(item.collected_at).getTime() &&
-      (item.visit_outcome === 'ISI'
-        ? visit?.canId === item.can_id &&
-          visit.officerId === officerId &&
-          visit.assignmentId === existing.assignmentId &&
-          visit.outcome === 'ISI' &&
-          visit.visitedAt.getTime() === new Date(item.collected_at).getTime()
-        : visit == null);
-    if (!identical) {
+    if (replay !== 'MATCH') {
       throw new AppError(
         'OPERATION_ID_CONFLICT',
         'ID operasi sudah pernah dipakai untuk transaksi yang berbeda',
@@ -344,9 +318,7 @@ async function processSyncItem(
   // non-retryable → item batch jadi FAILED can_retry=false → antrean HP
   // memindah ke gagal permanen yang terlihat (tidak spam, tidak hilang).
   const collectionId = await db.transaction(async (tx) => {
-    const needsTaskFallback =
-      item.visit_outcome === 'ISI' || item.result_outcome === 'KOSONG';
-    const taskAssignment = needsTaskFallback
+    const taskAssignment = allowsTaskFallback(item)
       ? await resolveTaskAssignment(tx, item, officerId, visitPeriod)
       : undefined;
     const assignment = await validateAssignmentForSubmit(
@@ -493,19 +465,13 @@ export async function syncCollectionsBatch(
         // error yang memenangkan perlombaan (termasuk assignment selesai).
         try {
           const {offlinePayloadHash} = computeBatchItemHash(item);
-          const replayIdentical = await isReplayOfCommittedWinner(
-            item,
-            offlinePayloadHash,
-            officerId,
-          );
-          if (replayIdentical) {
-            const winner = await db.query.collections.findFirst({
-              where: eq(schema.collections.offlineId, item.offline_id),
-              columns: {id: true},
-            });
+          const winner = await db.query.collections.findFirst({
+            where: eq(schema.collections.offlineId, item.offline_id),
+          });
+          if (winner && await compareCommittedBatchItem(item, offlinePayloadHash, officerId, winner) === 'MATCH') {
             results.push({
               offline_id: item.offline_id,
-              server_id: winner?.id,
+              server_id: winner.id,
               status: 'ALREADY_SYNCED',
             });
             succeeded++;

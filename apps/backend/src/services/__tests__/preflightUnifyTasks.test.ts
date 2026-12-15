@@ -22,6 +22,9 @@ const IDS = {
   assignment1: randomUUID(),
   assignment2: randomUUID(),
   visitIsi: randomUUID(),
+  visitIsiUnproven: randomUUID(),
+  visitWrongLink: randomUUID(),
+  collectionSuperseded: randomUUID(),
   visitKosongKonflik: randomUUID(),
   visitKosongOther: randomUUID(),
   visitKosongUnlinked: randomUUID(),
@@ -137,6 +140,7 @@ describe('preflight unify tasks — Q1', () => {
     ]);
     await db.insert(schema.collections).values([
       {
+        id: IDS.collectionSuperseded,
         assignmentId: IDS.assignment1,
         canId: IDS.can,
         officerId: IDS.officer1,
@@ -151,6 +155,7 @@ describe('preflight unify tasks — Q1', () => {
         canId: IDS.can,
         officerId: IDS.officer2,
         nominal: BigInt(20000),
+        offlineId: `preflight-isi-${TAG}`,
         resultOutcome: 'BERISI',
         collectedAt: new Date('2031-01-05T04:00:00.000Z'),
         syncStatus: 'COMPLETED',
@@ -161,6 +166,18 @@ describe('preflight unify tasks — Q1', () => {
       {
         id: IDS.visitIsi,
         canId: IDS.can,
+        officerId: IDS.officer2,
+        assignmentId: IDS.assignment2,
+        offlineId: `preflight-isi-${TAG}`,
+        periodYear: 2031,
+        periodMonth: 1,
+        purpose: 'VERIFIKASI',
+        outcome: 'ISI',
+        visitedAt: new Date('2031-01-05T04:00:00.000Z'),
+      },
+      {
+        id: IDS.visitIsiUnproven,
+        canId: IDS.can,
         officerId: IDS.officer1,
         assignmentId: IDS.assignment1,
         periodYear: 2031,
@@ -168,6 +185,18 @@ describe('preflight unify tasks — Q1', () => {
         purpose: 'VERIFIKASI',
         outcome: 'ISI',
         visitedAt: new Date('2031-01-05T06:00:00.000Z'),
+      },
+      {
+        id: IDS.visitWrongLink,
+        canId: IDS.can,
+        officerId: IDS.officer2,
+        assignmentId: IDS.assignment2,
+        offlineId: `preflight-conflict-${TAG}`,
+        periodYear: 2031,
+        periodMonth: 1,
+        purpose: 'VERIFIKASI',
+        outcome: 'ISI',
+        visitedAt: new Date('2031-01-05T05:00:00.000Z'),
       },
       {
         id: IDS.visitKosongKonflik,
@@ -229,6 +258,7 @@ describe('preflight unify tasks — Q1', () => {
       collectedAt: new Date('2031-01-05T05:00:00.000Z'),
       syncStatus: 'COMPLETED',
       submitSequence: 2,
+      offlineId: `preflight-conflict-${TAG}`,
       sourceVisitId: IDS.visitKosongLinked,
       correctionOperationId: `preflight-linked-${TAG}`,
     });
@@ -240,6 +270,8 @@ describe('preflight unify tasks — Q1', () => {
       await db.delete(schema.collections).where(eq(schema.collections.canId, IDS.can));
       await db.delete(schema.canVisits).where(inArray(schema.canVisits.id, [
         IDS.visitIsi,
+        IDS.visitIsiUnproven,
+        IDS.visitWrongLink,
         IDS.visitKosongKonflik,
         IDS.visitKosongOther,
         IDS.visitKosongUnlinked,
@@ -272,10 +304,11 @@ describe('preflight unify tasks — Q1', () => {
     expect(Number(conflict?.effective_results)).toBe(2);
   });
 
-  it('Q2: satu kejadian visit+ISI dan rantai koreksi tertaut BUKAN konflik; konflik asli tetap muncul', async () => {
+  it('Q2 hanya menautkan versi efektif dengan sumber dan identitas yang cocok', async () => {
     const rows = await db.execute(sql.raw(q2Sql())) as unknown as Array<{
       kategori: string;
       visit_id: string;
+      collection_id: string;
     }>;
     const mine = rows.filter((row) => IDS_visit_set.has(row.visit_id));
     const tertaut = mine.filter((r) => r.kategori === 'TERTAUT').map((r) => r.visit_id);
@@ -289,8 +322,14 @@ describe('preflight unify tasks — Q1', () => {
     // Konflik asli tetap terdeteksi lintas petugas pada assignment yang sama.
     expect(konflik).toContain(IDS.visitKosongKonflik);
     expect(konflik).toContain(IDS.visitKosongOther);
-    // Identitas tidak cukup: visit tanpa assignment tetap terlihat, bukan ditebak.
     expect(perlu).toContain(IDS.visitKosongUnlinked);
+    expect(perlu).toContain(IDS.visitIsiUnproven);
+    expect(mine).toContainEqual(expect.objectContaining({
+      visit_id: IDS.visitWrongLink,
+      collection_id: IDS.collectionLinked,
+      kategori: 'KONFLIK',
+    }));
+    expect(mine.some((r) => r.collection_id === IDS.collectionSuperseded)).toBe(false);
   });
 
   it('Q2 punya guard pra/pasca migrasi 0033 tanpa referensi kolom di cabang pra', () => {
@@ -351,6 +390,8 @@ describe('preflight unify tasks — Q1', () => {
 
 const IDS_visit_set = new Set<string>([
   IDS.visitIsi,
+  IDS.visitIsiUnproven,
+  IDS.visitWrongLink,
   IDS.visitKosongKonflik,
   IDS.visitKosongOther,
   IDS.visitKosongUnlinked,

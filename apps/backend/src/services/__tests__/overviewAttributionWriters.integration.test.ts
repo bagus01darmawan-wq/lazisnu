@@ -17,7 +17,7 @@ import {
   approveConditionProposal,
   evaluateEmptyStreakForCan,
 } from '../conditionProposalService';
-import { CAN_STATE_SOURCE } from '../canStateHistory';
+import { CAN_STATE_SOURCE, appendCanStateEvent } from '../canStateHistory';
 
 const TAG = randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
 const IDS = {
@@ -147,13 +147,25 @@ describe('atribusi periode tugas pada penulis ledger', () => {
       })),
     ]);
 
-    // Enam penjemputan kosong berturut-turut (Jan–Jun) → AUTO_EMPTY_STREAK.
+    await db.transaction((tx) => appendCanStateEvent(tx, {
+      canId: IDS.canAuto,
+      lifecycleStatus: 'AKTIF',
+      physicalCondition: 'BAIK',
+      physicalConditionSource: 'OBSERVED',
+      branchId: IDS.branch,
+      effectiveAt: at('2025-12-01T00:00:00Z'),
+      sourceType: CAN_STATE_SOURCE.CAN_CREATED,
+      sourceId: IDS.canAuto,
+    }));
+    // Enam penjemputan kosong terbukti berturut-turut (Jan–Jun) → AUTO_EMPTY_STREAK.
     await db.insert(schema.collections).values(autoCollectionIds.slice(0, 6).map((id, index) => ({
       id,
       assignmentId: autoAssignmentIds[index],
       canId: IDS.canAuto,
       officerId: IDS.officer,
       nominal: 0n,
+      resultOutcome: 'KOSONG' as const,
+      lifecycleStatusAtCollection: 'AKTIF',
       collectedAt: at(`2026-${String(index + 1).padStart(2, '0')}-05T00:00:00Z`),
       syncStatus: 'COMPLETED' as const,
       submitSequence: 1,
@@ -230,7 +242,15 @@ describe('atribusi periode tugas pada penulis ledger', () => {
   });
 
   it('AUTO_EMPTY_STREAK dan AUTO_RESTORE_ACTIVE memakai koleksi pemicu', async () => {
-    const first = await evaluateEmptyStreakForCan(IDS.canAuto);
+    // Satu periode yang perlu diperiksa tidak boleh melengkapi ambang.
+    await db.update(schema.collections).set({ needsReview: true }).where(eq(schema.collections.id, autoCollectionIds[0]));
+    expect(await evaluateEmptyStreakForCan(IDS.canAuto, db, at('2026-06-06T00:00:00Z'))).toMatchObject({
+      action: 'NONE', empty_streak: 5, blocked_by_review: true,
+    });
+    expect(await latestEvent(IDS.canAuto, CAN_STATE_SOURCE.AUTO_EMPTY_STREAK)).toBeUndefined();
+    await db.update(schema.collections).set({ needsReview: false }).where(eq(schema.collections.id, autoCollectionIds[0]));
+
+    const first = await evaluateEmptyStreakForCan(IDS.canAuto, db, at('2026-06-06T00:00:00Z'));
     expect(first.action).toBe('AUTO_NON_AKTIF');
 
     const nonActive = await latestEvent(IDS.canAuto, CAN_STATE_SOURCE.AUTO_EMPTY_STREAK);
@@ -247,12 +267,13 @@ describe('atribusi periode tugas pada penulis ledger', () => {
       canId: IDS.canAuto,
       officerId: IDS.officer,
       nominal: 5000n,
+      lifecycleStatusAtCollection: 'NON_AKTIF',
       collectedAt: at('2026-07-05T00:00:00Z'),
       syncStatus: 'COMPLETED',
       submitSequence: 1,
     });
 
-    const second = await evaluateEmptyStreakForCan(IDS.canAuto);
+    const second = await evaluateEmptyStreakForCan(IDS.canAuto, db, at('2026-07-06T00:00:00Z'));
     expect(second.action).toBe('RESTORED_ACTIVE');
 
     const restored = await latestEvent(IDS.canAuto, CAN_STATE_SOURCE.AUTO_RESTORE_ACTIVE);

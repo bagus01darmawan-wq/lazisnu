@@ -13,7 +13,6 @@
 import { db } from '../config/database';
 import * as schema from '../database/schema';
 import { and, desc, eq } from 'drizzle-orm';
-import { randomUUID } from 'node:crypto';
 import { AppError } from '../utils/AppError';
 import { Errors } from '../utils/errorCatalog';
 import { getLatestCollectionCondition } from './collectionSubmission';
@@ -21,7 +20,7 @@ import { assertCanAccess } from './canService';
 import { syncActiveAssignmentsForCan } from './assignmentLifecycleService';
 import {
   EMPTY_STREAK_THRESHOLD,
-  countTrailingEmptyResults,
+  evaluateTrailingEmptyResults,
   isTransitionAllowed,
   shouldProposeInactive,
   shouldRestoreActive,
@@ -33,6 +32,7 @@ import { JWTPayload } from '../middleware/auth';
 import {
   CAN_STATE_SOURCE,
   lockCanRow,
+  readCollectionLifecycleEvidence,
   recordCanStateChange,
 } from './canStateHistory';
 import {
@@ -295,6 +295,7 @@ export async function getValidCollectionRows(canId: string, limit = 24, client: 
       nominal: schema.collections.nominal,
       resultOutcome: schema.collections.resultOutcome,
       emptyStreakEligible: schema.collections.emptyStreakEligible,
+      needsReview: schema.collections.needsReview,
       lifecycleStatusAtCollection: schema.collections.lifecycleStatusAtCollection,
       collectedAt: schema.collections.collectedAt,
       assignmentId: schema.collections.assignmentId,
@@ -338,71 +339,48 @@ export async function getValidCollectionNominals(canId: string, limit = 24, clie
 export type EmptyStreakAction = 'NONE' | 'AUTO_NON_AKTIF' | 'RESTORED_ACTIVE';
 
 /**
- * Evaluasi satu kaleng:
- * 1. kaleng NON_AKTIF yang kembali berisi nominal positif → otomatis kembali AKTIF;
- * 2. penjemputan kosong berturut-turut mencapai ambang → **mengusulkan** NON_AKTIF
- *    (kondisi TIDAK berubah sebelum admin menyetujui).
- *
- * Hitungan tidak disimpan; selalu dihitung ulang dari riwayat agar tidak bisa melenceng.
+ * Evaluasi hasil efektif di bawah kunci yang sama dengan writer kaleng.
+ * Hasil yang perlu diperiksa tidak memicu atau dijembatani oleh otomatisasi.
  */
-export async function evaluateEmptyStreakForCan(canId: string, client: any = db) {
-  const can = await client.query.cans.findFirst({
-    where: eq(schema.cans.id, canId),
-    columns: {
-      id: true,
-      condition: true,
-      isActive: true,
-      lifecycleStatus: true,
-      physicalCondition: true,
-      physicalConditionSource: true,
-      branchId: true,
-    },
-  });
-  if (!can) throw new AppError('NOT_FOUND', 'Kaleng tidak ditemukan', 404);
+export async function evaluateEmptyStreakForCan(canId: string, client: any = db, now = new Date()) {
+  const evaluate = async (tx: any) => {
+    const locked = await lockCanRow(tx, canId);
+    const condition = locked.condition as CanConditionValue;
+    const rows = await getValidCollectionRows(canId, 24, tx);
+    const trigger = rows[0];
+    const { streak, blockedByReview } = evaluateTrailingEmptyResults(rows.map((row) => ({
+      nominal: Number(row.nominal),
+      emptyStreakEligible: row.emptyStreakEligible,
+      needsReview: row.needsReview || row.lifecycleStatusAtCollection == null,
+    })));
+    const result = (action: EmptyStreakAction, blocked = blockedByReview) => ({
+      can_id: canId,
+      empty_streak: streak,
+      action,
+      blocked_by_review: blocked,
+    });
+    const currentState: CanState = {
+      lifecycleStatus: locked.lifecycleStatus,
+      physicalCondition: locked.physicalCondition,
+      physicalConditionSource: locked.physicalConditionSource ?? 'OBSERVED',
+    };
 
-  const condition = can.condition as CanConditionValue;
-  const collectionRows = await getValidCollectionRows(canId, 24, client);
-  // Pemicu otomatisasi = koleksi valid terbaru. Periode mengikuti tugas
-  // koleksi itu (assignment), bukan tanggal evaluasi otomatis.
-  const trigger = collectionRows[0] ?? null;
-  // Restorasi hanya bila hasil pemicu terjadi saat kaleng Masa jeda (atau
-  // data lama tanpa bukti). Restore TIDAK boleh dipicu oleh hasil yang
-  // terjadi saat Aktif tetapi baru tersinkron setelah admin menetapkan
-  // Masa jeda (temuan 05).
-  const restoreAllowedByTrigger =
-    trigger == null ||
-    trigger.lifecycleStatusAtCollection == null ||
-    trigger.lifecycleStatusAtCollection === 'NON_AKTIF';
-  const emptyStreak = countTrailingEmptyResults(collectionRows.map((row) => ({
-    nominal: Number(row.nominal),
-    emptyStreakEligible: row.emptyStreakEligible,
-  })));
-  const latestNominal = Number(collectionRows[0]?.nominal ?? 0);
+    if (trigger && shouldRestoreActive(condition, Number(trigger.nominal))) {
+      if (blockedByReview) return result('NONE');
+      if (trigger.lifecycleStatusAtCollection !== 'NON_AKTIF') return result('NONE');
+      // Recheck bukti pada saat evaluasi; status tersimpan saja tidak bisa
+      // mengalahkan keputusan lifecycle yang dibuat setelah penjemputan.
+      const evidence = await readCollectionLifecycleEvidence(tx, canId, trigger.collectedAt, {
+        state: currentState,
+        branchId: locked.branchId,
+      });
+      if (!evidence.proven || evidence.lifecycleAtAction !== 'NON_AKTIF') {
+        return result('NONE', true);
+      }
+      if (evidence.superseded) return result('NONE');
 
-  const runInTransaction = async (fn: (tx: any) => Promise<void>) => {
-    if (typeof client.transaction === 'function') {
-      await client.transaction(fn);
-    } else {
-      await fn(client);
-    }
-  };
-
-  const now = new Date();
-
-  if (restoreAllowedByTrigger && shouldRestoreActive(condition, latestNominal)) {
-    await runInTransaction(async (tx) => {
-      const locked = await lockCanRow(tx, canId);
-      // Ulangi validasi pada snapshot terkunci (mutasi bersamaan).
-      if (!shouldRestoreActive(locked.condition as CanConditionValue, latestNominal)) return;
-
-      const currentState: CanState = {
-        lifecycleStatus: locked.lifecycleStatus,
-        physicalCondition: locked.physicalCondition,
-        physicalConditionSource: locked.physicalConditionSource ?? 'OBSERVED',
-      };
       const nextState = applyStatusChange(currentState, 'AKTIF');
       const nextLegacy = deriveLegacyCondition(nextState.lifecycleStatus, nextState.physicalCondition);
-
       await tx.update(schema.cans)
         .set({
           lifecycleStatus: nextState.lifecycleStatus,
@@ -418,101 +396,85 @@ export async function evaluateEmptyStreakForCan(canId: string, client: any = db)
         canId,
         before: { ...currentState, branchId: locked.branchId },
         after: { ...nextState, branchId: locked.branchId },
-        effectiveAt: now,
+        effectiveAt: trigger.collectedAt,
         sourceType: CAN_STATE_SOURCE.AUTO_RESTORE_ACTIVE,
-        sourceId: trigger?.id ?? randomUUID(),
+        sourceId: trigger.id,
         actorId: null,
         reasonCode: 'EMPTY_STREAK_RESET',
-        periodYear: trigger?.periodYear ?? null,
-        periodMonth: trigger?.periodMonth ?? null,
-        triggerCollectionId: trigger?.id ?? null,
-        triggerAssignmentId: trigger?.assignmentId ?? null,
+        periodYear: trigger.periodYear,
+        periodMonth: trigger.periodMonth,
+        triggerCollectionId: trigger.id,
+        triggerAssignmentId: trigger.assignmentId,
       });
 
       await syncActiveAssignmentsForCan(tx, canId, nextLegacy, now);
+      return result('RESTORED_ACTIVE');
+    }
+
+    if (!trigger || blockedByReview || !shouldProposeInactive(condition, streak)) {
+      return result('NONE');
+    }
+
+    // Amandemen keputusan 3 & 19: ambang kosong yang terbukti diterapkan
+    // langsung dengan jejak proposal APPROVED, tanpa mengubah kondisi fisik.
+    const nextState = applyStatusChange(currentState, 'NON_AKTIF');
+    const nextLegacy = deriveLegacyCondition(nextState.lifecycleStatus, nextState.physicalCondition);
+    await tx.update(schema.cans)
+      .set({
+        lifecycleStatus: nextState.lifecycleStatus,
+        physicalCondition: nextState.physicalCondition,
+        physicalConditionSource: nextState.physicalConditionSource,
+        condition: nextLegacy,
+        isActive: true,
+        updatedAt: now,
+      })
+      .where(eq(schema.cans.id, canId));
+
+    const [proposal] = await tx.insert(schema.canConditionProposals).values({
+      canId,
+      fromCondition: condition,
+      toCondition: 'NON_AKTIF',
+      triggerSource: 'EMPTY_THRESHOLD',
+      reasonCode: 'EMPTY_STREAK',
+      reasonNote: `${streak} penjemputan kosong berturut-turut (ambang ${EMPTY_STREAK_THRESHOLD}) — diterapkan otomatis`,
+      evidenceCount: streak,
+      status: 'APPROVED',
+      approvedBy: null,
+      approvedAt: now,
+    }).returning({ id: schema.canConditionProposals.id });
+
+    await recordCanStateChange(tx, {
+      canId,
+      before: { ...currentState, branchId: locked.branchId },
+      after: { ...nextState, branchId: locked.branchId },
+      effectiveAt: now,
+      sourceType: CAN_STATE_SOURCE.AUTO_EMPTY_STREAK,
+      sourceId: proposal.id,
+      actorId: null,
+      reasonCode: 'EMPTY_STREAK',
+      periodYear: trigger.periodYear,
+      periodMonth: trigger.periodMonth,
+      triggerCollectionId: trigger.id,
+      triggerAssignmentId: trigger.assignmentId,
     });
-    return { can_id: canId, empty_streak: emptyStreak, action: 'RESTORED_ACTIVE' as EmptyStreakAction };
-  }
 
-  if (shouldProposeInactive(condition, emptyStreak)) {
-    // Ambang 6x kosong adalah toleransinya sendiri — tidak perlu approval admin
-    // (amandemen keputusan 3 & 19, 2026-09-18). Status NON_AKTIF diterapkan
-    // langsung, tetapi kondisi fisik terakhir DIPERTAHANKAN sebagai dimensi
-    // independen. Jejaknya tetap ditulis sebagai proposal APPROVED.
-    await runInTransaction(async (tx) => {
-      const locked = await lockCanRow(tx, canId);
-      if (!shouldProposeInactive(locked.condition as CanConditionValue, emptyStreak)) return;
+    await syncActiveAssignmentsForCan(tx, canId, nextLegacy, now);
 
-      const currentState: CanState = {
-        lifecycleStatus: locked.lifecycleStatus,
-        physicalCondition: locked.physicalCondition,
-        physicalConditionSource: locked.physicalConditionSource ?? 'OBSERVED',
-      };
-      const nextState = applyStatusChange(currentState, 'NON_AKTIF');
-      const nextLegacy = deriveLegacyCondition(nextState.lifecycleStatus, nextState.physicalCondition);
-
-      await tx.update(schema.cans)
-        .set({
-          lifecycleStatus: nextState.lifecycleStatus,
-          physicalCondition: nextState.physicalCondition,
-          physicalConditionSource: nextState.physicalConditionSource,
-          condition: nextLegacy,
-          isActive: true,
-          updatedAt: now,
-        })
-        .where(eq(schema.cans.id, canId));
-
-      const [proposal] = await tx.insert(schema.canConditionProposals).values({
-        canId,
-        fromCondition: locked.condition as CanConditionValue,
-        toCondition: 'NON_AKTIF',
-        triggerSource: 'EMPTY_THRESHOLD',
-        reasonCode: 'EMPTY_STREAK',
-        reasonNote: `${emptyStreak} penjemputan kosong berturut-turut (ambang ${EMPTY_STREAK_THRESHOLD}) — diterapkan otomatis`,
-        evidenceCount: emptyStreak,
-        status: 'APPROVED',
+    await tx.update(schema.canConditionProposals)
+      .set({
+        status: 'REJECTED',
         approvedBy: null,
         approvedAt: now,
-      }).returning({ id: schema.canConditionProposals.id });
+        reasonNote: 'Ditutup otomatis: kondisi kaleng sudah berubah',
+      })
+      .where(and(
+        eq(schema.canConditionProposals.canId, canId),
+        eq(schema.canConditionProposals.status, 'PENDING'),
+      ));
+    return result('AUTO_NON_AKTIF');
+  };
 
-      await recordCanStateChange(tx, {
-        canId,
-        before: { ...currentState, branchId: locked.branchId },
-        after: { ...nextState, branchId: locked.branchId },
-        effectiveAt: now,
-        sourceType: CAN_STATE_SOURCE.AUTO_EMPTY_STREAK,
-        sourceId: proposal.id,
-        actorId: null,
-        reasonCode: 'EMPTY_STREAK',
-        periodYear: trigger?.periodYear ?? null,
-        periodMonth: trigger?.periodMonth ?? null,
-        triggerCollectionId: trigger?.id ?? null,
-        triggerAssignmentId: trigger?.assignmentId ?? null,
-      });
-
-      await syncActiveAssignmentsForCan(tx, canId, nextLegacy, now);
-
-      // Usulan pending lain untuk kaleng yang sama tidak lagi relevan.
-      await tx.update(schema.canConditionProposals)
-        .set({
-          status: 'REJECTED',
-          approvedBy: null,
-          approvedAt: now,
-          reasonNote: 'Ditutup otomatis: kondisi kaleng sudah berubah',
-        })
-        .where(and(
-          eq(schema.canConditionProposals.canId, canId),
-          eq(schema.canConditionProposals.status, 'PENDING'),
-        ));
-    });
-    return {
-      can_id: canId,
-      empty_streak: emptyStreak,
-      action: 'AUTO_NON_AKTIF' as EmptyStreakAction,
-    };
-  }
-
-  return { can_id: canId, empty_streak: emptyStreak, action: 'NONE' as EmptyStreakAction };
+  return typeof client.transaction === 'function' ? client.transaction(evaluate) : evaluate(client);
 }
 
 /**
@@ -543,6 +505,7 @@ export async function evaluateEmptyStreakForScope(
     evaluated: results.length,
     auto_nonaktif: results.filter((r) => r.action === 'AUTO_NON_AKTIF').length,
     restored_active: results.filter((r) => r.action === 'RESTORED_ACTIVE').length,
+    blocked_by_review: results.filter((r) => r.blocked_by_review).length,
     results,
   };
 }

@@ -157,13 +157,20 @@ export function countTrailingEmptyCollections(nominalsNewestFirst: number[]): nu
 export function countTrailingEmptyResults(
   resultsNewestFirst: Array<{ nominal: number; emptyStreakEligible?: boolean }>,
 ): number {
+  return evaluateTrailingEmptyResults(resultsNewestFirst).streak;
+}
+
+export function evaluateTrailingEmptyResults(
+  resultsNewestFirst: Array<{ nominal: number; emptyStreakEligible?: boolean; needsReview?: boolean }>,
+): { streak: number; blockedByReview: boolean } {
   let streak = 0;
   for (const result of resultsNewestFirst) {
+    if (result.needsReview) return { streak, blockedByReview: streak < EMPTY_STREAK_THRESHOLD };
     if (Number(result.nominal) > 0) break;
     if (result.emptyStreakEligible === false) continue;
     streak += 1;
   }
-  return streak;
+  return { streak, blockedByReview: false };
 }
 
 /**

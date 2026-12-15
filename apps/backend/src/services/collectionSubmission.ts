@@ -24,10 +24,9 @@ import { insertActivityLog } from './auditLogService';
 import {
   CAN_STATE_SOURCE,
   appendCanStateEvent,
-  findCanStateEvents,
   lockCanRow,
+  readCollectionLifecycleEvidence,
   recordCanStateChange,
-  replayCanStateAt,
 } from './canStateHistory';
 import {
   applyStatusChange,
@@ -469,21 +468,10 @@ export async function submitCollection(
   // pada saat sinkronisasi. Replay ledger sampai collectedAt; bila bukti
   // tidak cukup, payload tetap berjalan tetapi ditandai needs_review dan
   // tidak boleh dipakai sebagai dasar putusan otomatis (streak/restorasi).
-  const lifecycleEvents = await findCanStateEvents(tx, [data.canId], {
-    at: data.collectedAt,
-    inclusive: true,
-  });
-  const lifecycleReplay = replayCanStateAt(lifecycleEvents, {
-    at: data.collectedAt,
-    inclusive: true,
-  }, {
+  const lifecycle = await readCollectionLifecycleEvidence(tx, data.canId, data.collectedAt, {
     state: currentState,
-    branchId: null,
+    branchId: lockedCan.branchId,
   });
-  // Hanya replay yang menemukan anchor pada cutoff yang dianggap bukti yang
-  // cukup. Ada event tanpa anchor tetap "perlu diperiksa" (jangan menebak).
-  const lifecycleProven = lifecycleReplay.historyComplete;
-  const lifecycleAtAction = lifecycleReplay.state.lifecycleStatus;
 
   const outcome = data.resultOutcome ?? (data.nominal > 0 ? 'BERISI' : 'KOSONG');
   if (!Number.isFinite(data.nominal) || data.nominal < 0) {
@@ -521,11 +509,12 @@ export async function submitCollection(
 
   const nextState: CanState = {
     lifecycleStatus:
-      // Restorasi hanya bila kaleng terbukti Masa jeda pada waktu tindakan.
-      // Restore dari bukti yang belum proven hanya mempertahankan perilaku
-      // lama (fallback ke status terkunci) dan akan ditandai needs_review.
+      // Jangan memakai fallback atau mengalahkan keputusan lifecycle sesudah tindakan.
       outcome === 'BERISI' &&
-      (lifecycleProven ? lifecycleAtAction === 'NON_AKTIF' : currentState.lifecycleStatus === 'NON_AKTIF')
+      lifecycle.proven &&
+      !lifecycle.superseded &&
+      lifecycle.lifecycleAtAction === 'NON_AKTIF' &&
+      currentState.lifecycleStatus === 'NON_AKTIF'
         ? 'AKTIF'
         : currentState.lifecycleStatus,
     physicalCondition: physicalCondition ?? currentState.physicalCondition,
@@ -573,10 +562,10 @@ export async function submitCollection(
     resultOutcome: outcome,
     physicalCondition,
     // Lifecycle pada waktu tindakan; bukan saat sync (temuan 05).
-    lifecycleStatusAtCollection: lifecycleAtAction,
+    lifecycleStatusAtCollection: lifecycle.lifecycleAtAction,
     emptyStreakEligible:
-      outcome === 'BERISI' || lifecycleAtAction !== 'NON_AKTIF',
-    needsReview: !lifecycleProven,
+      lifecycle.proven && (outcome === 'BERISI' || lifecycle.lifecycleAtAction !== 'NON_AKTIF'),
+    needsReview: !lifecycle.proven,
     collectedAt: data.collectedAt,
     submittedAt: new Date(),
     syncedAt: new Date(),
@@ -819,8 +808,9 @@ export async function resubmitCollection(
     sourceVisitId: oldCollection.sourceVisitId,
     physicalCondition: oldCollection.physicalCondition,
     lifecycleStatusAtCollection: oldCollection.lifecycleStatusAtCollection,
+    needsReview: oldCollection.needsReview,
     emptyStreakEligible:
-      newNominal > 0 ? true : oldCollection.emptyStreakEligible,
+      !oldCollection.needsReview && (newNominal > 0n || oldCollection.emptyStreakEligible),
     collectedAt: oldCollection.collectedAt,
     submittedAt: new Date(),
     syncedAt: new Date(),
@@ -853,7 +843,7 @@ export async function resubmitCollection(
   const wasKosong =
     oldCollection.resultOutcome === 'KOSONG'
     || oldCollection.nominal === 0n;
-  if (wasKosong && newNominal > 0n && lockedCan.lifecycleStatus === 'NON_AKTIF') {
+  if (!oldCollection.needsReview && wasKosong && newNominal > 0n && lockedCan.lifecycleStatus === 'NON_AKTIF') {
     const [latestEffective] = await tx
       .select({ id: schema.collections.id })
       .from(schema.collections)

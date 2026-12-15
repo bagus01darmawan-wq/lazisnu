@@ -12,6 +12,8 @@ import { db } from '../../../config/database';
 import * as schema from '../../../database/schema';
 import { currentOperationalPeriod } from '../../../utils/operationalTimeZone';
 import { resubmitCollection } from '../../../services/collectionSubmission';
+import { evaluateEmptyStreakForCan } from '../../../services/conditionProposalService';
+import { appendCanStateEvent } from '../../../services/canStateHistory';
 import { findCansWithoutAssignment } from '../../../services/assignmentGenerator';
 import { getCanChangeSummary } from '../../../services/overviewCanChangeSummary';
 import { getOfficerProductivity, getCollectionOutcome } from '../../../services/productivityService';
@@ -50,6 +52,8 @@ const IDS = {
   assignmentStaleEmpty: randomUUID(),
   canNoHistory: randomUUID(),
   assignmentNoHistory: randomUUID(),
+  canNoHistoryFilled: randomUUID(),
+  assignmentNoHistoryFilled: randomUUID(),
 };
 
 let token = '';
@@ -180,6 +184,16 @@ describe('hasil penjemputan terpadu — Kosong dan koreksi', () => {
         isActive: true,
       },
     ]);
+    await db.transaction((tx) => appendCanStateEvent(tx, {
+      canId: IDS.can,
+      lifecycleStatus: 'NON_AKTIF',
+      physicalCondition: 'BAIK',
+      physicalConditionSource: 'OBSERVED',
+      branchId: IDS.branch,
+      effectiveAt: new Date(Date.now() - 60_000),
+      sourceType: 'CAN_CREATED',
+      sourceId: IDS.can,
+    }));
     await db.insert(schema.assignments).values({
       id: IDS.assignment,
       canId: IDS.can,
@@ -285,6 +299,17 @@ describe('hasil penjemputan terpadu — Kosong dan koreksi', () => {
         physicalConditionSource: 'OBSERVED',
         isActive: true,
       },
+      {
+        id: IDS.canNoHistoryFilled,
+        branchId: IDS.branch,
+        ownerName: 'Warga Berisi Tanpa Ledger',
+        ownerWhatsapp: `6288813${TAG}`,
+        condition: 'NON_AKTIF',
+        lifecycleStatus: 'NON_AKTIF',
+        physicalCondition: 'BAIK',
+        physicalConditionSource: 'OBSERVED',
+        isActive: true,
+      },
     ]);
     await db.insert(schema.assignments).values([
       {
@@ -308,6 +333,15 @@ describe('hasil penjemputan terpadu — Kosong dan koreksi', () => {
       {
         id: IDS.assignmentNoHistory,
         canId: IDS.canNoHistory,
+        officerId: IDS.officer,
+        periodYear: OP.year,
+        periodMonth: OP.month,
+        kind: 'PICKUP',
+        status: 'ACTIVE',
+      },
+      {
+        id: IDS.assignmentNoHistoryFilled,
+        canId: IDS.canNoHistoryFilled,
         officerId: IDS.officer,
         periodYear: OP.year,
         periodMonth: OP.month,
@@ -408,7 +442,7 @@ describe('hasil penjemputan terpadu — Kosong dan koreksi', () => {
       await db.delete(schema.activityLogs).where(eq(schema.activityLogs.officerId, IDS.officer));
       await db.delete(schema.activityLogs).where(eq(schema.activityLogs.userId, IDS.user));
       await db.delete(schema.collections).where(
-        inArray(schema.collections.canId, [IDS.canBerisi, IDS.canLegacy, IDS.canRace, IDS.canStale, IDS.canStaleEmpty, IDS.canNoHistory]),
+        inArray(schema.collections.canId, [IDS.canBerisi, IDS.canLegacy, IDS.canRace, IDS.canStale, IDS.canStaleEmpty, IDS.canNoHistory, IDS.canNoHistoryFilled]),
       );
       await db.delete(schema.canConditionProposals).where(eq(schema.canConditionProposals.id, IDS.proposal));
       await db.delete(schema.canVisits).where(eq(schema.canVisits.id, IDS.visitLegacy));
@@ -424,6 +458,7 @@ describe('hasil penjemputan terpadu — Kosong dan koreksi', () => {
           IDS.assignmentStale,
           IDS.assignmentStaleEmpty,
           IDS.assignmentNoHistory,
+          IDS.assignmentNoHistoryFilled,
         ]),
       );
       await db.delete(schema.cans).where(
@@ -436,6 +471,7 @@ describe('hasil penjemputan terpadu — Kosong dan koreksi', () => {
           IDS.canStale,
           IDS.canStaleEmpty,
           IDS.canNoHistory,
+          IDS.canNoHistoryFilled,
           IDS.canNoTask,
           IDS.canLegacy,
           IDS.canFinal,
@@ -803,6 +839,22 @@ describe('hasil penjemputan terpadu — Kosong dan koreksi', () => {
       districtId: IDS.district,
     };
     try {
+      for (const [canId, lifecycleStatus, physicalConditionSource] of [
+        [canBerisiId, 'NON_AKTIF', 'LEGACY_ASSUMPTION_BAIK'],
+        [canKosongId, 'AKTIF', 'OBSERVED'],
+        [canObservedId, 'AKTIF', 'OBSERVED'],
+      ] as const) {
+        await db.transaction((tx) => appendCanStateEvent(tx, {
+          canId,
+          lifecycleStatus,
+          physicalCondition: 'BAIK',
+          physicalConditionSource,
+          branchId: IDS.branch,
+          effectiveAt: new Date(now.getTime() - 60_000),
+          sourceType: 'CAN_CREATED',
+          sourceId: canId,
+        }));
+      }
       await recordManualCollection(actor, {
         assignmentId: asgBerisiId,
         canId: canBerisiId,
@@ -1225,7 +1277,47 @@ describe('hasil penjemputan terpadu — Kosong dan koreksi', () => {
       where: eq(schema.collections.offlineId, `stale-${TAG}-nohistory`),
     });
     expect(collection?.needsReview).toBe(true);
-    // Fallback ke status terkunci, bukan klaim yang ditebak dari ledger yang kosong
     expect(collection?.lifecycleStatusAtCollection).toBe('NON_AKTIF');
+    const { newCollection } = await db.transaction((tx) => resubmitCollection(tx, {
+      collectionId: collection!.id,
+      nominal: 25000,
+      alasanResubmit: 'Nominal diketahui setelah penjemputan',
+      actorUserId: IDS.user,
+    }));
+    expect(newCollection).toMatchObject({ nominal: 25000n, needsReview: true });
+    expect(await evaluateEmptyStreakForCan(IDS.canNoHistory)).toMatchObject({
+      action: 'NONE', blocked_by_review: true,
+    });
+    const can = await db.query.cans.findFirst({ where: eq(schema.cans.id, IDS.canNoHistory) });
+    expect(can?.lifecycleStatus).toBe('NON_AKTIF');
+  });
+
+  it('Berisi tanpa ledger tersimpan tanpa restorasi pada submit maupun evaluator', async () => {
+    const app = await getApp();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/mobile/collections',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        assignment_id: IDS.assignmentNoHistoryFilled,
+        can_id: IDS.canNoHistoryFilled,
+        nominal: 25000,
+        collected_at: new Date().toISOString(),
+        physical_condition: 'BAIK',
+        result_outcome: 'BERISI',
+        offline_id: `stale-${TAG}-nohistory-filled`,
+      },
+    });
+    expect(res.statusCode).toBe(201);
+    const rows = await db.query.collections.findMany({
+      where: eq(schema.collections.canId, IDS.canNoHistoryFilled),
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ nominal: 25000n, needsReview: true });
+    expect(await evaluateEmptyStreakForCan(IDS.canNoHistoryFilled)).toMatchObject({
+      action: 'NONE', blocked_by_review: true,
+    });
+    const can = await db.query.cans.findFirst({ where: eq(schema.cans.id, IDS.canNoHistoryFilled) });
+    expect(can?.lifecycleStatus).toBe('NON_AKTIF');
   });
 });

@@ -209,6 +209,43 @@ export function replayCanStateAt(
   };
 }
 
+/** Bukti lifecycle untuk penjemputan. Panggil setelah mengunci baris kaleng. */
+export async function readCollectionLifecycleEvidence(
+  tx: CanStateDb,
+  canId: string,
+  collectedAt: Date,
+  fallback?: SnapshotFallback,
+) {
+  return deriveCollectionLifecycleEvidence(await findCanStateEvents(tx, [canId]), collectedAt, fallback);
+}
+
+export function deriveCollectionLifecycleEvidence(
+  events: CanStateEventRow[],
+  collectedAt: Date,
+  fallback?: SnapshotFallback,
+) {
+  const replay = replayCanStateAt(events, { at: collectedAt, inclusive: true }, fallback);
+  const actionTime = collectedAt.getTime();
+  const anchorTime = replay.anchorAt?.getTime();
+  const knownAnchor = anchorTime !== undefined && events.some((event) =>
+    event.effectiveAt.getTime() === anchorTime
+    && ANCHOR_SOURCE_SET.has(event.sourceType)
+    && event.lifecycleStatus !== null
+  );
+  // Versi server mengurutkan ledger, tetapi tidak membuktikan urutan kausal
+  // apabila keputusan lifecycle dan tindakan offline bertimestamp sama.
+  const lifecycleAtSameTime = events.some((event) =>
+    event.lifecycleStatus !== null && event.effectiveAt.getTime() === actionTime
+  );
+  return {
+    lifecycleAtAction: replay.state.lifecycleStatus,
+    proven: replay.historyComplete && knownAnchor && !lifecycleAtSameTime,
+    superseded: events.some((event) =>
+      event.lifecycleStatus !== null && event.effectiveAt.getTime() > actionTime
+    ),
+  };
+}
+
 async function loadEventsForCan(client: CanStateDb, canId: string) {
   return client
     .select({
