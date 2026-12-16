@@ -21,6 +21,8 @@ onlyBuiltDependencies:
 # Overrides dipindah dari package.json field "pnpm" (diabaikan sejak pnpm 10,
 # dihapus di pnpm 11). Di sini pin diterapkan aktif oleh pnpm 10+.
 overrides:
+  'semver@>=6.0.0 <6.3.2': 6.3.2 # GHSA-rfgr-cjwv-66j6 — pertahankan major 6
+  'semver@>=7.0.0 <7.8.6': 7.8.6 # GHSA-rfgr-cjwv-66j6 — pertahankan major 7
   '@babel/core@7.29.0': 7.29.7 # <=7.29.0 (GHSA-4x5r-pxfx-6jf8) — via mobile; 7.29.7 di tree aman
   '@babel/plugin-transform-modules-systemjs': 7.29.7
   '@esbuild-kit/core-utils>esbuild': 0.25.12 # GHSA-67mh-4wv8-2f99 — loader TypeScript drizzle-kit
