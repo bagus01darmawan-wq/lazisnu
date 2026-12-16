@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="id" data-type="software" data-radius="soft" data-buttons="solid">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ringkasan Kaleng · NU Care LAZISNU</title>
+  <meta name="description" content="Prototipe dashboard operasional LAZISNU untuk melihat perolehan infak, penjemputan kaleng, dan perbandingan ranting.">
+  <meta name="page-type" content="software"><meta name="site-kind" content="software"><meta name="theme-color" content="#12382c">
+  <meta property="og:title" content="Ringkasan Kaleng · NU Care LAZISNU"><meta property="og:description" content="Perolehan infak, penjemputan kaleng, dan perbandingan ranting."><meta property="og:type" content="website">
+  <link rel="icon" href="../assets/lazisnu.svg" type="image/svg+xml">
+  <script src="theme.js"></script><script src="preview-session.js"></script>
+  <link rel="stylesheet" href="../assets/motion.css"><link rel="stylesheet" href="dashboard.css">
+  <script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+  <script src="../assets/motion.js" defer></script><script src="dashboard.js" defer></script>
+  <link rel="stylesheet" href="operations.css"><link rel="stylesheet" href="catalog.css">
+  <link rel="stylesheet" href="shell.css"><link rel="stylesheet" href="theme.css"><script src="shell.js" defer></script><link rel="stylesheet" href="preview.css"><script src="demo-dialog.js" defer></script><script src="preview-scenarios.js" defer></script>
+</head>
+<body>
+<!-- software · dashboard internal · hijau rimba, kertas hangat, Plus Jakarta Sans · grafik dan data, bukan halaman pemasaran -->
+<a href="#utama" class="skip">Lewati ke ringkasan</a>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="branch" viewBox="0 0 24 24"><path d="M12 8v5m-7 4v-4h14v4"/><rect x="9" y="2" width="6" height="6" rx="1.5"/><rect x="2" y="17" width="6" height="5" rx="1.5"/><rect x="16" y="17" width="6" height="5" rx="1.5"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+  <symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></symbol>
+</svg>
+<div class="layout" data-shell-page="overview">
+  <aside class="shell-sidebar" data-shell-sidebar></aside>
+  <div class="stage">
+    <header class="shell-top" data-shell-top><div class="wrap shell-topbar"><strong>Ringkasan</strong></div></header>
+    <main class="wrap" id="utama" tabindex="-1">
+      <section class="hero" id="ringkasan" aria-labelledby="judul" data-enter>
+        <div class="page-head"><div><p class="eyebrow">PEMANTAUAN KECAMATAN</p><h1 id="judul" tabindex="-1">Ringkasan kaleng</h1><p class="scope-line"><svg><use href="#branch"/></svg> <span id="scope">Seluruh ranting kecamatan</span> <button type="button" id="reset-scope" class="quiet" hidden>Kembali ke kecamatan</button></p></div>
+        <label class="period"><span>Periode laporan</span><span class="selectbox"><svg><use href="#calendar"/></svg><select id="period" aria-describedby="scope"><option value="5">Juni 2026</option><option value="4">Mei 2026</option><option value="3">April 2026</option></select></span></label></div>
+        <div class="collection" data-enter-media>
+          <div class="collection-main"><p class="overline">TOTAL PEROLEHAN INFAK</p><p class="big-number"><span>Rp</span> <strong id="total">24.860.000</strong></p><p class="collection-note" id="collection-period">Penjemputan dengan nominal tercatat · Juni 2026</p></div>
+          <div class="collection-extra"><div><p>Kaleng berisi</p><strong id="filled">309</strong></div><div><p>Rata-rata per kaleng berisi</p><strong id="average">Rp80.453</strong></div></div>
+        </div>
+        <dl class="stats" aria-label="Indikator periode"><div><dt>Kaleng ditugaskan</dt><dd id="assignments">420</dd></div><div><dt>Penjemputan berhasil</dt><dd id="success">357</dd></div><div><dt>Kaleng aktif</dt><dd id="active">468</dd></div><div><dt>Perlu tindak lanjut</dt><dd id="action">19</dd></div></dl>
+      </section>
+      <section id="kinerja" class="section" aria-labelledby="outcome-title">
+        <div class="section-head"><div><h2 id="outcome-title">Penjemputan kaleng</h2></div></div>
+        <div class="split">
+          <article class="panel trend"><div class="panel-head"><div><h3>Tren bulanan</h3><p id="chart-period">Januari–Juni 2026</p></div><label class="chart-select"><span class="sr">Metrik grafik</span><select id="chart-metric"><option value="nominal">Perolehan</option><option value="picked">Kaleng dijemput</option></select></label></div>
+          <div id="chart-body" class="chart-body"></div><p id="chart-selection" class="chart-selection"></p></article>
+          <article class="panel progress"><div class="panel-head"><div><h3>Hasil penugasan</h3><p>Kaleng berdasarkan hasil kunjungan</p></div></div><p class="task-number"><strong id="completion">85%</strong><span>berhasil dijemput</span></p><div class="stack" id="stack" aria-hidden="true"></div><dl id="outcomes" class="outcomes"></dl><a class="productivity-link" id="productivity-link" href="produktivitas/">Lihat produktivitas per petugas <svg aria-hidden="true"><use href="#arrow"/></svg></a></article>
+        </div>
+      </section>
+      <section class="section" id="kondisi" aria-labelledby="condition-title"><div class="section-head"><div><h2 id="condition-title">Kondisi fisik kaleng</h2></div><p>Snapshot akhir <span id="condition-month">Juni 2026</span></p></div><dl class="stats condition" id="condition-stats"></dl></section>
+      <section class="section" id="ranting" aria-labelledby="branch-title"><div class="section-head"><div><h2 id="branch-title">Perbandingan ranting</h2></div></div><div class="panel branch-panel" id="branch-list"></div></section>
+      <footer><span>NU Care LAZISNU · Dashboard operasional</span><span>Prototipe lokal · bukan data operasional</span></footer>
+      <p id="live" class="sr" role="status"></p><noscript><p>Aktifkan JavaScript untuk mengubah periode dan melihat rincian ranting.</p></noscript>
+    </main>
+  </div>
+</div>
+</body>
+</html>

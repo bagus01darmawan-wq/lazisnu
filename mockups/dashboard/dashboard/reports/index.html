@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="id" data-type="software" data-radius="soft" data-buttons="solid">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Laporan Keuangan · NU Care LAZISNU</title>
+  <meta name="description" content="Tinjau perolehan infak dan hasil penjemputan berdasarkan periode, ranting, dan petugas."><meta name="page-type" content="software"><meta name="site-kind" content="software"><meta name="theme-color" content="#12382c">
+  <meta property="og:title" content="Laporan Keuangan · NU Care LAZISNU"><meta property="og:description" content="Tinjau perolehan infak dan hasil penjemputan berdasarkan periode, ranting, dan petugas."><meta property="og:type" content="website">
+  <link rel="icon" href="../../assets/lazisnu.svg" type="image/svg+xml">
+  <script src="../theme.js"></script><script src="../preview-session.js"></script>
+  <link rel="stylesheet" href="../../assets/motion.css"><link rel="stylesheet" href="../dashboard.css"><link rel="stylesheet" href="../operations.css"><link rel="stylesheet" href="../review.css">
+  <script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+  <script src="../../assets/motion.js" defer></script><script src="reports.js" defer></script>
+  <link rel="stylesheet" href="../catalog.css">
+  <link rel="stylesheet" href="../shell.css"><link rel="stylesheet" href="../theme.css"><script src="../shell.js" defer></script><link rel="stylesheet" href="../preview.css"><script src="../demo-dialog.js" defer></script><script src="../preview-scenarios.js" defer></script>
+</head>
+<body>
+<!-- software · operasional internal · hijau rimba, kertas hangat, Plus Jakarta Sans · visual status dan rincian kerja -->
+<a href="#utama" class="skip">Lewati ke halaman utama</a>
+<div class="layout" data-shell-page="reports">
+  <aside class="shell-sidebar" data-shell-sidebar></aside>
+  <div class="stage">
+    <header class="shell-top" data-shell-top><div class="wrap shell-topbar"><strong>Laporan keuangan</strong></div></header>
+  <main class="wrap" id="utama" tabindex="-1">
+    <section class="hero" data-enter aria-labelledby="page-title"><div class="ops-heading review-heading"><div><p class="eyebrow">REKAP PEROLEHAN INFAK</p><h1 id="page-title">Laporan keuangan</h1><p class="lead">Tinjau perolehan infak dan hasil penjemputan berdasarkan periode, ranting, dan petugas.</p></div><button class="ops-button primary" type="button" id="export-report">Unduh CSV contoh</button></div>
+    <div class="report-board" data-enter-media><div class="report-main"><p>Total perolehan</p><strong id="report-total">Rp384.000</strong><small id="report-scope">Juni 2026 · seluruh ranting</small></div><div class="report-flow"><p>Hasil penugasan</p><div class="stack" id="report-stack" aria-hidden="true"></div><dl id="report-key"></dl></div></div>
+<dl class="stats report-stats"><div><dt>Kaleng dijemput</dt><dd id="report-picked">6</dd></div><div><dt>Rata-rata per kaleng dijemput</dt><dd id="report-average">Rp64.000</dd></div><div><dt>Petugas dalam hasil filter</dt><dd id="report-officers">3</dd></div></dl></section>
+    <section id="transactions" class="section" aria-labelledby="transactions-title"><div class="section-head"><div><h2 id="transactions-title">Rincian penjemputan</h2><p class="lead" id="report-count" role="status"></p></div></div><div class="panel ops-list">
+<div class="ops-tools"><label>Periode laporan<select id="report-period"><option value="jun">Juni 2026</option><option value="mei">Mei 2026</option><option value="apr">April 2026</option></select></label><label>Ranting<select id="report-branch"><option value="all">Seluruh ranting</option><option value="Melati">Ranting Melati</option><option value="Kenanga">Ranting Kenanga</option><option value="Anggrek">Ranting Anggrek</option></select></label><label>Petugas<select id="report-officer"><option value="all">Semua petugas</option></select></label></div>
+<table class="ops-table report-table"><caption class="sr">Rincian hasil penjemputan berdasarkan filter laporan</caption><thead><tr><th scope="col">Kaleng / ranting</th><th scope="col" class="hide-mobile">Tanggal / petugas</th><th scope="col">Hasil</th><th scope="col">Nominal</th></tr></thead><tbody id="report-rows"></tbody></table><p class="ops-empty" id="report-empty" hidden>Tidak ada penjemputan yang cocok dengan filter.</p></div></section><p id="export-status" class="sr" role="status"></p>
+    <footer><span>NU Care LAZISNU · Laporan Keuangan</span><span>Prototipe lokal · bukan data operasional</span></footer>
+    <noscript><p>Aktifkan JavaScript untuk melihat data simulasi.</p></noscript>
+  </main>
+</div>
+</div>
+
+</body>
+</html>

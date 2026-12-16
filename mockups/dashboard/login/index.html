@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="id" data-type="software" data-radius="soft" data-buttons="solid">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Masuk · NU Care LAZISNU</title>
+  <meta name="description" content="Pratinjau halaman masuk dashboard operasional NU Care LAZISNU MWCNU Paninggaran.">
+  <meta name="page-type" content="software"><meta name="site-kind" content="software"><meta name="theme-color" content="#12382c">
+  <meta property="og:title" content="Masuk · NU Care LAZISNU"><meta property="og:description" content="Halaman masuk dashboard operasional LAZISNU."><meta property="og:type" content="website">
+  <link rel="icon" href="../assets/lazisnu.svg" type="image/svg+xml">
+  <script src="../dashboard/preview-session.js"></script>
+  <link rel="stylesheet" href="../assets/motion.css"><link rel="stylesheet" href="../dashboard/dashboard.css"><link rel="stylesheet" href="login.css">
+  <script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+  <script src="../assets/motion.js" defer></script><script src="login.js" defer></script>
+  <link rel="stylesheet" href="../dashboard/preview.css">
+</head>
+<body>
+<!-- software · akses internal · hijau rimba, kertas hangat, Plus Jakarta Sans · panel alur kerja, tanpa shader -->
+<a class="skip" href="#login-form">Lewati ke formulir masuk</a>
+<main class="login-shell">
+  <section class="login-intro" aria-label="Tentang dashboard LAZISNU">
+    <div class="login-brand"><span><img src="../assets/lazisnu.svg" width="54" height="30" alt="LAZISNU"></span><div><strong>NU Care LAZISNU</strong><small>MWCNU Paninggaran</small></div></div>
+    <div class="intro-core">
+      <p class="eyebrow">DASHBOARD OPERASIONAL</p>
+      <p class="intro-title">Kaleng infak,<br>dari ranting<br>ke rekap.</p>
+      <ol class="work-route" aria-label="Cakupan dashboard">
+        <li><span>01</span><div><strong>Inventaris wilayah</strong><small>Kaleng dan kondisi fisik</small></div></li>
+        <li><span>02</span><div><strong>Penjemputan</strong><small>Hasil kunjungan petugas</small></div></li>
+        <li><span>03</span><div><strong>Ringkasan kecamatan</strong><small>Perolehan dan rekap ranting</small></div></li>
+      </ol>
+    </div>
+    <p class="intro-foot">Lembaga Amil Zakat, Infak dan Sedekah Nahdlatul Ulama</p>
+  </section>
+  <section class="hero login-side" data-enter aria-labelledby="login-title">
+    <div class="login-sheet">
+      <span class="demo"><i></i> Pratinjau lokal</span>
+      <h1 id="login-title">Masuk ke dashboard</h1>
+      <p class="auth-lead">Untuk pengurus LAZISNU dan petugas yang memiliki akun.</p>
+      <form id="login-form" action="../dashboard/" method="get" autocomplete="off" tabindex="-1" novalidate>
+        <div class="field"><label for="identifier">Email atau nomor HP</label><input id="identifier" type="text" required aria-describedby="identifier-error" spellcheck="false" autocomplete="off"><p class="field-error" id="identifier-error" hidden></p></div>
+        <div class="field"><label for="password">Kata sandi</label><div class="password-wrap"><input id="password" type="password" required aria-describedby="password-error" autocomplete="off"><button type="button" id="reveal" aria-controls="password" aria-label="Tampilkan atau sembunyikan kata sandi" aria-pressed="false">Lihat</button></div><p class="field-error" id="password-error" hidden></p></div>
+        <div class="login-role-picker"><label>Peran akun contoh<select id="login-role"></select></label><label id="login-scope-label" hidden>Cakupan akun contoh<select id="login-scope"></select></label></div>
+        <p class="field-error" role="alert" id="form-error" hidden></p>
+        <button class="auth-button" type="submit">Masuk ke dashboard <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>
+      </form>
+      <aside class="demo-help"><div><strong>Akun demo</strong><p>Isi formulir dengan akun contoh. Jangan gunakan kredensial asli.</p></div><button class="demo-button" type="button" id="use-demo">Isi akun demo</button></aside>
+      <p class="sr" id="login-status" role="status"></p>
+    </div>
+  </section>
+</main>
+</body>
+</html>

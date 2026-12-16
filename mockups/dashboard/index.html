@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="id" data-type="software" data-radius="soft" data-buttons="solid">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gateway WhatsApp · LAZISNU</title>
+  <meta name="description" content="Mockup dashboard LAZISNU untuk mengelola nomor WhatsApp ranting dan memantau antrean pesan.">
+  <meta name="page-type" content="software"><meta name="site-kind" content="software"><meta name="theme-color" content="#112c26">
+  <meta property="og:title" content="Gateway WhatsApp · LAZISNU"><meta property="og:description" content="Nomor ranting dan antrean WhatsApp dalam satu dashboard."><meta property="og:type" content="website">
+  <link rel="icon" href="assets/lazisnu.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/motion.css"><link rel="stylesheet" href="style.css">
+  <script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+  <script src="assets/motion.js" defer></script><script src="app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#workspace">Lewati ke area kerja</a>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.1"/><rect x="14" y="3" width="7" height="7" rx="1.1"/><rect x="3" y="14" width="7" height="7" rx="1.1"/><rect x="14" y="14" width="7" height="7" rx="1.1"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 5h16l2 8v6H2v-6l2-8Z M2 13h6l2 3h4l2-3h6"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 22 1.7-.9C18.3 18.6 20 15 20 10V5l-8-3-8 3v5c0 5 1.7 8.6 6.3 11.1L12 22Z M9 12l2 2 4-4"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10 5h4m-3 14h2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 10a8 8 0 0 0-14-4L3 9m0-5v5h5m-4 5a8 8 0 0 0 14 4l3-3m0 5v-5h-5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4h.01"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+</svg>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="identity"><span class="logoplate"><img src="assets/lazisnu.svg" alt="LAZISNU" width="49" height="27"></span><div><strong>Gateway WhatsApp</strong><small>LAZISNU · Ruang operator</small></div></div>
+    <p class="nav-label">RUANG KERJA</p>
+    <nav aria-label="Navigasi dashboard">
+      <button class="nav-item" type="button" data-view="overview" aria-current="page"><svg><use href="#i-grid"/></svg><span>Ringkasan</span></button>
+      <button class="nav-item" type="button" data-view="queue"><svg><use href="#i-inbox"/></svg><span>Antrean pesan</span></button>
+      <button class="nav-item" type="button" data-view="audit"><svg><use href="#i-shield"/></svg><span>Akun &amp; audit</span></button>
+    </nav>
+    <div class="sidebar-bottom"><span class="demo-mark" aria-hidden="true"></span><div><strong>Mode simulasi</strong><small>Tidak terhubung ke WhatsApp</small></div></div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar"><div class="topbar-inner wrap"><p>Ruang operator <span aria-hidden="true">/</span> <strong id="crumb">Ringkasan</strong></p><div class="profile"><span class="avatar" aria-hidden="true">AP</span><span>Admin pusat<small>Akun contoh</small></span></div></div></header>
+    <main id="workspace" class="wrap content" tabindex="-1">
+      <div class="context-bar"><span class="environment"><i></i> DATA SIMULASI</span><label class="branch-control"><span>Ranting aktif</span><select id="branch"><option value="melati">Ranting Melati</option><option value="kenanga">Ranting Kenanga</option><option value="anggrek">Ranting Anggrek</option></select></label></div>
+      <p class="sr-only" id="announcement" role="status"></p>
+      <div id="overview" class="view">
+        <section class="hero command" data-enter aria-labelledby="branch-name">
+          <div class="command-copy">
+            <p class="eyebrow">GATEWAY WHATSAPP RANTING</p><h1 id="branch-name" tabindex="-1">Ranting Melati</h1>
+            <p id="branch-summary">Nomor utama terhubung. Sambungkan kembali nomor cadangan agar siap saat nomor utama terputus.</p>
+          </div>
+          <div class="route" data-enter-media aria-hidden="true">
+            <div class="route-node route-phone"><svg><use href="#i-phone"/></svg></div>
+            <svg viewBox="0 0 112 88" class="route-lines" preserveAspectRatio="none"><path id="line-primary" d="M0 44h40q14 0 14-14v-4q0-14 14-14h44"/><path id="line-backup" d="M0 44h40q14 0 14 14v4q0 14 14 14h44"/></svg>
+            <div class="route-destinations"><span id="route-primary"><i></i> Utama</span><span id="route-backup"><i></i> Cadangan</span></div>
+          </div>
+        </section>
+        <section class="number-section" aria-labelledby="numbers-title">
+          <div class="section-head"><div><h2 id="numbers-title" tabindex="-1">Nomor WhatsApp</h2><p>Cadangan dipakai jika nomor utama tidak tersedia.</p></div></div>
+          <div class="number-grid" id="number-grid"></div>
+        </section>
+        <section class="queue-section" aria-labelledby="recent-title">
+          <div class="section-head"><div><h2 id="recent-title">Pesan terbaru</h2><p>Status pengiriman untuk ranting aktif.</p></div><button class="btn btn-quiet" data-view="queue" type="button">Buka antrean <svg><use href="#i-arrow"/></svg></button></div>
+          <div class="queue-list" id="recent-list"></div>
+        </section>
+      </div>
+      <section id="queue" class="view secondary-view" aria-labelledby="queue-title" hidden>
+        <header class="page-head"><p class="eyebrow">PEMANTAUAN</p><h1 id="queue-title" tabindex="-1">Antrean pesan</h1><p>Pantau pesan yang menunggu atau sudah diproses untuk <strong id="queue-branch"></strong>.</p></header>
+        <div class="filters"><label for="queue-filter">Status pesan</label><select id="queue-filter"><option value="all">Semua status</option><option value="waiting">Menunggu</option><option value="delivered">Diterima perangkat</option><option value="accepted">Diterima server</option><option value="unknown">Hasil belum pasti</option></select></div>
+        <div class="queue-list" id="all-list"></div>
+      </section>
+      <section id="audit" class="view secondary-view" aria-labelledby="audit-title" hidden>
+        <header class="page-head"><p class="eyebrow">AKSES ADMIN</p><h1 id="audit-title" tabindex="-1">Akun &amp; audit</h1><p>Contoh daftar akun dan perubahan nomor. Panel ini hanya-baca.</p></header>
+        <div class="audit-grid">
+          <section class="panel"><h2>Akun dashboard</h2><ul class="audit-list"><li><div><strong>Admin pusat</strong><small>Mengelola akses dan seluruh ranting</small></div><span class="badge good">Aktif</span></li><li><div><strong>Pengurus Melati</strong><small>Mengelola Ranting Melati</small></div><span class="badge good">Aktif</span></li></ul></section>
+          <section class="panel"><h2>Aktivitas ranting</h2><p id="audit-branch" class="muted"></p><ul id="audit-list" class="audit-list"></ul></section>
+        </div>
+      </section>
+      <footer class="footer"><span>LAZISNU · Gateway WhatsApp</span><span>Mockup interaktif · tanpa data operasional</span></footer>
+    </main>
+  </div>
+</div>
+<dialog id="pair-dialog" aria-labelledby="pair-title" aria-describedby="pair-branch">
+  <div class="dialog-head"><div><p class="eyebrow">SIMULASI PENAUTAN</p><h2 id="pair-title">Tautkan nomor</h2></div><button class="btn icon-button" id="close-pair" type="button" aria-label="Tutup penautan"><svg><use href="#i-close"/></svg></button></div>
+  <p id="pair-branch"></p>
+  <fieldset class="pair-method"><legend>Metode penautan</legend><div><label><input type="radio" name="pair-method" value="qr" checked><span>Pindai QR</span></label><label><input type="radio" name="pair-method" value="code"><span>Kode pairing</span></label></div></fieldset>
+  <div id="pair-qr"><div class="qr-frame"><img src="assets/qr-demo.svg" width="185" height="185" alt="QR contoh berisi teks simulasi, bukan kode WhatsApp"></div><p class="dialog-note">QR ini hanya contoh dan tidak bisa ditautkan ke WhatsApp.</p></div>
+  <div id="pair-code" hidden><div class="code-frame"><span>KODE CONTOH · 8 KARAKTER</span><strong>ABCD-1234</strong></div><p class="dialog-note">Pada alur asli, kode diminta untuk nomor yang akan ditautkan. Masukkan kode yang diperoleh di WhatsApp melalui <strong>Perangkat tertaut → Tautkan perangkat → Tautkan dengan nomor telepon</strong>. Kode contoh ini tidak berlaku di WhatsApp.</p></div>
+  <button class="btn btn-primary" type="button" id="confirm-pair">Simulasikan penautan <svg><use href="#i-arrow"/></svg></button>
+</dialog>
+<noscript><p class="no-script">Aktifkan JavaScript untuk menjalankan interaksi mockup.</p></noscript>
+</body>
+</html>
