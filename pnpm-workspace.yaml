@@ -87,7 +87,7 @@ overrides:
   'terser@>=5.0.0 <5.51.3': 5.51.3 # GHSA-6jpm-p5cq-9q44 — Metro
   'tmp': 0.2.7 # <0.2.7 (GHSA-7c78-jf6q-g5cm) — 0.2.5/0.2.6 di tree rentan
   'uuid@11': 11.1.1 # <11.1.1 (GHSA-xxxx) — via firebase-admin; uuid 7/8/9 di tree TETAP
-  'vite@>=7.0.0 <=7.3.6': 7.3.7 # GHSA-698v-4r3x-3vcv (moderate) — via vitest (test web); launch-editor escapeCmdArgs Windows
+  'vite@>=7.0.0 <7.3.8': 7.3.8 # GHSA-p4f5-76q4-ffq7 dan GHSA-698v-4r3x-3vcv — via Vitest (test web)
   # '@types/react': 18.2.79 — dilepas: override global ini memaksa apps/web
   # (React 19) memakai tipe React 18.2.79, penyebab 3 error typecheck web.
   # web kini scoped sendiri di bawah (@types/react ^19.3.0); apps/mobile
