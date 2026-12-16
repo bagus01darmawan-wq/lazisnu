@@ -333,6 +333,11 @@ export function diffCanState(
   }
   if (before.physicalCondition !== after.physicalCondition) {
     patch.physicalCondition = after.physicalCondition;
+  }
+  // Provenance berubah tanpa nilai fisik berubah (mis. Baik asumsi → diobservasi
+  // Baik) TETAP dicatat sebagai patch — ini bukti fisik yang sah, dan replay
+  // harus mempertahankan provenance itu (temuan 11).
+  if (before.physicalConditionSource !== after.physicalConditionSource) {
     patch.physicalConditionSource = after.physicalConditionSource;
   }
   if (before.branchId !== after.branchId) {

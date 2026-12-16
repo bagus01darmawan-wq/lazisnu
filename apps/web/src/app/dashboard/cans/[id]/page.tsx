@@ -130,10 +130,10 @@ interface ApiError {
  */
 const CONDITION_STYLE: Record<string, { label: string; className: string; hint?: string }> = {
   AKTIF: { label: 'AKTIF', className: 'text-[#1F8243]' },
-  NON_AKTIF: { label: 'NON-AKTIF', className: 'text-[#EAD19B]', hint: 'dijeda · kunjungi untuk verifikasi' },
+  NON_AKTIF: { label: 'MASA JEDA', className: 'text-[#EAD19B]', hint: 'tetap dijemput selama masa jeda' },
   RUSAK: { label: 'RUSAK', className: 'text-[#DE6F4A]', hint: 'tetap dijemput · ganti unit' },
   HILANG: { label: 'HILANG', className: 'text-[#D97A76]', hint: 'tetap dijemput · beri kaleng baru' },
-  DIKEMBALIKAN: { label: 'DIKEMBALIKAN', className: 'text-[#F4F1EA]/40', hint: 'keluar dari pelacakan' },
+  DIKEMBALIKAN: { label: 'NONAKTIF', className: 'text-[#F4F1EA]/40', hint: 'fisik sudah dikembalikan' },
 };
 
 /**
@@ -382,11 +382,11 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
     toast.custom((t: string | number) => (
       <ConfirmToast
         id={t}
-        title={isPermanent ? "Hapus Permanen?" : "Tandai Dikembalikan?"}
+        title={isPermanent ? "Hapus Permanen?" : "Tandai Nonaktif?"}
         description={isPermanent
-          ? "Data akan hilang selamanya and tidak dapat dikembalikan."
-          : "Kaleng keluar dari daftar penjemputan dan dicatat sebagai dikembalikan. Bisa diaktifkan kembali kapan saja."}
-        confirmLabel={isPermanent ? "Hapus Permanen" : "Ya, Dikembalikan"}
+          ? "Data akan hilang selamanya dan tidak dapat dikembalikan."
+          : "Pastikan kaleng fisik sudah dikembalikan. Kaleng keluar dari daftar penjemputan dan dicatat sebagai Nonaktif. Bisa diaktifkan kembali kapan saja."}
+        confirmLabel={isPermanent ? "Hapus Permanen" : "Ya, Nonaktif"}
         onConfirm={() => {
           toast.promise(
             api.delete(`/admin/cans/${id}${isPermanent ? '?permanent=true' : ''}`).then((res) => {
@@ -395,7 +395,7 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
             }),
             {
               loading: 'Memproses...',
-              success: isPermanent ? 'Data kaleng berhasil dihapus permanen' : 'Kaleng ditandai dikembalikan',
+              success: isPermanent ? 'Data kaleng berhasil dihapus permanen' : 'Kaleng ditandai Nonaktif',
               error: (err: ApiError) => err.error?.message || err.message || 'Gagal memproses penghapusan',
             }
           )
@@ -419,11 +419,11 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
     toast.custom((t: string | number) => (
       <ConfirmToast
         id={t}
-        title={isPermanentBulk ? "Hapus Massal?" : "Tandai Dikembalikan Massal?"}
+        title={isPermanentBulk ? "Hapus Massal?" : "Tandai Nonaktif Massal?"}
         description={isPermanentBulk
           ? `Hapus permanen ${selectedIds.length} kaleng terpilih?`
-          : `Tandai ${selectedIds.length} kaleng terpilih sebagai dikembalikan?`}
-        confirmLabel={isPermanentBulk ? "Hapus Permanen" : "Ya, Dikembalikan"}
+          : `Pastikan fisik ${selectedIds.length} kaleng terpilih sudah dikembalikan. Kaleng akan dicatat Nonaktif.`}
+        confirmLabel={isPermanentBulk ? "Hapus Permanen" : "Ya, Nonaktif"}
         onConfirm={() => {
           toast.promise(
             api.post('/admin/cans/bulk-delete', {
@@ -438,7 +438,7 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
               loading: 'Memproses...',
               success: isPermanentBulk
                 ? `Berhasil menghapus permanen ${selectedIds.length} kaleng`
-                : `Berhasil menandai ${selectedIds.length} kaleng sebagai dikembalikan`,
+                : `Berhasil menandai ${selectedIds.length} kaleng sebagai Nonaktif`,
               error: (err: ApiError) => err.message || 'Gagal menghapus data masal',
             }
           )
@@ -610,7 +610,7 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
           condition: 'NON_AKTIF',
           ...attribution,
         });
-        toast.success('Kaleng ditandai non-aktif');
+        toast.success('Kaleng ditandai Masa jeda');
       } else if (periodAction.kind === 'active') {
         await api.put(`/admin/cans/${periodAction.canId}`, {
           condition: 'AKTIF',
@@ -625,17 +625,18 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
         toast.success('Data kaleng berhasil diaktifkan kembali');
       } else if (periodAction.kind === 'delete') {
         await api.delete(`/admin/cans/${periodAction.canId}`, {
-          params: attribution,
+          params: {...attribution, physical_returned: true},
         });
-        toast.success('Kaleng ditandai dikembalikan');
+        toast.success('Kaleng ditandai Nonaktif');
       } else if (periodAction.kind === 'bulk-delete') {
         await api.post('/admin/cans/bulk-delete', {
           ids: selectedIds,
           permanent: false,
+          physical_returned: true,
           ...attribution,
         });
         setSelectedIds([]);
-        toast.success(`Berhasil menandai ${selectedIds.length} kaleng sebagai dikembalikan`);
+        toast.success(`Berhasil menandai ${selectedIds.length} kaleng sebagai Nonaktif`);
       }
       setPeriodAction(null);
       await fetchData();
@@ -813,7 +814,7 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
                     size="sm"
                     className="h-8 w-8 p-0 rounded-xl border-white/10 bg-white/5 text-[#F4F1EA]/60 hover:text-[#F4F1EA] hover:bg-[#EAD19B]/15 transition-all duration-300 group"
                     onClick={() => handleSetNonActive(row.original.id)}
-                    title="Jadikan Non-Aktif"
+                    title="Jadikan Masa Jeda"
                   >
                     <PauseCircle size={14} className="text-[#EAD19B]" />
                   </Button>
@@ -827,7 +828,7 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
                 size="sm"
                 className={`h-8 w-8 p-0 rounded-xl transition-all duration-300 border-white/10 bg-white/5 group ${isReturned ? 'hover:bg-red-500/20 hover:text-[#D97A76] hover:border-red-500/30' : 'hover:bg-red-500/10 hover:text-[#D97A76] hover:border-red-500/20'}`}
                 onClick={() => handleDelete(row.original.id, isReturned)}
-                title={isReturned ? 'Hapus Permanen' : 'Tandai Dikembalikan'}
+                title={isReturned ? 'Hapus Permanen' : 'Tandai Nonaktif'}
               >
                 {isReturned ? (
                   <AlertTriangle size={14} className="text-[#D97A76]" />
@@ -961,10 +962,10 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
               // `canService.getCans` (AKTIF/RUSAK/HILANG/DIKEMBALIKAN, dan
               // NON_ACTIVE dipetakan ke kondisi NON_AKTIF).
               { label: 'AKTIF', value: 'AKTIF' },
-              { label: 'NON-AKTIF', value: 'NON_ACTIVE' },
+              { label: 'MASA JEDA', value: 'NON_ACTIVE' },
               { label: 'RUSAK', value: 'RUSAK' },
               { label: 'HILANG', value: 'HILANG' },
-              { label: 'DIKEMBALIKAN', value: 'DIKEMBALIKAN' }
+              { label: 'NONAKTIF', value: 'DIKEMBALIKAN' }
             ]}
             value={statusFilter}
             onChange={(val) => {
@@ -1296,11 +1297,11 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
           </div>
 
           <p className="text-xs font-bold text-[#EAD19B]">
-            {periodAction?.kind === 'nonactive' && 'Status kaleng → Nonaktif'}
+            {periodAction?.kind === 'nonactive' && 'Status kaleng → Masa jeda'}
             {periodAction?.kind === 'active' && 'Status kaleng → Aktif'}
             {periodAction?.kind === 'reactivate' && 'Kaleng → Aktif kembali'}
-            {periodAction?.kind === 'delete' && 'Kaleng → Dikembalikan'}
-            {periodAction?.kind === 'bulk-delete' && `${selectedIds.length} kaleng → Dikembalikan`}
+            {periodAction?.kind === 'delete' && 'Kaleng → Nonaktif (fisik sudah dikembalikan)'}
+            {periodAction?.kind === 'bulk-delete' && `${selectedIds.length} kaleng → Nonaktif (fisik sudah dikembalikan)`}
           </p>
 
           <div className="flex gap-3 pt-2">

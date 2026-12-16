@@ -34,7 +34,6 @@ import { AssignmentConfirmSheet } from '@/components/assignments/AssignmentConfi
 import { AssignmentTabs } from '@/components/assignments/AssignmentTabs';
 import { AssignmentHistoryCard } from '@/components/assignments/AssignmentHistoryCard';
 import { AssignmentEmptyState } from '@/components/assignments/AssignmentEmptyState';
-import { VisitQueuePanel } from '@/components/assignments/VisitQueuePanel';
 import { useAssignmentWorkQueue } from '@/components/assignments/useAssignmentWorkQueue';
 import {
   MONTH_NAMES,
@@ -558,17 +557,6 @@ export default function AssignmentsDetailPage({
   const totalHistoryPages = Math.max(1, Math.ceil(historyTotal / historyLimit));
 
   const renderKelola = () => {
-    const visitPanel = queue ? (
-      <VisitQueuePanel
-        branchId={queue.region.branchId}
-        dukuhId={regionKind === 'dukuh' ? regionId : undefined}
-        year={period.year}
-        month={period.month}
-        officers={officers}
-        onAssigned={reloadQueue}
-      />
-    ) : null;
-
     if (queueError) {
       return (
         <AssignmentEmptyState
@@ -596,16 +584,13 @@ export default function AssignmentsDetailPage({
 
       if (summary.assignableCans === 0) {
         return (
-          <>
-            <AssignmentEmptyState
-              variant="no-cans"
-              title="Tidak ada kaleng yang dapat ditugaskan"
-              description={`${summary.nonAssignableCans} kaleng di wilayah ini berstatus non-aktif atau dikembalikan, sehingga tidak ikut penugasan penjemputan.`}
-              primaryLabel="Buka Kelola Kaleng"
-              onPrimary={() => router.push('/dashboard/cans')}
-            />
-            {visitPanel}
-          </>
+          <AssignmentEmptyState
+            variant="no-cans"
+            title="Tidak ada kaleng yang dapat ditugaskan"
+            description={`${summary.nonAssignableCans} kaleng di wilayah ini berstatus Nonaktif (fisik sudah dikembalikan), sehingga tidak ikut penugasan rutin.`}
+            primaryLabel="Buka Kelola Kaleng"
+            onPrimary={() => router.push('/dashboard/cans')}
+          />
         );
       }
 
@@ -646,8 +631,6 @@ export default function AssignmentsDetailPage({
           onOpenOfficer={() => setIsOfficerSheetOpen(true)}
           onSubmit={openConfirm}
         />
-
-        {visitPanel}
       </>
     );
   };

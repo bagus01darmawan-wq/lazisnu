@@ -4,7 +4,7 @@
  * Fokus: urutan deterministik, patch per dimensi, baseline cutover, event
  * terlambat, dan batas historis setengah terbuka.
  */
-import { replayCanStateAt, type CanStateEventRow } from '../canStateHistory';
+import { deriveCollectionLifecycleEvidence, replayCanStateAt, type CanStateEventRow } from '../canStateHistory';
 import type { CanState } from '../canState';
 
 const baseline: CanState = {
@@ -91,6 +91,40 @@ describe('event pindah ranting dan event kondisi terlambat', () => {
       event({ effectiveAt: at, physicalCondition: 'HILANG', physicalConditionSource: 'OBSERVED', canVersion: 1 }),
     ], null, fallback);
     expect(result.state).toMatchObject({ lifecycleStatus: 'NON_AKTIF', physicalCondition: 'HILANG' });
+  });
+});
+
+describe('bukti lifecycle waktu penjemputan', () => {
+  const collectedAt = new Date('2026-10-05T10:00:00Z');
+  const anchor = event({
+    effectiveAt: new Date('2026-10-01T00:00:00Z'),
+    sourceType: 'CUTOVER_BASELINE',
+    ...baseline,
+    lifecycleStatus: 'NON_AKTIF',
+    branchId: 'branch-a',
+  });
+
+  it('membuktikan Masa jeda saat tindakan tapi menjaga keputusan admin setelahnya', () => {
+    const events = [
+      anchor,
+      event({ effectiveAt: new Date('2026-10-06T00:00:00Z'), canVersion: 2, lifecycleStatus: 'AKTIF' }),
+      event({ effectiveAt: new Date('2026-10-07T00:00:00Z'), canVersion: 3, lifecycleStatus: 'NON_AKTIF' }),
+    ];
+    expect(deriveCollectionLifecycleEvidence(events, collectedAt, fallback)).toEqual({
+      lifecycleAtAction: 'NON_AKTIF', proven: true, superseded: true,
+    });
+  });
+
+  it('tidak memakai fallback atau urutan versi untuk menganggap waktu tindakan terbukti', () => {
+    expect(deriveCollectionLifecycleEvidence([], collectedAt, fallback).proven).toBe(false);
+    const sameTime = event({ effectiveAt: collectedAt, canVersion: 2, lifecycleStatus: 'AKTIF' });
+    expect(deriveCollectionLifecycleEvidence([anchor, sameTime], collectedAt, fallback).proven).toBe(false);
+    const laterPhysical = event({
+      effectiveAt: new Date('2026-10-06T00:00:00Z'), canVersion: 2, physicalCondition: 'RUSAK',
+    });
+    expect(deriveCollectionLifecycleEvidence([anchor, laterPhysical], collectedAt, fallback)).toEqual({
+      lifecycleAtAction: 'NON_AKTIF', proven: true, superseded: false,
+    });
   });
 });
 

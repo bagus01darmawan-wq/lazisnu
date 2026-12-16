@@ -21,8 +21,8 @@ interface GroupItem {
 
 const STATUS_ITEMS = [
   { key: 'AKTIF', label: 'Aktif', badgeClass: 'bg-[#1F8243]/15 text-[#1F8243] border-[#1F8243]/30' },
-  { key: 'NON_AKTIF', label: 'Nonaktif', badgeClass: 'bg-[#F4F1EA]/10 text-[#F4F1EA]/70 border-[#F4F1EA]/20' },
-  { key: 'DIKEMBALIKAN', label: 'Dikembalikan', badgeClass: 'bg-[#6B9E9F]/15 text-[#6B9E9F] border-[#6B9E9F]/30' },
+  { key: 'NON_AKTIF', label: 'Masa jeda', badgeClass: 'bg-[#F4F1EA]/10 text-[#F4F1EA]/70 border-[#F4F1EA]/20' },
+  { key: 'DIKEMBALIKAN', label: 'Nonaktif', badgeClass: 'bg-[#6B9E9F]/15 text-[#6B9E9F] border-[#6B9E9F]/30' },
 ] as const;
 
 const PHYSICAL_ITEMS = [

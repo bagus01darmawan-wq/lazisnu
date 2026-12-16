@@ -50,6 +50,13 @@ export const assignmentStatusEnum = pgEnum('assignment_status', ['ACTIVE', 'COMP
 export const assignmentKindEnum = pgEnum('assignment_kind', ['PICKUP', 'VISIT']);
 
 /**
+ * Hasil penjemputan yang disimpan pada koleksi. `BERISI` selalu bernominal
+ * positif; `KOSONG` secara internal bernominal 0 dan tidak boleh dikirim
+ * sebagai input nominal oleh petugas.
+ */
+export const collectionResultOutcomeEnum = pgEnum('collection_result_outcome', ['BERISI', 'KOSONG']);
+
+/**
  * Kondisi kaleng — sumber kebenaran perilaku bisnis (menggantikan makna ganda `is_active`).
  * - AKTIF        : dijemput, dihitung pada cakupan penempatan
  * - NON_AKTIF    : tidak dijemput, cukup dikunjungi untuk verifikasi
@@ -216,15 +223,43 @@ export const cans = pgTable('cans', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+// Logical task per can per period. Assignment rows remain the historical
+// officer segments (including transfers); this row is the stable task
+// identity shared by collection, visit, correction, and reporting.
+export const periodCanTasks = pgTable('period_can_tasks', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  canId: uuid('can_id').references(() => cans.id, { onDelete: 'cascade' }).notNull(),
+  periodYear: integer('period_year').notNull(),
+  periodMonth: integer('period_month').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, (t) => ({
+  periodCanTaskUnq: uniqueIndex('period_can_tasks_can_period_unq')
+    .on(t.canId, t.periodYear, t.periodMonth),
+}));
+
 // Assignments
 export const assignments = pgTable('assignments', {
   id: uuid('id').primaryKey().defaultRandom(),
   canId: uuid('can_id').references(() => cans.id, { onDelete: 'cascade' }).notNull(),
+  /** Tugas logis yang sama untuk seluruh segmen petugas/transfer. */
+  taskId: uuid('task_id').references(() => periodCanTasks.id, { onDelete: 'set null' }),
   officerId: uuid('officer_id').references(() => officers.id).notNull(),
   backupOfficerId: uuid('backup_officer_id').references(() => officers.id),
   periodYear: integer('period_year').notNull(),
   periodMonth: integer('period_month').notNull(),
+  /** Proyek historis/provenance; bukan lagi cabang perilaku bisnis. */
   kind: assignmentKindEnum('kind').default('PICKUP').notNull(),
+  /**
+   * Hasil penutupan oleh admin (mis. DIKEMBALIKAN_ADMIN). NULL = ditutup
+   * oleh alur petugas/normal. Dipakai laporan agar tidak diklaim sebagai
+   * keberhasilan petugas.
+   */
+  closureOutcome: varchar('closure_outcome', { length: 40 }),
+  closureSourceId: uuid('closure_source_id'),
+  closedBy: uuid('closed_by').references(() => users.id),
+  closureReason: varchar('closure_reason', { length: 40 }),
+  closedAt: timestamp('closed_at'),
   status: assignmentStatusEnum('status').default('ACTIVE').notNull(),
   assignedAt: timestamp('assigned_at').defaultNow().notNull(),
   completedAt: timestamp('completed_at'),
@@ -236,11 +271,15 @@ export const assignments = pgTable('assignments', {
 }, (t) => ({
   unq: uniqueIndex('can_officer_period_unq').on(t.canId, t.officerId, t.periodYear, t.periodMonth),
   assignmentsStatusPeriodIdx: index('assignments_status_period_idx').on(t.status, t.periodYear, t.periodMonth),
-  // Satu kaleng hanya boleh punya satu tugas kunjungan per periode, meskipun
-  // ada beberapa petugas aktif di ranting yang sama.
-  assignmentsVisitPeriodUnq: uniqueIndex('assignments_visit_period_unq')
+  // Satu tugas aktif per kaleng/periode. Ini yang menjadi penjaga nyata
+  // "satu tugas logis"; baris REASSIGNED tetap menjadi jejak transfer.
+  assignmentsActiveOnePerCanPeriodUnq: uniqueIndex('assignments_active_one_per_can_period_unq')
     .on(t.canId, t.periodYear, t.periodMonth)
-    .where(sql`${t.kind} = 'VISIT'`),
+    .where(sql`${t.status} = 'ACTIVE'`),
+  // Paling banyak satu segmen aktif per tugas logis.
+  assignmentsTaskActiveUnq: uniqueIndex('assignments_task_active_unq')
+    .on(t.taskId)
+    .where(sql`${t.status} = 'ACTIVE' AND ${t.taskId} IS NOT NULL`),
 }));
 
 // Collections
@@ -250,6 +289,21 @@ export const collections = pgTable('collections', {
   canId: uuid('can_id').references(() => cans.id).notNull(),
   officerId: uuid('officer_id').references(() => officers.id).notNull(),
   nominal: bigint('nominal', { mode: 'bigint' }).notNull(),
+  /** Hasil eksplisit; `KOSONG` selalu bernominal 0 dan bukan input Rp0 petugas. */
+  resultOutcome: collectionResultOutcomeEnum('result_outcome').default('BERISI').notNull(),
+  /** Baris dasar hasil Kosong lama yang berasal dari can_visits. */
+  sourceVisitId: uuid('source_visit_id'),
+  /** Kondisi fisik yang diamati saat hasil dicatat (null untuk data lama). */
+  physicalCondition: varchar('physical_condition', { length: 20 }),
+  /** Lifecycle kaleng saat hasil dicatat, untuk provenance aturan streak. */
+  lifecycleStatusAtCollection: varchar('lifecycle_status_at_collection', { length: 20 }),
+  /**
+   * Apakah hasil kosong ini ikut menambah rangkaian enam kosong. Kosong yang
+   * terjadi saat kaleng Masa jeda bernilai false; tetap tersimpan sebagai hasil.
+   */
+  emptyStreakEligible: boolean('empty_streak_eligible').default(true).notNull(),
+  /** True bila bukti lifecycle saat tindakan tidak cukup — payload perlu direkonsiliasi. */
+  needsReview: boolean('needs_review').notNull().default(false),
   collectedAt: timestamp('collected_at').notNull(),
   submittedAt: timestamp('submitted_at'),
   syncedAt: timestamp('synced_at'),
@@ -331,6 +385,8 @@ export const canVisits = pgTable('can_visits', {
   condition: varchar('condition', { length: 20 }),
   receivedAt: timestamp('received_at'),
   receivedBy: uuid('received_by').references(() => users.id),
+  /** Kode alasan baku untuk Tidak Dikunjungi/Dikembalikan. */
+  reasonCode: varchar('reason_code', { length: 40 }),
   notes: text('notes'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (t) => ({

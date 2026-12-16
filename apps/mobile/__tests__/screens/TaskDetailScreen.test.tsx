@@ -104,11 +104,11 @@ describe('TaskDetailScreen — detail penjemputan dari kartu tugas', () => {
     return tree;
   };
 
-  it('menampilkan judul Detail Penjemputan + baris info lengkap (termasuk Periode)', async () => {
+  it('menampilkan judul Detail Tugas + baris info lengkap (termasuk Periode)', async () => {
     const tree = await renderScreen();
     const text = allText(tree);
 
-    expect(text).toContain('Detail Penjemputan');
+    expect(text).toContain('Detail Tugas');
     expect(text).toContain('Kode QR');
     expect(text).toContain('LZS-PT-2026-0842');
     expect(text).toContain('Nama Pemilik');
@@ -127,7 +127,7 @@ describe('TaskDetailScreen — detail penjemputan dari kartu tugas', () => {
     const tree = await renderScreen();
     const title = tree.root
       .findAllByType(require('react-native').Text)
-      .find(node => collectText(node.props.children) === 'Detail Penjemputan');
+      .find(node => collectText(node.props.children) === 'Detail Tugas');
     expect(title).toBeDefined();
     expect(
       title?.parent

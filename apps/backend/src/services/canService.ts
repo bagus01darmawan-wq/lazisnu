@@ -1,15 +1,15 @@
 import { db } from '../config/database';
 import * as schema from '../database/schema';
-import { eq, and, inArray, desc, or, ilike, sql, type SQL } from 'drizzle-orm';
+import { eq, and, inArray, desc, ne, or, ilike, sql, type SQL } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../utils/AppError';
 import { Errors } from '../utils/errorCatalog';
 import { getRoleScope } from '../utils/role-scope';
 import { JWTPayload } from '../middleware/auth';
-import { isTransitionAllowed, ASSIGNABLE_CONDITIONS } from './conditionRules';
+import { isTransitionAllowed } from './conditionRules';
 import type { CanConditionValue } from './conditionRules';
 import { buildDraftLockError, type DraftLockInfo } from './canDraftLock';
-import { syncActiveAssignmentKindForCan } from './assignmentKindService';
+import { syncActiveAssignmentsForCan } from './assignmentLifecycleService';
 import { currentOperationalPeriod } from '../utils/operationalTimeZone';
 import {
   CAN_STATE_SOURCE,
@@ -136,9 +136,9 @@ export async function getCans(
   ) {
     conditions.push(eq(schema.cans.condition, params.status as CanConditionValue));
   } else if (params.status === 'ASSIGNED') {
-    // Masih dilacak + menerima tugas periode berjalan.
-    conditions.push(inArray(schema.cans.condition, ASSIGNABLE_CONDITIONS as CanConditionValue[]));
+    // Masih dilacak (Aktif/Masa jeda) + menerima tugas periode berjalan.
     conditions.push(eq(schema.cans.isActive, true));
+    conditions.push(ne(schema.cans.condition, 'DIKEMBALIKAN'));
 
     const assignedSubquery = db
       .select({ id: schema.assignments.canId })
@@ -153,8 +153,8 @@ export async function getCans(
 
     conditions.push(inArray(schema.cans.id, assignedSubquery));
   } else if (params.status === 'COMPLETED') {
-    conditions.push(inArray(schema.cans.condition, ASSIGNABLE_CONDITIONS as CanConditionValue[]));
     conditions.push(eq(schema.cans.isActive, true));
+    conditions.push(ne(schema.cans.condition, 'DIKEMBALIKAN'));
 
     const completedSubquery = db
       .select({ id: schema.assignments.canId })
@@ -169,8 +169,8 @@ export async function getCans(
 
     conditions.push(inArray(schema.cans.id, completedSubquery));
   } else if (params.status === 'ACTIVE') {
-    conditions.push(inArray(schema.cans.condition, ASSIGNABLE_CONDITIONS as CanConditionValue[]));
     conditions.push(eq(schema.cans.isActive, true));
+    conditions.push(ne(schema.cans.condition, 'DIKEMBALIKAN'));
 
     const assignedSubquery = db
       .select({ id: schema.assignments.canId })
@@ -420,13 +420,14 @@ export async function updateCan(canId: string, body: UpdateCanInput, ctx: Access
       updatedAt: now,
     }).where(eq(schema.cans.id, canId)).returning();
 
+    const stateSourceId = randomUUID();
     await recordCanStateChange(tx, {
       canId,
       before: { ...currentState, branchId: existing.branchId },
       after: { ...nextState, branchId: newBranchId },
       effectiveAt: now,
       sourceType: CAN_STATE_SOURCE.ADMIN_UPDATE,
-      sourceId: randomUUID(),
+      sourceId: stateSourceId,
       actorId: ctx.userId ?? null,
       reasonCode: body.condition_reason_code ?? null,
       periodYear: hasPeriodYear ? body.period_year : null,
@@ -434,7 +435,12 @@ export async function updateCan(canId: string, body: UpdateCanInput, ctx: Access
     });
 
     if (nextLegacy !== currentLegacy) {
-      await syncActiveAssignmentKindForCan(tx, canId, nextLegacy, now);
+      await syncActiveAssignmentsForCan(tx, canId, nextLegacy, now, {
+        outcome: 'DIKEMBALIKAN_ADMIN',
+        sourceId: stateSourceId,
+        closedBy: ctx.userId ?? null,
+        reasonCode: body.condition_reason_code ?? null,
+      });
     }
 
     return { can: updated, oldData: existing };
@@ -548,19 +554,25 @@ export async function deleteCan(
       })
       .where(eq(schema.cans.id, canId));
 
+    const stateSourceId = randomUUID();
     await recordCanStateChange(tx, {
       canId,
       before: { ...currentState, branchId: existing.branchId },
       after: { ...nextState, branchId: existing.branchId },
       effectiveAt: now,
       sourceType: CAN_STATE_SOURCE.ADMIN_DELETE,
-      sourceId: randomUUID(),
+      sourceId: stateSourceId,
       actorId: ctx.userId ?? null,
       periodYear: attribution?.periodYear ?? null,
       periodMonth: attribution?.periodMonth ?? null,
     });
 
-    await syncActiveAssignmentKindForCan(tx, canId, 'DIKEMBALIKAN', now);
+    await syncActiveAssignmentsForCan(tx, canId, 'DIKEMBALIKAN', now, {
+      outcome: 'DIKEMBALIKAN_ADMIN',
+      sourceId: stateSourceId,
+      closedBy: ctx.userId ?? null,
+      reasonCode: 'ADMIN_RETURN',
+    });
     return {
       deleted: false,
       oldData: existing,
@@ -704,19 +716,25 @@ export async function deleteBulkCans(
         })
         .where(eq(schema.cans.id, row.id));
 
+      const stateSourceId = randomUUID();
       await recordCanStateChange(tx, {
         canId: row.id,
         before: { ...currentState, branchId: row.branchId },
         after: { ...nextState, branchId: row.branchId },
         effectiveAt: now,
         sourceType: CAN_STATE_SOURCE.ADMIN_DELETE,
-        sourceId: randomUUID(),
+        sourceId: stateSourceId,
         actorId: ctx.userId ?? null,
         periodYear: attribution?.periodYear ?? null,
         periodMonth: attribution?.periodMonth ?? null,
       });
 
-      await syncActiveAssignmentKindForCan(tx, row.id, 'DIKEMBALIKAN', now);
+      await syncActiveAssignmentsForCan(tx, row.id, 'DIKEMBALIKAN', now, {
+        outcome: 'DIKEMBALIKAN_ADMIN',
+        sourceId: stateSourceId,
+        closedBy: ctx.userId ?? null,
+        reasonCode: 'ADMIN_RETURN',
+      });
     }
 
     return { deleted: ids.length };

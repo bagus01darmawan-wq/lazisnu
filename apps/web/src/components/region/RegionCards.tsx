@@ -36,11 +36,7 @@ export interface RegionSummary {
   assignedAssignableCans: number;
   /** Kaleng assignable yang belum punya penugasan. */
   unassignedAssignableCans: number;
-  /** Kaleng NON_AKTIF yang memenuhi syarat tugas VISIT. */
-  visitableCans?: number;
-  /** Kaleng visitable dengan tugas VISIT pada periode ini. */
-  assignedVisitableCans?: number;
-  /** Kaleng NON_AKTIF + DIKEMBALIKAN. */
+  /** Kaleng Nonaktif (fisik sudah dikembalikan). */
   nonAssignableCans: number;
   breakdown: Record<string, number>;
   nonActive: number;
@@ -218,29 +214,17 @@ function RegionCard({
   showOfficers: boolean;
   onSelect: (r: RegionSummary) => void;
 }) {
-  // Kartu Penugasan tetap memakai cakupan PICKUP. Kartu Kelola Kaleng
-  // menggabungkan cakupan PICKUP dan VISIT dalam hitungan kaleng unik.
   const isAssignments = page === 'assignments';
-  // Halaman Assignments menjawab "apa yang belum ditugaskan", jadi angka
-  // utama dan progresnya memakai kaleng assignable — aturan yang sama dengan
-  // bulk-branch, bukan total kaleng mentah.
+  // Satu definisi tugas: Aktif dan Masa jeda sama-sama taskable.
   const assignable = region.assignableCans ?? region.total;
   const assignedAssignable = region.assignedAssignableCans ?? region.assigned;
   const unassignedAssignable = region.unassignedAssignableCans ?? region.unassigned;
   const headline = unassignedAssignable;
-  const visitable = region.visitableCans ?? region.breakdown?.NON_AKTIF ?? 0;
-  const assignedVisitable = region.assignedVisitableCans ?? 0;
-  const taskableCans = assignable + visitable;
-  const assignedTaskableCans = assignedAssignable + assignedVisitable;
-  const coveredCans = isAssignments ? assignedAssignable : assignedTaskableCans;
-  const coverageDenominator = isAssignments ? assignable : taskableCans;
-  const barPct = coverageDenominator === 0
+  const barPct = assignable === 0
     ? 0
-    : Math.round((coveredCans / coverageDenominator) * 100);
+    : Math.round((assignedAssignable / assignable) * 100);
   const barLabel = isAssignments ? 'coverage penugasan' : 'cakupan tugas';
-  const barValue = isAssignments
-    ? `${assignedAssignable}/${assignable}`
-    : `${assignedTaskableCans}/${taskableCans}`;
+  const barValue = `${assignedAssignable}/${assignable}`;
 
   return (
     <button
@@ -308,15 +292,9 @@ function RegionCard({
             </span>
           </>
         )}
-        {isAssignments && (region.nonAssignableCans ?? 0) > 0 && (
+        {(region.nonAssignableCans ?? 0) > 0 && (
           <span className="text-[#F4F1EA]/40">
-            non-aktif <span className="text-[#DE6F4A]">{region.nonAssignableCans}</span>
-          </span>
-        )}
-        {!isAssignments && (region.breakdown?.DIKEMBALIKAN ?? 0) > 0 && (
-          <span className="text-[#F4F1EA]/40">
-            Dikembalikan{' '}
-            <span className="text-[#EAD19B]">{region.breakdown.DIKEMBALIKAN}</span>
+            nonaktif <span className="text-[#DE6F4A]">{region.nonAssignableCans}</span>
           </span>
         )}
         {region.uncollected > 0 && (

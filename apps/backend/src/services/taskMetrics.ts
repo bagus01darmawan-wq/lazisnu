@@ -64,9 +64,15 @@ export const TOTAL_STATUSES: readonly AssignmentStatus[] = [
  * dilaporkan via `task_unaccounted` supaya bisa dideteksi sebagai bug —
  * kontrak mengharuskan total == jumlah seluruh baris pada scope+periode.
  */
-export function computeTaskMetrics(rows: StatusCountRow[]): {
+export function computeTaskMetrics(
+  rows: StatusCountRow[],
+  returnedAdminCount = 0,
+  returnedOfficerCount = 0,
+): {
   task_active: number;
   task_completed: number;
+  task_returned_admin: number;
+  task_returned_officer: number;
   task_uncollected: number;
   task_reassigned: number;
   task_closed: number;
@@ -78,7 +84,12 @@ export function computeTaskMetrics(rows: StatusCountRow[]): {
     Number(rows.find((r) => r.status === status)?.count ?? 0);
 
   const task_active = countOf('ACTIVE');
-  const task_completed = countOf('COMPLETED');
+  const task_returned_admin = Math.max(0, returnedAdminCount);
+  const task_returned_officer = Math.max(0, returnedOfficerCount);
+  // Penutupan oleh admin/petugas tetap COMPLETED secara status, tetapi bukan
+  // keberhasilan petugas pelaksana. Keluarkan dari "selesai" dan laporkan
+  // terpisah sesuai pelakunya (§9 rencana tindak lanjut 2026-11-19).
+  const task_completed = Math.max(0, countOf('COMPLETED') - task_returned_admin - task_returned_officer);
   const task_uncollected = countOf('UNCOLLECTED');
   const task_reassigned = countOf('REASSIGNED');
 
@@ -91,12 +102,16 @@ export function computeTaskMetrics(rows: StatusCountRow[]): {
   }
 
   // REASSIGNED = tugas lepas, bukan beban petugas asal.
-  const task_total = task_active + task_completed + task_uncollected;
-  const task_closed = task_completed + task_uncollected;
+  const task_total =
+    task_active + task_completed + task_returned_admin + task_returned_officer + task_uncollected;
+  const task_closed =
+    task_completed + task_returned_admin + task_returned_officer + task_uncollected;
 
   return {
     task_active,
     task_completed,
+    task_returned_admin,
+    task_returned_officer,
     task_uncollected,
     task_reassigned,
     task_closed,

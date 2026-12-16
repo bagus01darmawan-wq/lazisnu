@@ -5,7 +5,6 @@ import * as schema from '../database/schema';
 import { JWTPayload } from '../middleware/auth';
 import { AppError } from '../utils/AppError';
 import { assertBranchAccess, assertDukuhAccess } from '../middleware/ownership';
-import { ASSIGNABLE_CONDITIONS } from './conditionRules';
 import { currentOperationalPeriod } from '../utils/operationalTimeZone';
 
 /**
@@ -104,13 +103,10 @@ function parsePeriod(params: WorkQueueParams) {
 }
 
 /**
- * Filter SQL yang identik dengan aturan `bulk-branch`. Diekspresikan sebagai
- * ekspresi agar bisa dipakai di dalam FILTER aggregate.
+ * Filter SQL yang identik dengan aturan tugas terpadu: kaleng masih dilacak
+ * (Aktif/Masa jeda, termasuk kondisi fisik apa pun), bukan Nonaktif.
  */
-const assignableFilter = sql`${schema.cans.isActive} = true AND ${schema.cans.condition} IN (${sql.join(
-  ASSIGNABLE_CONDITIONS.map((condition) => sql`${condition}`),
-  sql`, `
-)})`;
+const assignableFilter = sql`${schema.cans.isActive} = true AND ${schema.cans.condition} <> 'DIKEMBALIKAN'`;
 
 /**
  * Benarkah kaleng ini sudah punya setoran untuk periode (year, month)?
@@ -220,8 +216,7 @@ async function buildBranchGroups(branchId: string, year: number, month: number) 
       and(
         eq(schema.assignments.canId, schema.cans.id),
         eq(schema.assignments.periodYear, year),
-        eq(schema.assignments.periodMonth, month),
-        eq(schema.assignments.kind, 'PICKUP')
+        eq(schema.assignments.periodMonth, month)
       )
     )
     .where(and(eq(schema.cans.branchId, branchId), isNotNull(schema.cans.dukuhId)))
@@ -257,8 +252,7 @@ async function buildBranchGroups(branchId: string, year: number, month: number) 
       and(
         eq(schema.assignments.canId, schema.cans.id),
         eq(schema.assignments.periodYear, year),
-        eq(schema.assignments.periodMonth, month),
-        eq(schema.assignments.kind, 'PICKUP')
+        eq(schema.assignments.periodMonth, month)
       )
     )
     .where(
@@ -302,8 +296,7 @@ async function buildDukuhGroups(dukuhId: string, year: number, month: number) {
       and(
         eq(schema.assignments.canId, schema.cans.id),
         eq(schema.assignments.periodYear, year),
-        eq(schema.assignments.periodMonth, month),
-        eq(schema.assignments.kind, 'PICKUP')
+        eq(schema.assignments.periodMonth, month)
       )
     )
     .where(and(
@@ -377,8 +370,7 @@ export async function getAssignmentWorkQueue(
       and(
         eq(schema.assignments.canId, schema.cans.id),
         eq(schema.assignments.periodYear, period.year),
-        eq(schema.assignments.periodMonth, period.month),
-        eq(schema.assignments.kind, 'PICKUP')
+        eq(schema.assignments.periodMonth, period.month)
       )
     )
     .where(scopeFilter);
@@ -394,8 +386,7 @@ export async function getAssignmentWorkQueue(
       and(
         scopeFilter,
         eq(schema.assignments.periodYear, period.year),
-        eq(schema.assignments.periodMonth, period.month),
-        eq(schema.assignments.kind, 'PICKUP')
+        eq(schema.assignments.periodMonth, period.month)
       )
     );
 
@@ -438,12 +429,13 @@ export async function getAssignmentWorkQueue(
             uncollectedCount: sql<number>`count(*) FILTER (WHERE ${schema.assignments.status} = 'UNCOLLECTED')`,
           })
           .from(schema.assignments)
+          .innerJoin(schema.cans, eq(schema.assignments.canId, schema.cans.id))
           .where(
             and(
               inArray(schema.assignments.officerId, officerIds),
+              eq(schema.cans.branchId, region.branchId),
               eq(schema.assignments.periodYear, period.year),
-              eq(schema.assignments.periodMonth, period.month),
-              eq(schema.assignments.kind, 'PICKUP')
+              eq(schema.assignments.periodMonth, period.month)
             )
           )
           .groupBy(schema.assignments.officerId);

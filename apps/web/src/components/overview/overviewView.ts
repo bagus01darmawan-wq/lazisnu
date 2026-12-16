@@ -35,6 +35,10 @@ export interface OverviewSummaryView {
   taskActive: number;
   taskClosed: number;
   taskCompleted: number;
+  /** Ditutup sebagai pengembalian oleh admin, bukan keberhasilan petugas. */
+  taskReturnedAdmin?: number;
+  /** Ditutup sebagai pengembalian oleh petugas. */
+  taskReturnedOfficer?: number;
   taskUncollected: number;
   taskTotal: number;
 }
@@ -123,6 +127,8 @@ export interface OverviewProductivityTotalsView {
   taskTotal: number;
   filled: number;
   empty: number;
+  /** Penutupan admin + petugas (Dikembalikan) — kategori terpisah. */
+  dikembalikan?: number;
   uncollected: number;
   active: number;
 }

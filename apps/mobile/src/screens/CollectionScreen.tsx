@@ -15,7 +15,11 @@ import {useCollectionStore} from '../stores';
 import type {RootStackParamList} from '../navigation/types';
 import {collectionService} from '../services/api';
 import {AppButton, AppCard, AppHeader, AppTextInput, SegmentedControl} from '../components/ui';
-import {CanCondition} from '@lazisnu/shared-types';
+import {
+  CanCondition,
+  MAX_OFFICER_CORRECTION_NOMINAL,
+  OFFICER_CORRECTION_NOMINAL_MESSAGE,
+} from '@lazisnu/shared-types';
 import {Colors, Layout, Radius, Spacing, Typography} from '../theme';
 import {formatCanAddress, formatCurrency, formatInputCurrency} from '../utils';
 import {GOOD_CAN_CONDITION_LABEL} from './collectionConditionLabels';
@@ -44,57 +48,52 @@ const CollectionScreen: React.FC<Props> = ({navigation, route}) => {
   const [condition, setCondition] = useState<
     CanCondition.AKTIF | CanCondition.RUSAK | CanCondition.HILANG
   >(initialCondition);
-  const [showConditionConfirmation, setShowConditionConfirmation] = useState(false);
-  const [pendingNominal, setPendingNominal] = useState<number | null>(null);
+  const initialKosong = route.params.initialOutcome === 'KOSONG';
+  const [showConditionConfirmation, setShowConditionConfirmation] = useState(initialKosong);
+  const [pendingNominal, setPendingNominal] = useState<number | null>(initialKosong ? 0 : null);
+  const [pendingOutcome, setPendingOutcome] = useState<'BERISI' | 'KOSONG'>(
+    initialKosong ? 'KOSONG' : 'BERISI',
+  );
   const confirmationSubmitted = useRef(false);
   const [showSuccess, setShowSuccess] = useState(false);
+  const [submittedOutcome, setSubmittedOutcome] = useState<'BERISI' | 'KOSONG'>('BERISI');
   const isVisitCollection =
+    task.condition === CanCondition.NON_AKTIF ||
     task.kind === 'VISIT' ||
-    task.is_visit_task === true ||
-    task.condition === CanCondition.NON_AKTIF;
+    task.is_visit_task === true;
 
-  const handleSubmit = async () => {
+  const openConditionConfirmation = (outcome: 'BERISI' | 'KOSONG', numericNominal: number) => {
+    confirmationSubmitted.current = false;
+    setPendingOutcome(outcome);
+    setPendingNominal(numericNominal);
+    setShowConditionConfirmation(true);
+  };
+
+  const handleSubmit = () => {
     const numericNominal = Number(nominal);
     if (isNaN(numericNominal) || nominal === '') {
       Alert.alert('Nominal Belum Diisi', 'Masukkan nominal hasil penjemputan.');
       return;
     }
-    if (numericNominal > 10_000_000) {
-      Alert.alert(
-        'Nominal Terlalu Besar',
-        'Maksimal nominal per penjemputan adalah Rp10.000.000. Hubungi admin untuk penjemputan khusus.',
-      );
-      return;
-    }
-    if (isVisitCollection && numericNominal === 0) {
+    if (numericNominal <= 0) {
       Alert.alert(
         'Nominal Belum Valid',
-        'Untuk mencatat kunjungan Isi, nominal harus lebih dari Rp0. Jika kaleng kosong, kembali dan pilih tombol Kosong.',
-        [{text: 'Kembali ke Kunjungan', onPress: () => navigation.goBack()}],
+        'Penjemputan berisi wajib lebih dari Rp0. Gunakan tombol Kosong bila kaleng tidak berisi.',
       );
       return;
     }
-
-    const openConditionConfirmation = () => {
-      confirmationSubmitted.current = false;
-      setPendingNominal(numericNominal);
-      setShowConditionConfirmation(true);
-    };
-    if (numericNominal === 0) {
-      Alert.alert(
-        'Konfirmasi Kaleng Kosong',
-        'Nominal yang dimasukkan adalah Rp0. Apakah kaleng benar-benar kosong?',
-        [
-          {text: 'Tidak', style: 'cancel'},
-          {text: 'Ya, Lanjutkan', onPress: openConditionConfirmation},
-        ],
-      );
+    if (numericNominal > MAX_OFFICER_CORRECTION_NOMINAL) {
+      Alert.alert('Nominal Terlalu Besar', OFFICER_CORRECTION_NOMINAL_MESSAGE);
       return;
     }
-    openConditionConfirmation();
+    openConditionConfirmation('BERISI', numericNominal);
   };
 
-  const doSubmit = async (numericNominal: number) => {
+  const handleKosong = () => {
+    openConditionConfirmation('KOSONG', 0);
+  };
+
+  const doSubmit = async (outcome: 'BERISI' | 'KOSONG', numericNominal: number) => {
     reset();
 
     // B2: visit-task (kaleng NON_AKTIF) belum tentu punya assignment_id asli.
@@ -125,7 +124,7 @@ const CollectionScreen: React.FC<Props> = ({navigation, route}) => {
     const result = await submitCollection({
       assignment_id: assignmentId,
       can_id: task.can_id,
-      nominal: numericNominal,
+      nominal: outcome === 'KOSONG' ? 0 : numericNominal,
       collected_at: new Date().toISOString(),
       condition,
       physical_condition:
@@ -134,7 +133,8 @@ const CollectionScreen: React.FC<Props> = ({navigation, route}) => {
           : condition === CanCondition.HILANG
             ? 'HILANG'
             : 'BAIK',
-      visit_outcome: isVisitCollection ? 'ISI' : undefined,
+      visit_outcome: outcome === 'BERISI' && isVisitCollection ? 'ISI' : undefined,
+      result_outcome: outcome,
     });
 
     if (!result.success) {
@@ -145,6 +145,7 @@ const CollectionScreen: React.FC<Props> = ({navigation, route}) => {
       return;
     }
 
+    setSubmittedOutcome(outcome);
     setShowSuccess(true);
     if (!result.synced) {
       Alert.alert(
@@ -159,7 +160,7 @@ const CollectionScreen: React.FC<Props> = ({navigation, route}) => {
       <View style={styles.container}>
         <AppHeader
           variant={'stack'}
-          title={'Penjemputan Tersimpan'}
+          title={submittedOutcome === 'KOSONG' ? 'Hasil Kosong Tersimpan' : 'Penjemputan Tersimpan'}
           onBack={() => navigation.navigate('Main', {screen: 'Dashboard'})}
         />
         <ScrollView
@@ -168,15 +169,20 @@ const CollectionScreen: React.FC<Props> = ({navigation, route}) => {
           <View style={styles.successIcon}>
             <Icon name={'check'} size={48} color={Colors.text.white} />
           </View>
-          <Text style={styles.successTitle}>Penjemputan Berhasil</Text>
-          <Text style={styles.successSubtitle}>
-            Data penjemputan sudah tersimpan dan siap disinkronkan.
+          <Text style={styles.successTitle}>
+            {submittedOutcome === 'KOSONG' ? 'Kaleng Kosong Tercatat' : 'Penjemputan Berhasil'}
           </Text>
+          <Text style={styles.successSubtitle}>Data sudah tersimpan dan siap disinkronkan.</Text>
 
           <AppCard variant={'elevated'} style={styles.summaryCard}>
             <SummaryRow label={'Kode QR'} value={task.qr_code} />
             <SummaryRow label={'Pemilik'} value={task.owner_name} />
-            <SummaryRow label={'Nominal'} value={formatCurrency(Number(nominal))} accent last />
+            <SummaryRow
+              label={'Hasil'}
+              value={submittedOutcome === 'KOSONG' ? 'Kosong' : formatCurrency(Number(nominal))}
+              accent
+              last
+            />
           </AppCard>
 
           <View style={styles.successActions}>
@@ -282,14 +288,26 @@ const CollectionScreen: React.FC<Props> = ({navigation, route}) => {
       </ScrollView>
 
       <View style={styles.submitContainer}>
-        <AppButton
-          label={'Simpan Penjemputan'}
-          icon={'check-circle-outline'}
-          onPress={handleSubmit}
-          loading={isSubmitting}
-          disabled={nominal === ''}
-          fullWidth
-        />
+        <View style={styles.submitAction}>
+          <AppButton
+            label={'Kosong'}
+            icon={'package-variant-closed'}
+            variant={'outline'}
+            onPress={handleKosong}
+            disabled={isSubmitting}
+            fullWidth
+          />
+        </View>
+        <View style={styles.submitAction}>
+          <AppButton
+            label={'Simpan Penjemputan'}
+            icon={'check-circle-outline'}
+            onPress={handleSubmit}
+            loading={isSubmitting}
+            disabled={nominal === ''}
+            fullWidth
+          />
+        </View>
       </View>
       <Modal
         visible={showConditionConfirmation}
@@ -298,9 +316,13 @@ const CollectionScreen: React.FC<Props> = ({navigation, route}) => {
         onRequestClose={() => setShowConditionConfirmation(false)}>
         <View style={styles.confirmationBackdrop}>
           <View style={styles.confirmationCard} accessibilityViewIsModal>
-            <Text style={styles.confirmationTitle}>Konfirmasi Penjemputan</Text>
+            <Text style={styles.confirmationTitle}>
+              {pendingOutcome === 'KOSONG' ? 'Konfirmasi Kaleng Kosong' : 'Konfirmasi Penjemputan'}
+            </Text>
             <Text style={styles.confirmationText}>
-              {lastConditionIsTrusted ? (
+              {pendingOutcome === 'KOSONG' ? (
+                'Periksa dan pilih kondisi fisik kaleng yang Anda lihat. Hasil Kosong tidak menambah pemasukan.'
+              ) : lastConditionIsTrusted ? (
                 <>
                   {'Kondisi fisik terakhir tercatat: '}
                   <Text style={styles.confirmationCondition}>{lastConditionLabel}</Text>
@@ -351,7 +373,7 @@ const CollectionScreen: React.FC<Props> = ({navigation, route}) => {
                     if (confirmationSubmitted.current || pendingNominal === null) return;
                     confirmationSubmitted.current = true;
                     setShowConditionConfirmation(false);
-                    await doSubmit(pendingNominal);
+                    await doSubmit(pendingOutcome, pendingNominal);
                   }}
                   loading={isSubmitting}
                   fullWidth
@@ -460,6 +482,8 @@ const styles = StyleSheet.create({
   confirmationActions: {flexDirection: 'row', gap: Spacing.sm},
   confirmationAction: {flex: 1},
   submitContainer: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
     padding: Spacing.md,
     // Sisi bawah lebih tinggi: tombol terangkat dari gesture bar (edge-to-edge).
     paddingBottom: Spacing.xxl,
@@ -467,6 +491,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: Colors.border.warm,
   },
+  submitAction: {flex: 1},
   successContainer: {
     padding: Spacing.lg,
     alignItems: 'center',

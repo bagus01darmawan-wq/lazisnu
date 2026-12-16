@@ -31,8 +31,8 @@ export const getOfficerSuffix = (): string => {
 const getQueueKey = () => `collection_queue${getOfficerSuffix()}`;
 const getFailedQueueKey = () => `collection_queue_failed${getOfficerSuffix()}`;
 const getSchemaVersionKey = () => `offline_queue_schema_version${getOfficerSuffix()}`;
-/** v3 (2026-11-13): physical_condition eksplisit + alias legacy condition. */
-const CURRENT_SCHEMA_VERSION = 3;
+/** v6 (2026-11-19): identitas payload yang dibekukan tepat sebelum request. */
+const CURRENT_SCHEMA_VERSION = 6;
 
 type QueueChangeListener = () => void;
 const queueChangeListeners = new Set<QueueChangeListener>();
@@ -59,6 +59,16 @@ export interface QueuedCollection {
   condition: CanCondition.AKTIF | CanCondition.RUSAK | CanCondition.HILANG;
   /** ISI menandai jalur kunjungan NON_AKTIF, bukan submit ordinary. */
   visit_outcome?: 'ISI';
+  /** Hasil eksplisit; Kosong selalu bernominal 0. */
+  result_outcome?: 'BERISI' | 'KOSONG';
+  /** False = bentuk payload legacy tidak membawa result_outcome. */
+  payload_has_result_outcome?: boolean;
+  /**
+   * Waktu payload ini pertama kali benar-benar dimasukkan ke request.
+   * Setelah terisi, payload TIDAK boleh diubah lagi; koreksi harus menunggu
+   * ACK/replay atau ditandai perlu diperiksa.
+   */
+  send_attempted_at?: string;
   device_info?: object;
   submit_sequence?: number;
   is_latest?: boolean;
@@ -67,6 +77,16 @@ export interface QueuedCollection {
   error_message?: string;
   retry_attempts?: number; // P2: counter persisten per-item, bertahan antar panggilan autoSync
   next_retry_at?: string; // Waktu earliest retry untuk exponential backoff
+  /**
+   * Identitas versi payload yang benar-benar masuk request terakhir.
+   * ACK/retry hanya boleh menghapus versi dengan frozen_id yang sama.
+   */
+  frozen_id?: string;
+  frozen_at?: string;
+  /** Niat koreksi setelah identitas hasil server terkonfirmasi. */
+  pending_correction_nominal?: number;
+  pending_correction_reason?: string;
+  pending_correction_id?: string;
 }
 
 type LegacyQueuedCollection = Omit<QueuedCollection, 'condition' | 'physical_condition'> & {
@@ -106,10 +126,27 @@ function sanitizeQueue(items: LegacyQueuedCollection[]): QueuedCollection[] {
       ...item
     }) => {
       const normalizedPhysical = normalizePhysicalCondition(physical_condition, item.condition);
+      const payloadHadResultOutcome =
+        item.payload_has_result_outcome ?? item.result_outcome !== undefined;
+      const resultOutcome =
+        item.result_outcome === 'BERISI' || item.result_outcome === 'KOSONG'
+          ? item.result_outcome
+          : item.nominal > 0
+            ? 'BERISI'
+            : 'KOSONG';
       return {
         ...item,
         physical_condition: normalizedPhysical,
         condition: legacyConditionFor(normalizedPhysical),
+        result_outcome: resultOutcome,
+        payload_has_result_outcome: payloadHadResultOutcome,
+        // Item lama dengan retry/error sudah mungkin pernah dikirim. Tandai
+        // konservatif agar koreksi lokal tidak menulis ulang payload asal.
+        send_attempted_at:
+          item.send_attempted_at ??
+          (item.retry_attempts || item.error_message
+            ? (item.next_retry_at ?? item.collected_at)
+            : undefined),
       };
     },
   );
@@ -141,6 +178,9 @@ export const offlineQueue = {
     if (!item.offline_id) {
       item.offline_id = generateOfflineId();
     }
+    if (item.payload_has_result_outcome === undefined) {
+      item.payload_has_result_outcome = item.result_outcome !== undefined;
+    }
     const queue = offlineQueue.getQueue();
     if (queue.some(existing => existing.offline_id === item.offline_id)) {
       return;
@@ -166,23 +206,191 @@ export const offlineQueue = {
   },
 
   /**
-   * Koreksi nominal pada item yang masih di queue (belum sync ke server).
-   * Mengembalikan true jika item ditemukan dan diperbarui.
+   * Koreksi lokal sebelum item pernah masuk request. Nominal dan hasil efektif
+   * diubah atomik: Kosong + positif menjadi Berisi (tidak sebaliknya).
    */
-  updateNominal: (offline_id: string, newNominal: number): boolean => {
+  updateNominalBeforeSend: (
+    offline_id: string,
+    newNominal: number,
+  ): 'updated' | 'needs-review' | 'not-found' | 'invalid' => {
     if (!Number.isSafeInteger(newNominal) || newNominal < 0) {
-      return false;
+      return 'invalid';
     }
     const queue = offlineQueue.getQueue();
     const idx = queue.findIndex(item => item.offline_id === offline_id);
     const item = queue[idx];
     if (idx === -1 || !item) {
-      return false;
+      return 'not-found';
+    }
+    if (item.send_attempted_at || item.frozen_id) {
+      return 'needs-review';
+    }
+    if (item.result_outcome === 'BERISI' && newNominal === 0) {
+      // Berisi → Kosong bukan perilaku yang diminta; tolak diam-diam.
+      return 'invalid';
     }
     item.nominal = newNominal;
+    item.result_outcome = newNominal > 0 ? 'BERISI' : 'KOSONG';
+    // Payload baru hasil koreksi lokal selalu memakai kontrak eksplisit.
+    item.payload_has_result_outcome = true;
+    getOfflineStorage().set(getQueueKey(), JSON.stringify(queue));
+    notifyQueueChanged();
+    return 'updated';
+  },
+
+  /**
+   * Pembekuan atomik: baca item terkini, simpan frozen_id, percobaan kirim,
+   * dan niat koreksi yang masih pending sebelum request dibuat. Mengembalikan
+   * payload persis yang harus dikirim, bukan snapshot sebelum operasi async.
+   */
+  freezeForSubmission: (
+    offline_ids: string[],
+  ): {payload_id: string; items: QueuedCollection[]; frozenAt: string} => {
+    if (offline_ids.length === 0) {
+      return {payload_id: '', items: [], frozenAt: new Date().toISOString()};
+    }
+    const payloadId = `batch-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const frozenAt = new Date().toISOString();
+    const queue = offlineQueue.getQueue();
+    const ids = new Set(offline_ids);
+    const frozenItems: QueuedCollection[] = [];
+    for (const item of queue) {
+      if (!ids.has(item.offline_id)) continue;
+      if (!item.frozen_id) {
+        item.frozen_id = payloadId;
+        item.frozen_at = frozenAt;
+        item.send_attempted_at = item.send_attempted_at ?? frozenAt;
+      }
+      frozenItems.push({...item});
+    }
+    getOfflineStorage().set(getQueueKey(), JSON.stringify(queue));
+    notifyQueueChanged();
+    return {payload_id: payloadId, items: frozenItems, frozenAt};
+  },
+
+  /**
+   * Koreksi untuk item yang payload-nya sudah (mungkin) terkirim: nominal baru
+   * disimpan sebagai niat terpisah, tidak menimpa payload asal. UI boleh
+   * menyatakan koreksi "tersimpan" hanya setelah fungsi ini mengembalikan true.
+   */
+  requestCorrectionAfterAck: (offline_id: string, nominal: number, reason: string): boolean => {
+    if (!Number.isSafeInteger(nominal) || nominal < 0) return false;
+    // Nominal 0 pada hasil Berisi berarti Berisi → Kosong: bukan yang diminta.
+    const prospectiveOutcome = nominal > 0 ? 'BERISI' : 'KOSONG';
+    {
+      const prospective = offlineQueue.getQueue().find(q => q.offline_id === offline_id);
+      if (prospective?.result_outcome === 'BERISI' && prospectiveOutcome === 'KOSONG') {
+        return false;
+      }
+    }
+    const correctionId = `correction-${offline_id}`;
+    const queue = offlineQueue.getQueue();
+    const idx = queue.findIndex(item => item.offline_id === offline_id);
+    const item = queue[idx];
+    if (idx === -1 || !item) return false;
+    if (!item.send_attempted_at && !item.frozen_id && !item.retry_attempts) {
+      // Item jelas belum pernah masuk request: gunakan jalur koreksi lokal biasa.
+      const status = offlineQueue.updateNominalBeforeSend(offline_id, nominal);
+      return status === 'updated';
+    }
+    item.pending_correction_nominal = nominal;
+    item.pending_correction_reason = reason.trim() || 'Koreksi petugas';
+    item.pending_correction_id = correctionId;
     getOfflineStorage().set(getQueueKey(), JSON.stringify(queue));
     notifyQueueChanged();
     return true;
+  },
+
+  /** Ambil dan hapus niat koreksi setelah server mengonfirmasi identitas hasil. */
+  takePendingCorrection: (
+    offline_id: string,
+  ): {nominal: number; reason: string; correctionId: string} | null => {
+    const queue = offlineQueue.getQueue();
+    const idx = queue.findIndex(item => item.offline_id === offline_id);
+    const item = queue[idx];
+    if (idx === -1 || !item || item.pending_correction_nominal === undefined) {
+      return null;
+    }
+    const pending = {
+      nominal: item.pending_correction_nominal,
+      reason: item.pending_correction_reason ?? 'Koreksi petugas',
+      correctionId: item.pending_correction_id ?? `correction-${offline_id}`,
+    };
+    delete item.pending_correction_nominal;
+    delete item.pending_correction_reason;
+    delete item.pending_correction_id;
+    getOfflineStorage().set(getQueueKey(), JSON.stringify(queue));
+    notifyQueueChanged();
+    return pending;
+  },
+
+  /** Ambil daftar niat koreksi yang masih menunggu identitas hasil server. */
+  getPendingCorrections: (): Array<{
+    offline_id: string;
+    nominal: number;
+    reason: string;
+    correction_id: string;
+  }> => {
+    return offlineQueue
+      .getQueue()
+      .filter(item => item.pending_correction_nominal !== undefined)
+      .map(item => ({
+        offline_id: item.offline_id,
+        nominal: item.pending_correction_nominal as number,
+        reason: item.pending_correction_reason ?? 'Koreksi petugas',
+        correction_id: item.pending_correction_id ?? `correction-${item.offline_id}`,
+      }));
+  },
+
+  /**
+   * Finalisasi hanya terhadap versi yang dibekukan. Item yang berubah sejak
+   * request (mis. koreksi lokal) tidak boleh dihapus oleh ACK versi lama.
+   */
+  finalizeFrozen: (
+    offline_ids: string[],
+    outcome: 'synced' | 'retry' | 'failed',
+    error?: {type: 'VALIDATION' | 'SERVER'; message: string},
+  ): void => {
+    const ids = new Set(offline_ids);
+    if (outcome === 'synced') {
+      offlineQueue.dequeue(offline_ids);
+      return;
+    }
+    const queue = offlineQueue.getQueue();
+    for (const item of queue) {
+      if (!ids.has(item.offline_id)) continue;
+      if (outcome === 'failed') {
+        item.error_type = error?.type ?? 'SERVER';
+        item.can_retry = false;
+        item.error_message = error?.message ?? 'Item ditolak server.';
+      } else {
+        item.retry_attempts = (item.retry_attempts || 0) + 1;
+        item.next_retry_at = new Date(
+          Date.now() + Math.pow(2, item.retry_attempts - 1) * 1000,
+        ).toISOString();
+      }
+    }
+    getOfflineStorage().set(getQueueKey(), JSON.stringify(queue));
+    notifyQueueChanged();
+  },
+
+  /** Simpan bukti percobaan kirim SEBELUM request batch dikirim. */
+  markSendAttempted: (offline_ids: string[]): void => {
+    if (offline_ids.length === 0) return;
+    const ids = new Set(offline_ids);
+    const queue = offlineQueue.getQueue();
+    const now = new Date().toISOString();
+    let changed = false;
+    for (const item of queue) {
+      if (ids.has(item.offline_id) && !item.send_attempted_at) {
+        item.send_attempted_at = now;
+        changed = true;
+      }
+    }
+    if (changed) {
+      getOfflineStorage().set(getQueueKey(), JSON.stringify(queue));
+      notifyQueueChanged();
+    }
   },
 
   /**
@@ -344,6 +552,9 @@ export const offlineQueue = {
             physical_condition: item.physical_condition,
             condition: item.condition,
             visit_outcome: item.visit_outcome,
+            result_outcome: item.result_outcome,
+            payload_has_result_outcome: item.payload_has_result_outcome,
+            send_attempted_at: item.send_attempted_at,
             device_info: item.device_info,
             submit_sequence: item.submit_sequence,
             is_latest: item.is_latest,
