@@ -42,6 +42,7 @@ export const ErrorCode = {
 
   // Validation
   VALIDATION_ERROR: 'VALIDATION_ERROR',
+  CORRECTION_WINDOW_EXPIRED: 'CORRECTION_WINDOW_EXPIRED',
 
   // Infrastructure
   INTERNAL_ERROR: 'INTERNAL_ERROR',
@@ -145,4 +146,7 @@ export const Errors = {
 
   VALIDATION_ERROR: (msg?: string, details?: unknown) =>
     new AppError(ErrorCode.VALIDATION_ERROR, msg || 'Input tidak valid', 400, false, details),
+
+  CORRECTION_WINDOW_EXPIRED: (msg?: string, details?: unknown) =>
+    new AppError(ErrorCode.CORRECTION_WINDOW_EXPIRED, msg || 'Koreksi melebihi batas 24 jam sejak penjemputan dicatat', 400, false, details),
 } as const;

@@ -91,7 +91,20 @@ export async function cansRoutes(fastify: FastifyInstance) {
       const { id } = request.params as { id: string };
       const body = updateCanSchema.parse(request.body);
       const user = request.currentUser!;
-      
+
+      const marksReturned =
+        body.condition === 'DIKEMBALIKAN'
+        || body.lifecycle_status === 'DIKEMBALIKAN'
+        || body.is_active === false;
+      if (marksReturned && body.physical_returned !== true) {
+        return sendError(
+          reply,
+          400,
+          'PHYSICAL_RETURN_REQUIRED',
+          'Konfirmasi bahwa kaleng fisik sudah dikembalikan wajib dicentang',
+        );
+      }
+
       const { can, oldData } = await canService.updateCan(id, body, user);
 
       request.auditContext = {
@@ -114,9 +127,28 @@ export async function cansRoutes(fastify: FastifyInstance) {
     try {
       const { id } = request.params as { id: string };
       const user = request.currentUser!;
-      const { permanent } = request.query as { permanent?: string };
+      const { permanent, physical_returned, period_year, period_month } = request.query as {
+        permanent?: string;
+        physical_returned?: string;
+        period_year?: string;
+        period_month?: string;
+      };
+      if (permanent !== 'true' && physical_returned !== 'true') {
+        return sendError(
+          reply,
+          400,
+          'PHYSICAL_RETURN_REQUIRED',
+          'Konfirmasi bahwa kaleng fisik sudah dikembalikan wajib dicentang',
+        );
+      }
+      const attribution = canService.normalizeTaskPeriodAttribution(period_year, period_month);
 
-      const { deleted, oldData, newData } = await canService.deleteCan(id, permanent === 'true', user);
+      const { deleted, oldData, newData } = await canService.deleteCan(
+        id,
+        permanent === 'true',
+        user,
+        attribution,
+      );
 
       request.auditContext = {
         oldData,
@@ -167,6 +199,10 @@ export async function cansRoutes(fastify: FastifyInstance) {
         return sendError(reply, 400, 'INVALID_ITEMS', 'Data kaleng kosong');
       }
 
+      if (items.some(item => item && Object.prototype.hasOwnProperty.call(item, 'owner_phone'))) {
+        return sendError(reply, 400, 'VALIDATION_ERROR', 'Gunakan owner_whatsapp; owner_phone tidak lagi didukung');
+      }
+
       const inserted = await canService.createBulkCans(branch_id, items, user);
 
       request.auditContext = { newData: inserted };
@@ -182,13 +218,28 @@ export async function cansRoutes(fastify: FastifyInstance) {
   fastify.post('/cans/bulk-delete', rantingOrKec, async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const user = request.currentUser!;
-      const { ids, permanent } = request.body as { ids: string[], permanent?: boolean };
+      const { ids, permanent, physical_returned, period_year, period_month } = request.body as {
+        ids: string[];
+        permanent?: boolean;
+        physical_returned?: boolean;
+        period_year?: number;
+        period_month?: number;
+      };
 
       if (!ids || !Array.isArray(ids) || ids.length === 0) {
         return sendError(reply, 400, 'INVALID_IDS', 'Daftar ID tidak boleh kosong');
       }
+      if (!permanent && physical_returned !== true) {
+        return sendError(
+          reply,
+          400,
+          'PHYSICAL_RETURN_REQUIRED',
+          'Konfirmasi bahwa kaleng fisik sudah dikembalikan wajib dicentang',
+        );
+      }
 
-      const result = await canService.deleteBulkCans(ids, permanent || false, user);
+      const attribution = canService.normalizeTaskPeriodAttribution(period_year, period_month);
+      const result = await canService.deleteBulkCans(ids, permanent || false, user, attribution);
 
       return sendSuccess(reply, result);
     } catch (error) {

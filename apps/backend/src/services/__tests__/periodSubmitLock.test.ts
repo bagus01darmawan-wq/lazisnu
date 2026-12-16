@@ -4,7 +4,7 @@
  * hanya menghasilkan `late: true` untuk badge UI. Atribusi uang tetap memakai
  * periode assignment, bukan bulan `collected_at`.
  */
-import { assertCollectedAtInWindow, CLOCK_SKEW_MINUTES } from '../collectionSubmission';
+import { assertCollectedAtInWindow, assertSubmissionOpen, CLOCK_SKEW_MINUTES } from '../collectionSubmission';
 import { buildPeriodBoundaries } from '../periodCalendar';
 import { ErrorCode } from '../../utils/errorCatalog';
 
@@ -66,5 +66,60 @@ describe('C1-T2 collectWindowStatus — Sept 2026', () => {
   test('batas dihitung dari helper tunggal (konsisten dengan DB)', () => {
     expect(b.assignDate.getTime()).toBe(new Date(2026, 8, 20, 0, 0, 0, 0).getTime());
     expect(b.toleranceEnd.getTime()).toBe(new Date(2026, 9, 9, 23, 59, 59, 999).getTime());
+  });
+});
+
+describe('GW-05 assertSubmissionOpen — pengecualian FINAL berdasarkan correctedAt', () => {
+  const finalizedAt = new Date('2026-12-06T00:00:00.000Z');
+  const txWithSubmission = (sub: Record<string, unknown>) => ({
+    execute: jest.fn(async () => []),
+    query: {
+      ppkSubmissions: {
+        findFirst: jest.fn(async () => sub),
+      },
+    },
+  }) as any;
+  const finalSub = { status: 'FINAL', reopenedUntil: null, finalizedAt, updatedAt: finalizedAt };
+
+  test('koreksi tercatat sebelum FINAL diterima walau diperiksa sesudah FINAL', async () => {
+    await expect(assertSubmissionOpen(
+      txWithSubmission(finalSub),
+      'officer-1',
+      2026,
+      12,
+      new Date('2026-12-07T12:00:00.000Z'),
+      new Date('2026-12-05T12:00:00.000Z'),
+    )).resolves.toBeUndefined();
+  });
+
+  test('koreksi tercatat sesudah FINAL tetap ditolak', async () => {
+    await expect(assertSubmissionOpen(
+      txWithSubmission(finalSub),
+      'officer-1',
+      2026,
+      12,
+      new Date('2026-12-07T12:00:00.000Z'),
+      new Date('2026-12-06T01:00:00.000Z'),
+    )).rejects.toMatchObject({ code: ErrorCode.QR_ALREADY_SUBMITTED });
+  });
+
+  test('tanpa correctedAt, FINAL tetap menolak seperti sebelumnya', async () => {
+    await expect(assertSubmissionOpen(
+      txWithSubmission(finalSub),
+      'officer-1',
+      2026,
+      12,
+      new Date('2026-12-07T12:00:00.000Z'),
+    )).rejects.toMatchObject({ code: ErrorCode.QR_ALREADY_SUBMITTED });
+  });
+
+  test('non-FINAL tetap terbuka', async () => {
+    await expect(assertSubmissionOpen(
+      txWithSubmission({ status: 'DRAFT', reopenedUntil: null, finalizedAt: null, updatedAt: finalizedAt }),
+      'officer-1',
+      2026,
+      12,
+      new Date('2026-12-07T12:00:00.000Z'),
+    )).resolves.toBeUndefined();
   });
 });

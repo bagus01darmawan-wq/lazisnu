@@ -106,13 +106,13 @@ describe('buildRoundRobinAssignments', () => {
     });
   });
 
-  it('membuat kind VISIT untuk tugas kunjungan', () => {
+  it('selalu membuat tugas penjemputan yang sama untuk kaleng Masa jeda', () => {
     const officer = { id: 'off-1', fullName: 'A' };
     const cans = [makeCan('can-1', 'branch-1', [officer])];
 
-    const result = buildRoundRobinAssignments(cans as any, 2026, 5, 'VISIT');
+    const result = buildRoundRobinAssignments(cans as any, 2026, 5);
 
-    expect(result[0]).toMatchObject({ kind: 'VISIT', status: 'ACTIVE' });
+    expect(result[0]).toMatchObject({ kind: 'PICKUP', status: 'ACTIVE' });
   });
 
   it('array kosong mengembalikan array kosong', () => {
@@ -144,13 +144,13 @@ describe('buildFirstOfficerAssignments', () => {
     expect(result[0].backupOfficerId).toBeNull();
   });
 
-  it('membuat kind VISIT untuk draft kunjungan', () => {
+  it('draft memakai satu jenis tugas penjemputan', () => {
     const offA = { id: 'off-1', fullName: 'A' };
     const cans = [makeCan('can-1', 'branch-1', [offA])];
 
-    const result = buildFirstOfficerAssignments(cans as any, 2026, 5, 'VISIT');
+    const result = buildFirstOfficerAssignments(cans as any, 2026, 5);
 
-    expect(result[0]).toMatchObject({ kind: 'VISIT', status: 'ACTIVE' });
+    expect(result[0]).toMatchObject({ kind: 'PICKUP', status: 'ACTIVE' });
   });
 
   it('skip kaleng tanpa petugas', () => {

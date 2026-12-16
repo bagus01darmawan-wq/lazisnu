@@ -1,3 +1,5 @@
+> **Pembaruan keputusan 3 Desember 2026:** Notifikasi staf hanya melalui aplikasi, tanpa fallback atau antrean WhatsApp. Uraian push–WhatsApp di bawah adalah catatan historis dan tidak lagi menjadi aturan. Gateway WhatsApp difokuskan untuk OTP dan pesan setelah penjemputan kaleng; integrasi keduanya masih bertahap.
+
 # Sesi 2026-09-20 — Tinjauan Ulang C1-T0 (Lazisnu)
 
 ## Ringkasan sesi

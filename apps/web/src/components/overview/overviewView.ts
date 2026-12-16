@@ -32,11 +32,13 @@ export interface OverviewSummaryView {
   collectionNominal: number;
   successfulCollections: number;
   reactivated: number;
-  newCans: number;
-  withdrawn: number;
   taskActive: number;
   taskClosed: number;
   taskCompleted: number;
+  /** Ditutup sebagai pengembalian oleh admin, bukan keberhasilan petugas. */
+  taskReturnedAdmin?: number;
+  /** Ditutup sebagai pengembalian oleh petugas. */
+  taskReturnedOfficer?: number;
   taskUncollected: number;
   taskTotal: number;
 }
@@ -46,9 +48,62 @@ export interface OverviewConditionBreakdownItemView {
   count: number;
 }
 
+/** Snapshot dua kelompok independen pada akhir periode filter. */
+export interface OverviewCanStateSnapshotView {
+  cutoffAt: string;
+  cutoverAt: string | null;
+  historyComplete: boolean;
+  status: {
+    AKTIF: number;
+    NON_AKTIF: number;
+    DIKEMBALIKAN: number;
+  };
+  physicalCondition: {
+    BAIK: number;
+    RUSAK: number;
+    HILANG: number;
+  };
+  assumptionBaik: number;
+  placementCoverage: number;
+  actionRequired: number;
+  legacyBreakdown: OverviewConditionBreakdownItemView[];
+}
+
+export type OverviewCanChangeCompletenessView =
+  | 'complete'
+  | 'partial'
+  | 'unavailable'
+  | 'provisional';
+
+export interface OverviewCanChangeDimensionCountsView {
+  total: number;
+  byCategory: Record<string, number>;
+}
+
+export interface OverviewCanChangeTaskPeriodView {
+  period: string;
+  year: number;
+  month: number;
+  completeness: OverviewCanChangeCompletenessView;
+  lifecycle: OverviewCanChangeDimensionCountsView;
+  physicalCondition: OverviewCanChangeDimensionCountsView;
+}
+
+/** Rekap kaleng unik yang berubah, diatribusikan ke periode tugas. */
+export interface OverviewCanChangesByTaskPeriodView {
+  coverageStart: string | null;
+  completeness: OverviewCanChangeCompletenessView;
+  unattributedEvents: number;
+  periods: OverviewCanChangeTaskPeriodView[];
+  lifecycle: OverviewCanChangeDimensionCountsView;
+  physicalCondition: OverviewCanChangeDimensionCountsView;
+}
+
 export interface OverviewMonthlyTrendItemView {
   month: string;
+  /** Semua penjemputan berhasil, termasuk nominal nol. */
   collected: number;
+  /** Bagian dari collected dengan nominal nol; kaleng berisi = collected - empty. */
   empty: number;
   uncollected: number;
   taskClosed: number;
@@ -72,6 +127,8 @@ export interface OverviewProductivityTotalsView {
   taskTotal: number;
   filled: number;
   empty: number;
+  /** Penutupan admin + petugas (Dikembalikan) — kategori terpisah. */
+  dikembalikan?: number;
   uncollected: number;
   active: number;
 }
@@ -81,6 +138,8 @@ export interface OverviewResponseView {
   period: OverviewPeriodView;
   summary: OverviewSummaryView;
   conditionBreakdown: OverviewConditionBreakdownItemView[];
+  canStateSnapshot: OverviewCanStateSnapshotView;
+  canStateChangesByTaskPeriod: OverviewCanChangesByTaskPeriodView;
   monthlyTrend: OverviewMonthlyTrendItemView[];
   productivity: OverviewProductivityTotalsView;
   branchComparison?: OverviewBranchComparisonItemView[];

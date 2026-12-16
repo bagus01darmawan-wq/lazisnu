@@ -436,10 +436,10 @@ describe('assignmentWorkQueueService', () => {
 
     expect(result.region.kind).toBe('branch');
     expect(result.summary.totalCans).toBe(7);
-    expect(result.summary.assignableCans).toBe(5);
+    expect(result.summary.assignableCans).toBe(6);
     expect(result.summary.assignedAssignableCans).toBe(2);
-    expect(result.summary.unassignedAssignableCans).toBe(3);
-    expect(result.summary.nonAssignableCans).toBe(2);
+    expect(result.summary.unassignedAssignableCans).toBe(4);
+    expect(result.summary.nonAssignableCans).toBe(1);
     expect(result.summary.completed).toBe(1);
   });
 
@@ -454,7 +454,7 @@ describe('assignmentWorkQueueService', () => {
     expect(groupTotal).toBe(result.summary.unassignedAssignableCans);
     expect(result.groups).toHaveLength(1);
     expect(result.groups[0].kind).toBe('dukuh');
-    expect(result.groups[0].totalCans).toBe(5);
+    expect(result.groups[0].totalCans).toBe(6);
     expect(result.groups[0].assignedCans).toBe(2);
   });
 
@@ -469,14 +469,14 @@ describe('assignmentWorkQueueService', () => {
     // (REASSIGNED + ACTIVE, persis hasil endpoint transfer), tetap dihitung
     // satu kaleng: kalau count(*) dipakai, angka di bawah akan menggelembung
     // dan kalengnya muncul phantom sebagai "belum ditugaskan".
-    expect(result.summary.assignableCans).toBe(5);
+    expect(result.summary.assignableCans).toBe(6);
     expect(result.summary.assignedAssignableCans).toBe(2);
-    expect(result.summary.unassignedAssignableCans).toBe(3);
+    expect(result.summary.unassignedAssignableCans).toBe(4);
 
     const dukuhGroup = result.groups.find((group) => group.kind === 'dukuh');
-    expect(dukuhGroup?.totalCans).toBe(5);
+    expect(dukuhGroup?.totalCans).toBe(6);
     expect(dukuhGroup?.assignedCans).toBe(2);
-    expect(dukuhGroup?.unassignedCans).toBe(3);
+    expect(dukuhGroup?.unassignedCans).toBe(4);
   });
 
   it('scope dukuh mengembalikan grup RT dengan canIds untuk bulk-cans', async () => {
@@ -487,12 +487,12 @@ describe('assignmentWorkQueueService', () => {
     });
 
     expect(result.region.kind).toBe('dukuh');
-    expect(result.summary.unassignedAssignableCans).toBe(3);
+    expect(result.summary.unassignedAssignableCans).toBe(4);
     const rtGroups = result.groups.filter((group) => group.kind === 'rt');
     expect(rtGroups).toHaveLength(2);
     expect(rtGroups.every((group) => (group.canIds?.length ?? 0) > 0)).toBe(true);
     expect(result.groups.flatMap((group) => group.canIds ?? []).sort()).toEqual(
-      [IDS.canAktif, IDS.canRusak, IDS.canHilang].sort()
+      [IDS.canAktif, IDS.canRusak, IDS.canHilang, IDS.canNonAktif].sort()
     );
   });
 
@@ -513,7 +513,7 @@ describe('assignmentWorkQueueService', () => {
 
     const details = result.groups.flatMap((group) => group.cans ?? []);
     expect(details.map((can) => can.id).sort()).toEqual(
-      [IDS.canAktif, IDS.canRusak, IDS.canHilang].sort()
+      [IDS.canAktif, IDS.canRusak, IDS.canHilang, IDS.canNonAktif].sort()
     );
     expect(details.find((can) => can.id === IDS.canAktif)).toMatchObject({
       qrCode: `QWQAKTIF${TAG}`,
@@ -522,11 +522,11 @@ describe('assignmentWorkQueueService', () => {
       rw: '001',
       condition: 'AKTIF',
     });
-    // Kaleng yang sudah punya assignment, non-aktif, atau DIKEMBALIKAN tidak
-    // boleh ikut tampil di rincian.
+    // Kaleng yang sudah punya assignment atau sudah Nonaktif tidak boleh ikut
+    // tampil; kaleng Masa jeda tetap tampil karena masih dijemput.
     expect(details.some((can) => can.id === IDS.canAssigned)).toBe(false);
     expect(details.some((can) => can.id === IDS.canTransferred)).toBe(false);
-    expect(details.some((can) => can.id === IDS.canNonAktif)).toBe(false);
+    expect(details.some((can) => can.id === IDS.canNonAktif)).toBe(true);
     expect(details.some((can) => can.id === IDS.canDikembalikan)).toBe(false);
   });
 
@@ -569,10 +569,11 @@ describe('assignmentWorkQueueService', () => {
     // kembali dan tes ini gagal.
     const listed = result.groups.flatMap((group) => group.canIds ?? []);
     expect(listed).not.toContain(IDS.canSudahSetor);
-    // Setoran PENDING belum sah, jadi kalengnya tetap boleh ditugaskan.
-    expect(listed.sort()).toEqual([IDS.canBelumSetor, IDS.canSetorPending].sort());
+    // canSetorPending sudah punya tugas (walau setorannya PENDING), jadi tidak
+    // muncul sebagai belum ditugaskan.
+    expect(listed.sort()).toEqual([IDS.canBelumSetor].sort());
 
-    expect(result.summary.unassignedAssignableCans).toBe(2);
+    expect(result.summary.unassignedAssignableCans).toBe(1);
     expect(result.groups.reduce((sum, group) => sum + group.unassignedCans, 0)).toBe(
       result.summary.unassignedAssignableCans
     );
@@ -591,12 +592,12 @@ describe('assignmentWorkQueueService', () => {
 
     expect(result.summary.totalCans).toBe(3);
     expect(result.summary.assignableCans).toBe(3);
-    expect(result.summary.assignedAssignableCans).toBe(1);
-    expect(result.summary.unassignedAssignableCans).toBe(2);
+    expect(result.summary.assignedAssignableCans).toBe(2);
+    expect(result.summary.unassignedAssignableCans).toBe(1);
     expect(result.groups).toHaveLength(1);
     expect(result.groups[0].totalCans).toBe(3);
-    expect(result.groups[0].assignedCans).toBe(1);
-    expect(result.groups[0].unassignedCans).toBe(2);
+    expect(result.groups[0].assignedCans).toBe(2);
+    expect(result.groups[0].unassignedCans).toBe(1);
     expect(result.groups.reduce((sum, group) => sum + group.unassignedCans, 0)).toBe(
       result.summary.unassignedAssignableCans
     );

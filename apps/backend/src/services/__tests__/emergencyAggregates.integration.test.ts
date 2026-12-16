@@ -161,6 +161,7 @@ describe('C1-T8 agregat darurat + salin manual (DB, R2 mock)', () => {
     asg1 = asg.id;
     await db.transaction(async (tx) => submitCollection(tx as never, {
       assignmentId: asg.id, canId: can.id, officerId: off1, nominal: 50000, collectedAt: new Date(2026, 8, 25, 10, 0, 0),
+      recordObservation: false,
     }, T0));
     await ensurePpkSubmission(off1, bR1, 2026, 9);
   });

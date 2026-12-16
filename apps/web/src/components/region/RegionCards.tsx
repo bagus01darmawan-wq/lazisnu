@@ -36,7 +36,7 @@ export interface RegionSummary {
   assignedAssignableCans: number;
   /** Kaleng assignable yang belum punya penugasan. */
   unassignedAssignableCans: number;
-  /** Kaleng NON_AKTIF + DIKEMBALIKAN. */
+  /** Kaleng Nonaktif (fisik sudah dikembalikan). */
   nonAssignableCans: number;
   breakdown: Record<string, number>;
   nonActive: number;
@@ -214,28 +214,17 @@ function RegionCard({
   showOfficers: boolean;
   onSelect: (r: RegionSummary) => void;
 }) {
-  // Angka utama mengikuti halaman: penugasan di Assignments, kaleng di Kaleng.
-  // Bar progres ikut halaman yang sama supaya tidak ada dua angka "64" yang
-  // berarti berbeda dalam satu kartu.
   const isAssignments = page === 'assignments';
-  // Halaman Assignments menjawab "apa yang belum ditugaskan", jadi angka
-  // utama dan progresnya memakai kaleng assignable — aturan yang sama dengan
-  // bulk-branch, bukan total kaleng mentah.
+  // Satu definisi tugas: Aktif dan Masa jeda sama-sama taskable.
   const assignable = region.assignableCans ?? region.total;
   const assignedAssignable = region.assignedAssignableCans ?? region.assigned;
   const unassignedAssignable = region.unassignedAssignableCans ?? region.unassigned;
-  const headline = isAssignments ? unassignedAssignable : region.total;
-  const barPct = isAssignments
-    ? assignable === 0
-      ? 0
-      : Math.round((assignedAssignable / assignable) * 100)
-    : region.total === 0
-      ? 0
-      : Math.round((region.assigned / region.total) * 100);
-  const barLabel = isAssignments ? 'coverage penugasan' : 'ditugaskan';
-  const barValue = isAssignments
-    ? `${assignedAssignable}/${assignable}`
-    : `${region.assigned}/${region.total}`;
+  const headline = unassignedAssignable;
+  const barPct = assignable === 0
+    ? 0
+    : Math.round((assignedAssignable / assignable) * 100);
+  const barLabel = isAssignments ? 'coverage penugasan' : 'cakupan tugas';
+  const barValue = `${assignedAssignable}/${assignable}`;
 
   return (
     <button
@@ -265,9 +254,11 @@ function RegionCard({
           </p>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
-          <div className="px-2.5 h-7 flex items-center bg-[#EAD19B]/10 rounded-lg">
-            <span className="text-[11px] font-black text-[#EAD19B]">{headline}</span>
-          </div>
+          {isAssignments && (
+            <div className="px-2.5 h-7 flex items-center bg-[#EAD19B]/10 rounded-lg">
+              <span className="text-[11px] font-black text-[#EAD19B]">{headline}</span>
+            </div>
+          )}
           <ChevronRight
             size={16}
             className={`text-[#F4F1EA]/30 transition-transform ${active ? 'rotate-90' : ''}`}
@@ -289,26 +280,21 @@ function RegionCard({
       </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-bold uppercase tracking-tight">
-        <span className="text-[#F4F1EA]/40">
-          {isAssignments ? 'dapat ditugaskan' : 'penugasan'}{' '}
-          <span className="text-[#F4F1EA]/80">
-            {isAssignments ? assignable : region.assignmentTotal}
-          </span>
-        </span>
-        <span className="text-[#F4F1EA]/40">
-          belum{' '}
-          <span className="text-[#F4F1EA]/80">
-            {isAssignments ? unassignedAssignable : region.unassigned}
-          </span>
-        </span>
-        {isAssignments && (region.nonAssignableCans ?? 0) > 0 && (
-          <span className="text-[#F4F1EA]/40">
-            non-aktif <span className="text-[#DE6F4A]">{region.nonAssignableCans}</span>
-          </span>
+        {isAssignments && (
+          <>
+            <span className="text-[#F4F1EA]/40">
+              dapat ditugaskan{' '}
+              <span className="text-[#F4F1EA]/80">{assignable}</span>
+            </span>
+            <span className="text-[#F4F1EA]/40">
+              belum{' '}
+              <span className="text-[#F4F1EA]/80">{unassignedAssignable}</span>
+            </span>
+          </>
         )}
-        {!isAssignments && region.nonActive > 0 && (
+        {(region.nonAssignableCans ?? 0) > 0 && (
           <span className="text-[#F4F1EA]/40">
-            non-aktif <span className="text-[#DE6F4A]">{region.nonActive}</span>
+            nonaktif <span className="text-[#DE6F4A]">{region.nonAssignableCans}</span>
           </span>
         )}
         {region.uncollected > 0 && (

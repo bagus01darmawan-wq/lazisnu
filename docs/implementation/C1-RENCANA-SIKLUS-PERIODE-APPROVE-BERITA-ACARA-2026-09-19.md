@@ -89,7 +89,7 @@ Alur yang disepakati ("benar"):
 
 1. Tgl 20: Staf Pengumpulan tekan **Generate Penugasan** → `POST /scheduler/generate-tasks {year, month}` (masih manual sekarang — `scheduler.ts:50-73`, perlu guard role baru + jadwal otomatis).
 2. Tiap PPK dapat **Daftar Tugas** di aplikasi: kaleng mana, pemilik, alamat, wilayahnya (pengganti "ayo penjemputan di grup WA").
-3. Push notification + fallback WA otomatis sebagai cadangan, bukan perintah utama.
+3. Notifikasi staf melalui push aplikasi saja; tidak menggunakan WhatsApp sebagai cadangan.
 4. 20–27–9: Staf Pengumpulan pantau dashboard `x/y selesai, sisa ACTIVE` per PPK; PPK lihat countdown.
 5. Pembagian hari internal (mis. PPK A Senin, PPK B Selasa) tetap kesepakatan lisan — sistem tidak melarang, selama dalam jendela yang sama.
 
@@ -374,7 +374,7 @@ Pola disepakati: draft dibaca sebagai teks → co-sign bergantian di HP bendahar
 | 19 | Approve draft dobel | Tombol mati setelah 1 approve, tidak duplikat (§14.12) |
 | 20 | Staf tekan FINAL/Kunci | 403 + `activity_logs` (§14.13) |
 | 21 | Unduh PDF setelah reopen + FINAL ulang | V1 utuh hash sama, V2 beda terverifikasi (§14.8–14.9) |
-| 22 | Beban generate penuh + notif massal | Tanpa timeout; WA gagal → DLQ, tidak gagalkan generate (§14.10/14.15) |
+| 22 | Beban generate penuh + notif massal | Tanpa timeout; kegagalan push tidak menggagalkan generate (§14.10/14.15) |
 
 ---
 
@@ -417,7 +417,7 @@ Keputusan pemilik produk atas 5 poin prioritas C-1/C-2 (menutup celah "jemputan 
 
 14. **ROLLOUT C-11 (DIKUNCI 20 Sep 2026).** Berlaku 10 Okt (kunci keras pertama); Sept jalan aturan lama s/d 9 Okt. Data Juli/Agu dibiarkan tanpa BA (historis pra-sistem). 20 Sep–9 Okt dual-run (laporan lama tetap dibuka, baru dibentuk). Go/no-go: tidak ada uang hilang + MWC bisa tarik FINAL. Ada saklar balik + operator migrasi ditunjuk.
 
-15. **NOTIFIKASI C-12 (DIKUNCI 20 Sep 2026).** Push ke app (akun login, `fcmToken`) dulu, gagal/tak dibaca → fallback WA otomatis (antrean + retry + DLQ, tidak menggagalkan tugas). Wajib 7: (1) tugas digenerate → PPK+Staf; (2) minta approve draft → Staf, eskalasi 24 jam → bendahara/sekretaris; (3) pengingat H-3 + mendekati kunci; (4) FINAL → tingkat atas; (5) reopen + alasan → terdampak; (6) selisih >10rb → Admin+MWC; (7) BA siap unduh. Template + penerima rinci saat koding.
+15. **NOTIFIKASI C-12 (DIREVISI 3 Des 2026).** Notifikasi staf hanya melalui push aplikasi (`fcmToken`), tanpa pengiriman WhatsApp ketika gagal atau token tidak tersedia; kegagalan tidak menggagalkan tugas. Wajib 7: (1) tugas digenerate → PPK+Staf; (2) minta approve draft → Staf, eskalasi 24 jam → bendahara/sekretaris; (3) pengingat H-3 + mendekati kunci; (4) FINAL → tingkat atas; (5) reopen + alasan → terdampak; (6) selisih >10rb → Admin+MWC; (7) BA siap unduh. Template + penerima rinci saat koding.
 
 16. **DAMPAK DOKUMEN (D-1…D-5).** B1 → DIREVISI oleh C1 §5 + §14.1–14.4 (jangan Opsi A saja; trigger 1 Okt di B1 §8 tidak berlaku, irama 20/27/10). Checklist staging (`checklist-uji-mobile-staging-2026-09-18.md:11,27,54,74`) + API doc (`API_DOCUMENTATION.md:199,229` + kode baru) + kontrak metrik (`dasar-perbaikan-metrik-tugas-mobile-2026-09-13.md` §4.3/§7 basis assignment) + `errorCatalog.ts` + `ScanScreen.tsx:33-40` wajib ikut direvisi saat koding. `canService.ts` + `overviewService.ts` masuk peta §11.
 
@@ -440,7 +440,7 @@ Patokan UI: 1 APK mobile + 1 web, tampil beda per kartu (PPK / Staf Pengumpulan 
 | T8 | Laporan MWC + selisih | §14.5/13 | hanya FINAL, filter `RANTING` vs Program (2 kartu), selisih >10rb wajib alasan, dukung `KOREKSI_ADMIN`/`HP_HILANG`/agregat |
 | T9 | Mobile 1 APK peran | §14.6/13/15 | PPK (tugas/scan/setor/TTD) + Staf (setuju/monitor) + Keuangan (BA/TTD/unduh) + Manager (baca), chip toleransi, countdown, auto-sync + pengingat, push |
 | T10 | Web peran | §14.7/13 | Staf (monitor), Ranting (kunci), MWC (tarik), unduh BA, audit log |
-| T11 | Notifikasi 7 + WA fallback | §14.15 | push→WA, template, retry + DLQ, tidak gagalkan tugas |
+| T11 | Notifikasi staf di aplikasi | §14.15 | push aplikasi, template, tidak gagalkan tugas; tanpa WhatsApp |
 | T12 | Rollout + docs + bersih-bersih | §14.14/16, §12 | dual-run s/d 9 Okt, saklar balik, B1/checklist/API/metrik direvisi, 22 uji lulus, `collectedAt` legacy → assignment |
 
 Urutan: T0 → T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 → T9 → T10 → T11 → T12.

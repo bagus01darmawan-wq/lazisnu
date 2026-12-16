@@ -1,17 +1,17 @@
 // Firebase Cloud Messaging (FCM) Service
 // Mengirim push notification ke device petugas
 
+import { cert, getApps, initializeApp } from 'firebase-admin/app';
+import { getMessaging, type Messaging } from 'firebase-admin/messaging';
 import { config } from '../config/env';
 import { getErrorMessage } from '../utils/error-guards';
 
-let firebaseAdmin: any = null;
+const FCM_APP_NAME = 'lazisnu-fcm';
+let firebaseMessaging: Messaging | null = null;
 
-/**
- * Inisialisasi Firebase Admin SDK dengan graceful fallback
- * jika credential tidak dikonfigurasi.
- */
-function getFirebaseApp() {
-  if (firebaseAdmin) return firebaseAdmin;
+/** Use Firebase Admin's modular API; initialization is still lazy. */
+function getFirebaseMessaging(): Messaging | null {
+  if (firebaseMessaging) return firebaseMessaging;
 
   if (!config.FIREBASE_PROJECT_ID || !config.FIREBASE_PRIVATE_KEY || !config.FIREBASE_CLIENT_EMAIL) {
     console.warn('⚠️ [FCM] Firebase credentials tidak dikonfigurasi. Push notification dinonaktifkan.');
@@ -19,21 +19,18 @@ function getFirebaseApp() {
   }
 
   try {
-    const admin = require('firebase-admin');
-    if (!admin.apps.length) {
-      admin.initializeApp({
-        credential: admin.credential.cert({
-          projectId: config.FIREBASE_PROJECT_ID,
-          privateKey: config.FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n'),
-          clientEmail: config.FIREBASE_CLIENT_EMAIL,
-        }),
-      });
-    }
-    firebaseAdmin = admin;
+    const app = getApps().find((entry) => entry.name === FCM_APP_NAME) ?? initializeApp({
+      credential: cert({
+        projectId: config.FIREBASE_PROJECT_ID,
+        privateKey: config.FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n'),
+        clientEmail: config.FIREBASE_CLIENT_EMAIL,
+      }),
+    }, FCM_APP_NAME);
+    firebaseMessaging = getMessaging(app);
     console.log('✅ [FCM] Firebase Admin SDK berhasil diinisialisasi.');
-    return admin;
-  } catch (err) {
-    console.error('❌ [FCM] Gagal inisialisasi Firebase:', err);
+    return firebaseMessaging;
+  } catch {
+    console.error('❌ [FCM] Gagal inisialisasi Firebase.');
     return null;
   }
 }
@@ -47,8 +44,8 @@ export async function sendFCMToDevice(params: {
   body: string;
   data?: Record<string, string>;
 }): Promise<{ success: boolean; messageId?: string; error?: string }> {
-  const admin = getFirebaseApp();
-  if (!admin) {
+  const messaging = getFirebaseMessaging();
+  if (!messaging) {
     return { success: false, error: 'FCM tidak dikonfigurasi' };
   }
 
@@ -69,7 +66,7 @@ export async function sendFCMToDevice(params: {
       },
     };
 
-    const messageId = await admin.messaging().send(message);
+    const messageId = await messaging.send(message);
     return { success: true, messageId };
   } catch (err: unknown) {
     const message = getErrorMessage(err, 'Gagal kirim notifikasi');

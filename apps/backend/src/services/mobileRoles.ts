@@ -11,7 +11,7 @@
  */
 import { db } from '../config/database';
 import * as schema from '../database/schema';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import { Errors } from '../utils/errorCatalog';
 import { insertActivityLog } from './auditLogService';
 import {
@@ -61,18 +61,29 @@ export function getPeriodInfo(year: number, month: number, now: Date = new Date(
   };
 }
 
-/** Simpan fcm_token milik sendiri (token milik sesi login — tanpa userId body). */
-export async function saveDeviceToken(userId: string, fcmToken: string): Promise<{ saved: boolean }> {
+function normalizeDeviceToken(fcmToken: string): string {
   const token = (fcmToken ?? '').trim();
   if (token.length < 1 || token.length > 255) {
     throw Errors.VALIDATION_ERROR('fcm_token wajib 1–255 karakter.');
   }
-  const updated = await db
-    .update(schema.users)
-    .set({ fcmToken: token, updatedAt: new Date() })
-    .where(eq(schema.users.id, userId))
-    .returning({ id: schema.users.id });
-  if (updated.length === 0) throw Errors.VALIDATION_ERROR('Pengguna tidak ditemukan');
+  return token;
+}
+
+/** Claim the installation for the authenticated account, not for a user in the body. */
+export async function saveDeviceToken(userId: string, fcmToken: string): Promise<{ saved: boolean }> {
+  const token = normalizeDeviceToken(fcmToken);
+  await db.transaction(async (tx) => {
+    // Serialize concurrent claims for the same token. The database index
+    // enforces the invariant even outside this API.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(48180, hashtext(${token}))`);
+    const now = new Date();
+    await tx.update(schema.users).set({ fcmToken: null, updatedAt: now })
+      .where(and(eq(schema.users.fcmToken, token), ne(schema.users.id, userId)));
+    const updated = await tx.update(schema.users).set({ fcmToken: token, updatedAt: now })
+      .where(and(eq(schema.users.id, userId), eq(schema.users.isActive, true)))
+      .returning({ id: schema.users.id });
+    if (updated.length === 0) throw Errors.VALIDATION_ERROR('Pengguna aktif tidak ditemukan');
+  });
   // K3 (review-T9): jejak audit agar T11 mudah menelusur token yang dipakai.
   try {
     await insertActivityLog({
@@ -90,6 +101,15 @@ export async function saveDeviceToken(userId: string, fcmToken: string): Promise
     // Audit tak boleh menggagalkan simpan yang sah.
   }
   return { saved: true };
+}
+
+/** A delayed logout cannot unbind another account or a newer token. */
+export async function removeDeviceToken(userId: string, fcmToken: string): Promise<{ removed: boolean }> {
+  const token = normalizeDeviceToken(fcmToken);
+  const removed = await db.update(schema.users).set({ fcmToken: null, updatedAt: new Date() })
+    .where(and(eq(schema.users.id, userId), eq(schema.users.fcmToken, token)))
+    .returning({ id: schema.users.id });
+  return { removed: removed.length === 1 };
 }
 
 export interface StafSummary {
@@ -285,6 +305,61 @@ export async function getKeuanganInbox(
   } else if (!actor.districtId) {
     throw Errors.FORBIDDEN_SCOPE('Akun keuangan tanpa scope ranting/distrik');
   }
+
+  return { period: periodKey(year, month), items };
+}
+
+export interface KeuanganHistoryItem {
+  id: string;
+  period: string;
+  period_year: number;
+  period_month: number;
+  officer_name: string | null;
+}
+
+/**
+ * Arsip Bendahara Ranting: BA PPK berstatus FINAL pada satu periode —
+ * satu baris per PPK di rantingnya. Dipakai kartu "Riwayat Berita Acara"
+ * untuk unduh PDF; antrean kerja tetap di getKeuanganInbox.
+ */
+export async function getKeuanganHistory(
+  actor: SubmissionActor,
+  year: number,
+  month: number,
+): Promise<{ period: string; items: KeuanganHistoryItem[] }> {
+  if (actor.role !== 'STAF_KEUANGAN') {
+    throw Errors.FORBIDDEN('Hanya Bendahara/Sekretaris');
+  }
+  try {
+    buildPeriodBoundaries(year, month);
+  } catch {
+    throw Errors.VALIDATION_ERROR('Periode tidak valid (year 2020–2100, month 1–12).');
+  }
+  if (!actor.branchId) {
+    throw Errors.FORBIDDEN_SCOPE('Akun keuangan tanpa scope ranting/distrik');
+  }
+
+  const subs = await db.query.ppkSubmissions.findMany({
+    where: and(
+      eq(schema.ppkSubmissions.branchId, actor.branchId),
+      eq(schema.ppkSubmissions.periodYear, year),
+      eq(schema.ppkSubmissions.periodMonth, month),
+      eq(schema.ppkSubmissions.status, 'FINAL'),
+    ),
+    with: {
+      officer: { columns: { fullName: true } },
+    },
+  });
+
+  const items = subs
+    .map(s => ({
+      id: s.id,
+      period: periodKey(year, month),
+      period_year: year,
+      period_month: month,
+      officer_name: s.officer?.fullName ?? null,
+    }))
+    .sort((a, b) => (a.officer_name ?? '').localeCompare(b.officer_name ?? '', 'id'));
 
   return { period: periodKey(year, month), items };
 }

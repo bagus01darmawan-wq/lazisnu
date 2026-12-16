@@ -83,6 +83,16 @@ export const SyncIssuesSheet: React.FC<SyncIssuesSheetProps> = ({visible, onClos
 
     // ── Koreksi menunggu kirim ──
     for (const corr of correctionQueue.getQueue()) {
+      if (corr.target_kind === 'visit') {
+        pending.push({
+          key: `cq-${corr.correction_id}`,
+          title: 'Koreksi Kosong historis',
+          meta: `${formatCurrency(corr.nominal_lama)} → ${formatCurrency(corr.nominal_baru)} · ${formatDate(corr.created_at)}`,
+          body: 'Koreksi hasil Kosong belum terkirim — aman tersimpan di perangkat. Terkirim otomatis saat internet tersedia.',
+          tone: 'pending',
+        });
+        continue;
+      }
       const col = findCollection(corr.collection_id);
       pending.push({
         key: `cq-${corr.correction_id}`,
@@ -95,7 +105,7 @@ export const SyncIssuesSheet: React.FC<SyncIssuesSheetProps> = ({visible, onClos
 
     // ── Aksi offline menunggu kirim (skip tugas / kunjungan NON_AKTIF) ──
     for (const action of actionQueue.getQueue()) {
-      const label = action.kind === 'SKIP' ? 'Tandai Tidak Dijemput' : 'Kunjungan Kaleng';
+      const label = action.kind === 'SKIP' ? 'Tandai Tidak Dijemput' : 'Tindakan Kaleng';
       const attempts = action.retry_attempts || 0;
       pending.push({
         key: `ap-${action.offline_id}`,
@@ -170,6 +180,17 @@ export const SyncIssuesSheet: React.FC<SyncIssuesSheetProps> = ({visible, onClos
 
     // ── Koreksi ditolak server ──
     for (const corr of correctionQueue.getFailedPermanent()) {
+      if (corr.target_kind === 'visit') {
+        const reason = corr.error_message || 'Koreksi ditolak server.';
+        failed.push({
+          key: `rq-${corr.correction_id}`,
+          title: 'Koreksi Kosong historis',
+          meta: `${formatCurrency(corr.nominal_lama)} → ${formatCurrency(corr.nominal_baru)} · ${formatDate(corr.created_at)}`,
+          body: `${reason} Koreksi ulang bila masih perlu — atau periksa dengan admin bila pesan menyebut rekonsiliasi.`,
+          tone: 'failed',
+        });
+        continue;
+      }
       const col = findCollection(corr.collection_id);
       const reason = corr.error_message || 'Koreksi ditolak server.';
       failed.push({
@@ -183,8 +204,21 @@ export const SyncIssuesSheet: React.FC<SyncIssuesSheetProps> = ({visible, onClos
             label: 'Buang Catatan',
             danger: true,
             onPress: () => {
-              correctionQueue.removeFromFailedPermanent([corr.correction_id]);
-              setRefreshKey(k => k + 1);
+              Alert.alert(
+                'Buang Catatan?',
+                'Periksa nominal terakhir di riwayat terlebih dahulu. Catatan ini hanya dihapus dari perangkat dan tidak mengubah data server.',
+                [
+                  {text: 'Batal', style: 'cancel'},
+                  {
+                    text: 'Ya, Buang',
+                    style: 'destructive',
+                    onPress: () => {
+                      correctionQueue.removeFromFailedPermanent([corr.correction_id]);
+                      setRefreshKey(k => k + 1);
+                    },
+                  },
+                ],
+              );
             },
           },
         ],
@@ -193,7 +227,7 @@ export const SyncIssuesSheet: React.FC<SyncIssuesSheetProps> = ({visible, onClos
 
     // ── Aksi ditolak server / retry habis ──
     for (const action of actionQueue.getFailedPermanent()) {
-      const label = action.kind === 'SKIP' ? 'Tandai Tidak Dijemput' : 'Kunjungan Kaleng';
+      const label = action.kind === 'SKIP' ? 'Tandai Tidak Dijemput' : 'Tindakan Kaleng';
       const reason = action.error_message || 'Server menolak aksi ini.';
       failed.push({
         key: `af-${action.offline_id}`,
@@ -386,7 +420,7 @@ export const SyncIssuesSheet: React.FC<SyncIssuesSheetProps> = ({visible, onClos
             </View>
           )}
 
-          {total > 0 && (
+          {issues.pending.length > 0 && (
             <View style={styles.footer}>
               <AppButton
                 label={'Kirim Semua Sekarang'}

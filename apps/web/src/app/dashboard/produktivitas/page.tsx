@@ -11,7 +11,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight, UserCheck, Users } from 'lucide-r
 import type { ApiResponse } from '@lazisnu/shared-types';
 import { MONTH_NAMES_ID } from '@/components/overview/format';
 
-/** Baris produktivitas di sisi web (camelCase — hasil normalisasi caseConverter). */
+/** Data produktivitas per PPK (camelCase — hasil normalisasi caseConverter). */
 interface ProductivityOfficerRow {
   officerId: string;
   fullName: string;
@@ -19,9 +19,21 @@ interface ProductivityOfficerRow {
   branchId: string;
   branchName: string;
   assigned: number;
-  collected: number;
-  filled: number;
-  uncollected: number;
+  berisi: number;
+  kosong: number;
+  dikembalikan: number;
+  tidakDijemput: number;
+  belumSelesai: number;
+}
+
+function hasUnifiedProductivityMetrics(value: unknown): value is ProductivityOfficerRow[] {
+  if (!Array.isArray(value)) return false;
+  return value.every((item) => {
+    if (typeof item !== 'object' || item === null) return false;
+    const officer = item as Record<string, unknown>;
+    return ['assigned', 'berisi', 'kosong', 'dikembalikan', 'tidakDijemput', 'belumSelesai']
+      .every((field) => typeof officer[field] === 'number');
+  });
 }
 
 interface ProductivityOfficersView {
@@ -64,6 +76,7 @@ export default function ProduktivitasPage({
 
   const [data, setData] = React.useState<ProductivityOfficerRow[]>([]);
   const [scopeName, setScopeName] = React.useState('');
+  const [dataError, setDataError] = React.useState('');
   const [loading, setLoading] = React.useState(true);
   const [currentPage, setCurrentPage] = React.useState(1);
   const [pageSize] = React.useState(20);
@@ -78,11 +91,17 @@ export default function ProduktivitasPage({
         if (branchId) params.set('branch_id', branchId);
         const res = (await api.get(`/admin/productivity/officers?${params.toString()}`)) as unknown as ApiResponse<ProductivityOfficersView>;
         if (!cancelled && res.success && res.data) {
-          setData(res.data.officers);
           setScopeName(res.data.scope.branchName ?? 'Seluruh ranting kecamatan');
+          if (!hasUnifiedProductivityMetrics(res.data.officers)) {
+            setData([]);
+            setDataError('Rincian produktivitas belum tersedia dari backend. Backend perlu diperbarui untuk menampilkan tabel ini.');
+            return;
+          }
+          setData(res.data.officers);
+          setDataError('');
         }
       } catch {
-        // error ditampilkan sebagai tabel kosong
+        if (!cancelled) setDataError('Data produktivitas tidak dapat dimuat. Coba lagi nanti.');
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -93,17 +112,17 @@ export default function ProduktivitasPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const columns: ColumnDef<ProductivityOfficerRow>[] = [
+  const columns: ColumnDef<ProductivityOfficerRow, unknown>[] = [
     {
       accessorKey: 'fullName',
       header: () => (
         <div className="flex items-center gap-1.5">
           <UserCheck size={12} className="text-[#EAD19B]" />
-          <span>Petugas</span>
+          <span>PPK</span>
         </div>
       ),
       cell: ({ row }) => (
-        <div className="flex flex-col">
+        <div className="flex flex-col min-w-[150px]">
           <span className="font-bold text-[#F4F1EA]">{row.original.fullName}</span>
           <span className="text-[10px] text-[#F4F1EA]/40 font-bold uppercase tracking-widest mt-0.5">
             {row.original.employeeCode} • {row.original.branchName}
@@ -113,23 +132,39 @@ export default function ProduktivitasPage({
     },
     {
       accessorKey: 'assigned',
-      header: 'Ditugaskan',
+      header: 'Target',
+      enableSorting: false,
       cell: ({ row }) => <span className="text-xs font-black text-[#F4F1EA]">{row.original.assigned}</span>,
     },
     {
-      accessorKey: 'collected',
-      header: 'Dijemput',
-      cell: ({ row }) => <span className="text-xs font-black text-[#F4F1EA]">{row.original.collected}</span>,
+      accessorKey: 'berisi',
+      header: 'Berisi',
+      enableSorting: false,
+      cell: ({ row }) => <span className="text-xs font-black text-[#1F8243]">{row.original.berisi}</span>,
     },
     {
-      accessorKey: 'filled',
-      header: 'Terisi',
-      cell: ({ row }) => <span className="text-xs font-black text-[#1F8243]">{row.original.filled}</span>,
+      accessorKey: 'kosong',
+      header: 'Kosong',
+      enableSorting: false,
+      cell: ({ row }) => <span className="text-xs font-black text-[#F4F1EA]">{row.original.kosong}</span>,
     },
     {
-      accessorKey: 'uncollected',
-      header: 'Tak dijemput',
-      cell: ({ row }) => <span className="text-xs font-black text-[#DE6F4A]">{row.original.uncollected}</span>,
+      accessorKey: 'dikembalikan',
+      header: 'Dikembalikan',
+      enableSorting: false,
+      cell: ({ row }) => <span className="text-xs font-black text-[#F4F1EA]">{row.original.dikembalikan}</span>,
+    },
+    {
+      accessorKey: 'tidakDijemput',
+      header: 'Tidak Dijemput',
+      enableSorting: false,
+      cell: ({ row }) => <span className="text-xs font-black text-[#DE6F4A]">{row.original.tidakDijemput}</span>,
+    },
+    {
+      accessorKey: 'belumSelesai',
+      header: 'Belum Selesai',
+      enableSorting: false,
+      cell: ({ row }) => <span className="text-xs font-black text-[#EAD19B]">{row.original.belumSelesai}</span>,
     },
   ];
 
@@ -159,59 +194,75 @@ export default function ProduktivitasPage({
       </div>
 
       <Card variant="glass" className="p-0 border-white/5 shadow-2xl overflow-hidden w-full max-w-full">
-        <div className="overflow-x-auto w-full custom-scrollbar">
-          <div className="min-w-[800px] w-full">
-            <Table columns={columns} data={page} loading={loading} variant="glass" />
+        {dataError ? (
+          <div role="alert" className="px-6 py-10 text-center text-sm font-medium text-[#F4F1EA]/70">
+            {dataError}
           </div>
-        </div>
-
-        {!loading && data.length > 0 && (
-          <div className="px-6 py-5 bg-white/5 border-t border-white/5 flex flex-col md:flex-row items-center justify-between gap-4">
-            <div className="flex items-center gap-2 bg-white/5 p-1 rounded-2xl border border-white/10 shadow-sm px-4 h-10">
-              <span className="text-[10px] font-bold text-[#F4F1EA]/40 uppercase tracking-tight">Menampilkan</span>
-              <div className="min-w-[24px] h-6 px-1.5 flex items-center justify-center bg-[#EAD19B]/10 rounded-lg">
-                <span className="text-xs font-black text-[#EAD19B]">{page.length}</span>
-              </div>
-              <span className="text-[10px] font-bold text-[#F4F1EA]/40 uppercase tracking-tight">dari</span>
-              <div className="min-w-[32px] h-6 px-1.5 flex items-center justify-center bg-[#F4F1EA]/5 rounded-lg border border-white/10">
-                <span className="text-xs font-black text-[#F4F1EA]">{data.length}</span>
-              </div>
-              <span className="text-[10px] font-bold text-[#F4F1EA]/40 uppercase tracking-tight ml-1">Petugas</span>
-            </div>
-
-            <div className="flex items-center gap-1 bg-white/5 p-1 rounded-2xl border border-white/10 shadow-sm">
-              <div className="px-4 flex items-center gap-1.5 min-w-[140px] justify-center">
-                <span className="text-[10px] font-bold text-[#F4F1EA]/40 uppercase tracking-tight">Halaman</span>
-                <div className="w-6 h-6 flex items-center justify-center bg-[#EAD19B]/10 rounded-lg">
-                  <span className="text-xs font-black text-[#EAD19B]">{currentPage}</span>
-                </div>
-                <span className="text-[10px] font-bold text-[#F4F1EA]/40 uppercase tracking-tight">dari</span>
-                <div className="min-w-[24px] h-6 px-1.5 flex items-center justify-center bg-[#F4F1EA]/5 rounded-lg border border-white/10">
-                  <span className="text-xs font-black text-[#F4F1EA]">{totalPages}</span>
-                </div>
-              </div>
-              <div className="flex items-center gap-1 pl-2 border-l border-white/5">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={currentPage === 1}
-                  onClick={() => setCurrentPage((p) => p - 1)}
-                  className="w-10 h-10 p-0 rounded-xl hover:bg-white/10 text-[#F4F1EA] transition-colors disabled:opacity-10"
-                >
-                  <ChevronLeft size={16} strokeWidth={3} />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={currentPage >= totalPages}
-                  onClick={() => setCurrentPage((p) => p + 1)}
-                  className="w-10 h-10 p-0 rounded-xl hover:bg-white/10 text-[#F4F1EA] transition-colors disabled:opacity-10"
-                >
-                  <ChevronRight size={16} strokeWidth={3} />
-                </Button>
+        ) : (
+          <>
+            <div className="overflow-x-auto w-full custom-scrollbar">
+              <div className="min-w-[980px] w-full">
+                <Table
+                  columns={columns}
+                  data={page}
+                  loading={loading}
+                  variant="glass"
+                />
               </div>
             </div>
-          </div>
+            <p className="px-4 md:px-6 py-3 text-[11px] text-[#F4F1EA]/50 border-t border-white/5">
+              Ditugaskan mengikuti PPK penerima tugas; hasil mengikuti PPK pelaksana.
+            </p>
+
+            {!loading && data.length > 0 && (
+              <div className="px-6 py-5 bg-white/5 border-t border-white/5 flex flex-col md:flex-row items-center justify-between gap-4">
+                <div className="flex items-center gap-2 bg-white/5 p-1 rounded-2xl border border-white/10 shadow-sm px-4 h-10">
+                  <span className="text-[10px] font-bold text-[#F4F1EA]/40 uppercase tracking-tight">Menampilkan</span>
+                  <div className="min-w-[24px] h-6 px-1.5 flex items-center justify-center bg-[#EAD19B]/10 rounded-lg">
+                    <span className="text-xs font-black text-[#EAD19B]">{page.length}</span>
+                  </div>
+                  <span className="text-[10px] font-bold text-[#F4F1EA]/40 uppercase tracking-tight">dari</span>
+                  <div className="min-w-[32px] h-6 px-1.5 flex items-center justify-center bg-[#F4F1EA]/5 rounded-lg border border-white/10">
+                    <span className="text-xs font-black text-[#F4F1EA]">{data.length}</span>
+                  </div>
+                  <span className="text-[10px] font-bold text-[#F4F1EA]/40 uppercase tracking-tight ml-1">Petugas</span>
+                </div>
+
+                <div className="flex items-center gap-1 bg-white/5 p-1 rounded-2xl border border-white/10 shadow-sm">
+                  <div className="px-4 flex items-center gap-1.5 min-w-[140px] justify-center">
+                    <span className="text-[10px] font-bold text-[#F4F1EA]/40 uppercase tracking-tight">Halaman</span>
+                    <div className="w-6 h-6 flex items-center justify-center bg-[#EAD19B]/10 rounded-lg">
+                      <span className="text-xs font-black text-[#EAD19B]">{currentPage}</span>
+                    </div>
+                    <span className="text-[10px] font-bold text-[#F4F1EA]/40 uppercase tracking-tight">dari</span>
+                    <div className="min-w-[24px] h-6 px-1.5 flex items-center justify-center bg-[#F4F1EA]/5 rounded-lg border border-white/10">
+                      <span className="text-xs font-black text-[#F4F1EA]">{totalPages}</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 pl-2 border-l border-white/5">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={currentPage === 1}
+                      onClick={() => setCurrentPage((p) => p - 1)}
+                      className="w-10 h-10 p-0 rounded-xl hover:bg-white/10 text-[#F4F1EA] transition-colors disabled:opacity-10"
+                    >
+                      <ChevronLeft size={16} strokeWidth={3} />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={currentPage >= totalPages}
+                      onClick={() => setCurrentPage((p) => p + 1)}
+                      className="w-10 h-10 p-0 rounded-xl hover:bg-white/10 text-[#F4F1EA] transition-colors disabled:opacity-10"
+                    >
+                      <ChevronRight size={16} strokeWidth={3} />
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
         )}
       </Card>
     </div>

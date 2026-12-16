@@ -7,7 +7,7 @@ export type RootStackParamList = {
   Login: undefined;
   OTP: {phone: string};
   Main: NavigatorScreenParams<MainTabParamList> | undefined;
-  Collection: {task: Task};
+  Collection: {task: Task; initialOutcome?: 'BERISI' | 'KOSONG'};
   TaskDetail: {task: Task};
   RangeStats: undefined;
   // C1-T9: setoran PPK (status/TTD/BA/riwayat versi) via stack (stabil tab PPK).

@@ -178,7 +178,7 @@
         "dukuh_name": "BOJONGIRENG",
         "rt": "001",
         "rw": "002",
-        "owner_phone": "081234567890",
+        "owner_whatsapp": "081234567890",
         "latitude": -6.200000,
         "longitude": 106.820000,
         "status": "ACTIVE",
@@ -218,7 +218,7 @@ mengembalikan detail ketika assignment aktif dimiliki petugas pada periode berja
     "can_id": "can-uuid",
     "qr_code": "LZNU-KC01-00001",
     "owner_name": "Bapak Ahmad",
-    "owner_phone": "081234567890",
+    "owner_whatsapp": "081234567890",
     "owner_address": "Jl. Contoh No. 1",
     "dukuh_name": "BOJONGIRENG",
     "rt": "001",
@@ -554,7 +554,6 @@ pdf_hash, reused }`. Idempoten: versi sama + berkas sudah ada → `reused: true`
 ```json
 {
   "owner_name": "Bapak Ahmad",
-  "owner_phone": "081234567890",
   "owner_address": "Jl. Contoh No. 1",
   "owner_whatsapp": "081234567890",
   "latitude": -6.200000,
@@ -570,7 +569,7 @@ pdf_hash, reused }`. Idempoten: versi sama + berkas sudah ada → `reused: true`
 ```json
 {
   "owner_name": "Bapak Ahmad (Updated)",
-  "owner_phone": "081234567891"
+  "owner_whatsapp": "081234567891"
 }
 ```
 
@@ -904,7 +903,7 @@ TTD (retensi UU 27/2022), body `{ key, reason }`.
 Tombol aktif sejak 27 00:00 bulan berjalan. Hanya `ADMIN_KECAMATAN`
 sedistrik; massal hanya `kind=RANTING` (program MWC/Taqwa dikecualikan).
 `FINAL_NOL` tidak dihitung "sudah lapor" (flag merah UI) — `reported_count`
-= FINAL saja. Notifikasi push/WA = T11 (tiket ini audit + daftar untuk UI).
+= FINAL saja. Notifikasi staf melalui aplikasi = T11 (tiket ini audit + daftar untuk UI).
 
 **Endpoint:** `POST /admin/kunci-periode` — body `{ "year": 2026, "month": 9 }`.
 
@@ -1034,11 +1033,13 @@ PNG ≤ 50KB + consent). `POST /mobile/submissions/:id/sign` (PPK) +
 `countersign` (Bendahara Ranting) dipanggil dari HP. Sesudah BA PPK berstatus
 `FINAL`, periode tuntas; tidak ada lagi tanda tangan BA ranting-ke-MWC.
 
-### 4.18 Notifikasi 7 Event + WA Fallback (C1-T11, §14.15)
+### 4.18 Notifikasi staf melalui aplikasi (C1-T11, §14.15)
 
-Push dulu (FCM per token), gagal/tanpa-token + punya HP → antre WA
-(`send-text`, retry 10x + backoff + DLQ di worker). Tak pernah menggagalkan
-tugas (dispatcher tak melempar; audit best-effort). Template: tugas
+Push FCM per token; tidak ada pengiriman atau antrean WhatsApp untuk staf,
+termasuk ketika push gagal atau token tidak tersedia. Kegagalan dan token
+yang tidak ada tercermin di hasil/audit; pengiriman ulang push dan kotak masuk
+notifikasi yang tahan offline belum dibuktikan. Dispatcher tidak menggagalkan
+tugas dan audit bersifat best-effort. Template: tugas
 digenerate (approve → PPK+Staf), approve diminta (robot → Staf, dedup 20 jam),
 eskalasi (sapu harian → Keuangan), H-3 + mendekati kunci (sapu → PPK ACTIVE),
 PPK FINAL (→ Admin Ranting) + BA siap (→ PPK), reopen (→ PPK + Admin + MWC
@@ -1047,6 +1048,80 @@ bila ranting), selisih besar (→ Admin + MWC), BA ranting siap (→ Admin).
 **Endpoint:** `POST /scheduler/notifikasi-sapu` (kunci internal)
 — body `{ year, month }` (periode disapu; cron harian 07:00 WIB = T12) →
 `{ eskalasi_terkirim, pengingat_h3_terkirim, mendekati_kunci_terkirim }`.
+
+Pada implementasi lokal integrasi gateway yang belum diterapkan di staging,
+`GET /admin/wa/logs` menambahkan `delivery` pada log gateway: `status`
+(`waiting`, `sending`, `submitted`, `server`, `delivered`, `read`, `rejected`,
+`unknown`, `expired`, `cancelled`, atau `blocked`), `checkedAt`, dan `stale`.
+`stale` berarti informasi terbaru dari gateway tidak tersedia; status sebelumnya
+tetap ditampilkan. Log lama tanpa kaitan ke gateway memiliki `delivery: null`.
+`submitted` berarti permintaan pengiriman selesai, belum berarti penerima sudah
+menerima pesan; `server`, `delivered`, dan `read` berasal dari receipt WhatsApp.
+Backend memeriksa gateway hanya untuk ranting pada log yang sudah lolos
+pembatasan akses. Dokumen audit dan runbook operasional diajukan terpisah;
+endpoint dan migrasi ini belum diuji dengan database/gateway staging.
+
+`GET /admin/wa/summary` memakai cakupan yang sama dengan logs (GW-02):
+admin ranting wajib memiliki `branchId` dan admin kecamatan wajib memiliki
+`districtId`; parameter `branch_id` untuk kecamatan harus berada di dalam
+distrik akunnya, selain itu respons `403 FORBIDDEN`. Ringkasannya
+menambahkan `total_delivered` (jumlah `gatewayDeliveryStatus` tersimpan
+`delivered`/`read`), `total_read`, dan `delivery_success_rate`. Field lama
+tetap ada: `total_sent` adalah hitungan status DB `SENT` — termasuk
+`submitted`, ditampilkan UI sebagai “Pengiriman sudah diproses” — dan
+`success_rate` tetap rasio `SENT` dari yang selesai.
+
+Batas kirim ucapan normal adalah `collected_at + 24 jam` (GW-03) —
+waktu penjemputan di HP, bukan waktu sinkronisasi/job — dan dikirim ke
+gateway sebagai `expires_at` absolut yang sama pada setiap retry. Bila
+batas itu sudah lewat saat notifikasi disiapkan, barisnya ditandai
+`expired`/`FAILED` dan tidak dikirim; transaksi koleksi tetap tersimpan.
+Pesan koreksi/resubmit memakai waktu koreksi dicatat di HP
+(`corrected_at`) sebagai dasar batasnya (GW-05).
+
+Tujuan pesan dibekukan sebagai snapshot penerima pada baris
+penjemputan/koreksi saat transaksi dibuat (GW-06,
+`recipient_phone_snapshot`/`recipient_name_snapshot`): pengirim pertama
+dan rekonsiliasi memakai snapshot itu — bukan profil kaleng terkini —
+sedangkan baris koreksi membekukan profil terkini pada saat koreksi
+dibuat. Snapshot kosong berarti pesan peristiwa itu sengaja tidak
+dikirim dan tidak dihidupkan kembali oleh perbaikan profil kemudian
+hari.
+
+**GW-11 — kirim ulang manual dinonaktifkan:** `POST /admin/wa/retry/:id`
+tetap dikenali untuk klien lama, tetapi bagi `ADMIN_KECAMATAN` selalu membalas
+`410 WA_MANUAL_RETRY_DISABLED` tanpa membaca atau menjadwalkan ulang job.
+Permintaan tanpa autentikasi atau dari peran lain tetap ditolak. Pengiriman
+dan percobaan ulang otomatis oleh worker/gateway tidak melalui endpoint ini.
+Pada **draf lokal GW-11** yang belum digabung/deploy, `GET /admin/wa/failed`
+dan `POST /admin/wa/flush-failed` hanya dapat dipakai admin kecamatan dengan
+penetapan kecamatan. Keduanya membatasi job pada ranting kecamatan tersebut;
+job tanpa ranting yang jelas tidak ditampilkan/dihapus. Pembersihan merespons
+`removed`, `skipped`, dan `truncated`; job khusus/terkunci dilewati dan batas
+pemindaian/penghapusan dapat membuat hasil belum lengkap.
+
+`GET /admin/wa/missing` adalah daftar **baca saja**, berhalaman (`page`,
+`limit`, dan `branch_id` opsional) dan dibatasi wilayah seperti logs. Daftar
+berisi transaksi terbaru tanpa baris `collection_receipt` dalam tiga bulan,
+beserta `reason`: `zero_amount`, `invalid_phone`, `expired`, atau `no_record`.
+Ketiadaan baris bukan bukti job tidak ada. Endpoint tidak membuat/mengirim
+pesan. Pembacaan gateway dan status berhenti untuk log yang berwenang
+menambahkan `terminal_status`, `had_unknown`, `late_submitted`, `attempts`,
+`persistence_failed`, dan `recipient_stopped`; `null` pada status berhenti
+berarti belum diketahui, bukan aktif.
+
+Draf lokal menambahkan sinkronisasi metadata berkala pada
+`POST /scheduler/rekonsiliasi-whatsapp` (selama bukan `dry_run`) dan endpoint
+khusus `POST /scheduler/retensi-whatsapp` (`dry_run` dan `limit` opsional;
+bawaan endpoint khusus adalah `dry_run: true`). Penghapusan retensi hanya
+berjalan bila `WA_MONITOR_RETENTION_ENABLED=true`; selain itu permintaan
+penghapusan ditolak `503 WA_RETENTION_DISABLED`, sedangkan mode hitung tetap
+tersedia. Gateway juga menyerahkan arsip metadata minimal (tanpa teks atau
+nomor) ke `POST /v1/internal/whatsapp-gateway/history-sync` sebelum memangkas
+riwayat 60 hari, dan pengakuan terikat versi snapshot agar hasil terlambat
+tidak hilang. Pada laporan/ekspor, `NO_RECORD` berarti belum ada catatan yang
+tersedia, sedangkan `HISTORY_UNAVAILABLE` dipakai untuk transaksi lama tanpa
+catatan; keduanya bukan bukti pesan belum dikirim.
 
 ### 4.19 Tutup Siklus + Rollout (C1-T12)
 

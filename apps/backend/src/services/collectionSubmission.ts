@@ -1,14 +1,39 @@
+import { createHash } from 'crypto';
+import {
+  MAX_OFFICER_CORRECTION_NOMINAL,
+  OFFICER_CORRECTION_NOMINAL_MESSAGE,
+} from '@lazisnu/shared-types';
 import { db } from '../config/database';
+import { logger } from '../config/logger';
 import * as schema from '../database/schema';
-import { eq, and, or, inArray, sql, ExtractTablesWithRelations } from 'drizzle-orm';
+import { eq, and, or, ne, inArray, sql, desc, ExtractTablesWithRelations } from 'drizzle-orm';
 import { alias, PgTransaction } from 'drizzle-orm/pg-core';
 import { Errors } from '../utils/errorCatalog';
+import { AppError } from '../utils/AppError';
+import { getPostgresError } from '../utils/error-guards';
 import {
   buildPeriodBoundaries,
   periodKey,
 } from './periodCalendar';
-import { isOrdinaryBatchCondition, isTrackedForCondition, isTransitionAllowed, type CanConditionValue } from './conditionRules';
+import {
+  isOrdinaryBatchCondition,
+  isTransitionAllowed,
+  type CanConditionValue,
+} from './conditionRules';
 import { insertActivityLog } from './auditLogService';
+import {
+  CAN_STATE_SOURCE,
+  appendCanStateEvent,
+  lockCanRow,
+  readCollectionLifecycleEvidence,
+  recordCanStateChange,
+} from './canStateHistory';
+import {
+  applyStatusChange,
+  deriveIsActive,
+  deriveLegacyCondition,
+  type CanState,
+} from './canState';
 
 /**
  * C1-T2 (§14.3): toleransi selisih jam HP vs server. `collected_at` adalah
@@ -22,6 +47,46 @@ type Transaction = PgTransaction<
   typeof schema,
   ExtractTablesWithRelations<typeof schema>
 >;
+
+/**
+ * Ditolak setelah transaksi selesai: baris belum dapat dikonfirmasi. Dibedakan
+ * dari error transaksi agar replay identik hanya diklaim untuk perlombaan,
+ * bukan untuk pembacaan konfirmasi yang gagal.
+ */
+export class CollectionConfirmationError extends AppError {
+  constructor(message = 'Penyimpanan penjemputan belum dapat dikonfirmasi. Silakan coba lagi.') {
+    super('INTERNAL_ERROR', message, 500, true);
+    this.name = 'CollectionConfirmationError';
+    Object.setPrototypeOf(this, CollectionConfirmationError.prototype);
+  }
+}
+
+/** Baca dari luar transaksi agar keberhasilan callback saja tidak menjadi bukti commit. */
+export async function readCommittedCollection(collectionId: string) {
+  let collection;
+  try {
+    collection = await db.query.collections.findFirst({
+      where: eq(schema.collections.id, collectionId),
+      columns: { id: true, recipientPhoneSnapshot: true, recipientNameSnapshot: true },
+      with: {
+        can: {
+          columns: { branchId: true, ownerWhatsapp: true, ownerName: true },
+          with: { branch: { columns: { name: true } } },
+        },
+        officer: { columns: { fullName: true } },
+      },
+    });
+  } catch (error) {
+    logger.error({ collectionId, databaseCode: getPostgresError(error)?.code }, 'Gagal membaca ulang koleksi setelah transaksi');
+    throw new CollectionConfirmationError();
+  }
+
+  if (!collection) {
+    logger.error({ collectionId }, 'Koleksi tidak ditemukan setelah transaksi selesai');
+    throw new CollectionConfirmationError();
+  }
+  return collection;
+}
 
 // ---------------------------------------------------------------------------
 // C1-T12 (§2.2) — agregat uang per PERIODE ASSIGNMENT (bukan collected_at).
@@ -136,24 +201,30 @@ export async function assertSubmissionOpen(
   year: number,
   month: number,
   now: Date = new Date(),
+  correctedAt?: Date,
 ): Promise<void> {
-  // Syarat review-T4 #2: kunci baris submission (SELECT … FOR UPDATE) agar
-  // submit yang commit tepat setelah FINAL commit tidak lolos di READ
-  // COMMITTED. Di luar transaksi (rute skip, autocommit) klausa ini tidak
-  // berpengaruh — perilaku "baris belum ada = terbuka" tetap.
-  await dbOrTx.execute(sql`SELECT id FROM ppk_submissions WHERE officer_id = ${officerId} AND period_year = ${year} AND period_month = ${month} FOR UPDATE`);
+  // Kunci identitas setoran lebih dulu agar finalisasi dan setiap mutasi
+  // target (officer, periode) terserialisasi — aman meskipun baris belum ada.
+  await dbOrTx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`ppk-submission:${officerId}:${year}:${month}`}, 0))`);
   const sub = await dbOrTx.query.ppkSubmissions.findFirst({
     where: and(
       eq(schema.ppkSubmissions.officerId, officerId),
       eq(schema.ppkSubmissions.periodYear, year),
       eq(schema.ppkSubmissions.periodMonth, month),
     ),
-    columns: { status: true, reopenedUntil: true },
+    columns: { status: true, reopenedUntil: true, finalizedAt: true, updatedAt: true },
   });
   if (sub?.status === 'FINAL') {
-    throw Errors.QR_ALREADY_SUBMITTED(
-      `Setoran periode ${periodKey(year, month)} sudah FINAL — hubungi Admin Ranting bila perlu reopen.`,
-    );
+    // GW-05 (keputusan pemilik 7 Des 2026): koreksi yang dicatat sebelum
+    // FINAL tetap diterima walau sinkronisasinya tiba setelah FINAL.
+    // Kelayakan 24 jam sejak penjemputan diperiksa pemanggil; di sini
+    // correctedAt hanya dibandingkan dengan momen FINAL.
+    const finalAt = sub.finalizedAt ?? sub.updatedAt;
+    if (!correctedAt || !finalAt || correctedAt.getTime() > finalAt.getTime()) {
+      throw Errors.QR_ALREADY_SUBMITTED(
+        `Setoran periode ${periodKey(year, month)} sudah FINAL — hubungi Admin Ranting bila perlu reopen.`,
+      );
+    }
   }
   if (sub) assertReopenWindowOpen(sub, now);
 }
@@ -173,6 +244,11 @@ type ResubmitCollectionInput = {
   alasanResubmit: string;
   requiredOfficerId?: string;
   requiredBranchId?: string;
+  operationId?: string;
+  /** GW-05: waktu koreksi dicatat di HP; aplikasi lama memakai waktu penerimaan server. */
+  correctedAt?: Date;
+  /** Pelaku koreksi untuk event aktivasi yang dapat diaudit. */
+  actorUserId?: string | null;
 };
 
 /**
@@ -209,22 +285,34 @@ export async function validateAssignmentForSubmit(
   officerId: string,
   _now: Date = new Date()
 ) {
-  const assignment = await tx.query.assignments.findFirst({
-    where: and(
-      eq(schema.assignments.id, assignmentId),
-      eq(schema.assignments.officerId, officerId),
-      eq(schema.assignments.status, 'ACTIVE')
-    ),
-  });
+  const assignment = await tx
+    .select({
+      id: schema.assignments.id,
+      canId: schema.assignments.canId,
+      officerId: schema.assignments.officerId,
+      status: schema.assignments.status,
+      periodYear: schema.assignments.periodYear,
+      periodMonth: schema.assignments.periodMonth,
+    })
+    .from(schema.assignments)
+    .where(eq(schema.assignments.id, assignmentId))
+    .for('update');
 
-  if (!assignment) {
+  const row = assignment[0];
+  if (!row) {
     throw Errors.ASSIGNMENT_INVALID();
   }
-  if (assignment.canId !== canId) {
+  if (row.officerId !== officerId) {
+    throw Errors.ASSIGNMENT_INVALID();
+  }
+  if (row.status !== 'ACTIVE') {
+    throw Errors.ASSIGNMENT_INVALID();
+  }
+  if (row.canId !== canId) {
     throw Errors.CAN_ID_MISMATCH();
   }
 
-  return assignment;
+  return row;
 }
 
 /**
@@ -302,6 +390,34 @@ async function assertNoExistingFirstSubmit(
  * memakai fungsi ini; gunakan resubmitCollection() agar sequence dan audit nominal
  * tetap konsisten.
  */
+export function hashCollectionOperationPayload(payload: {
+  assignmentId: string;
+  canId: string;
+  nominal: number;
+  collectedAt: Date | string;
+  condition: CanConditionValue;
+  physicalCondition: 'BAIK' | 'RUSAK' | 'HILANG';
+  visitOutcome?: 'ISI';
+  resultOutcome?: 'BERISI' | 'KOSONG';
+}): string {
+  const canonicalParts: Array<string | number | null> = [
+    payload.assignmentId,
+    payload.canId,
+    payload.nominal,
+    new Date(payload.collectedAt).toISOString(),
+    payload.condition,
+    payload.physicalCondition,
+    payload.visitOutcome ?? null,
+  ];
+  // Jangan ubah hash payload lama: antrean APK sebelum kontrak hasil eksplisit
+  // tidak mengirim field ini dan harus tetap diakui sebagai operasi yang sama.
+  if (payload.resultOutcome !== undefined) {
+    canonicalParts.push(payload.resultOutcome);
+  }
+  const canonical = JSON.stringify(canonicalParts);
+  return createHash('sha256').update(canonical).digest('hex');
+}
+
 export async function submitCollection(
   tx: Transaction,
   data: {
@@ -313,11 +429,14 @@ export async function submitCollection(
     /** Khusus kunjungan NON_AKTIF dengan nominal; ordinary submit tetap menolak lifecycle boundary. */
     allowNonActiveRestore?: boolean;
     visitOutcome?: 'ISI';
+    /** Kontrak baru: hasil eksplisit. Kosong tidak pernah datang sebagai input Rp0. */
+    resultOutcome?: 'BERISI' | 'KOSONG';
     nominal: number;
     collectedAt: Date;
     latitude?: string | null;
     longitude?: string | null;
     offlineId?: string | null;
+    offlinePayloadHash?: string | null;
     deviceInfo?: any;
     /**
      * Kondisi kaleng menurut PPK saat menjemput (halaman submit:
@@ -327,32 +446,101 @@ export async function submitCollection(
      * tersimpan satu paket (tanpa konsep "laporan gagal").
      */
     condition?: CanConditionValue | null;
+    physicalCondition?: 'BAIK' | 'RUSAK' | 'HILANG' | null;
+    /**
+     * False untuk salin manual tanpa bukti observasi fisik: pertahankan
+     * kondisi/provenance terakhir dan jangan menulis observasi palsu.
+     */
+    recordObservation?: boolean;
   },
   now: Date = new Date(),
 ) {
-  // Validasi kondisi di depan: ngawur ditolak sebelum uang tersentuh.
-  let conditionChange: { from: CanConditionValue; to: CanConditionValue } | null = null;
-  if (data.condition) {
-    if (!isOrdinaryBatchCondition(data.condition)) {
-      throw Errors.VALIDATION_ERROR('Batch biasa hanya menerima kondisi AKTIF, RUSAK, atau HILANG');
-    }
-    const can = await tx.query.cans.findFirst({
-      where: eq(schema.cans.id, data.canId),
-      columns: { id: true, condition: true },
-    });
-    if (!can) throw Errors.VALIDATION_ERROR('Kaleng tidak ditemukan');
-    const from = can.condition as CanConditionValue;
-    if (data.visitOutcome && from !== 'NON_AKTIF') {
-      throw Errors.VALIDATION_ERROR('Kunjungan ISI hanya dapat dilakukan pada kaleng NON_AKTIF');
-    }
-    if ((from === 'NON_AKTIF' || from === 'DIKEMBALIKAN') && !data.allowNonActiveRestore) {
-      throw Errors.VALIDATION_ERROR('Kaleng NON_AKTIF/DIKEMBALIKAN harus memakai tindakan kunjungan khusus');
-    }
-    if (from !== data.condition && !isTransitionAllowed(from, data.condition)) {
-      throw Errors.VALIDATION_ERROR(`Transisi kondisi ${from} → ${data.condition} tidak diizinkan`);
-    }
-    conditionChange = { from, to: data.condition };
+  // Kunci baris kaleng sebelum membaca state/transisi. Semua jalur
+  // state-changing memakai lock yang sama dan urutan konsisten.
+  const lockedCan = await lockCanRow(tx, data.canId);
+  const currentState: CanState = {
+    lifecycleStatus: lockedCan.lifecycleStatus,
+    physicalCondition: lockedCan.physicalCondition,
+    physicalConditionSource: lockedCan.physicalConditionSource ?? 'OBSERVED',
+  };
+
+  // TEMUAN 05: lifecycle yang terbukti berlaku pada WAKTU TINDAKAN, bukan
+  // pada saat sinkronisasi. Replay ledger sampai collectedAt; bila bukti
+  // tidak cukup, payload tetap berjalan tetapi ditandai needs_review dan
+  // tidak boleh dipakai sebagai dasar putusan otomatis (streak/restorasi).
+  const lifecycle = await readCollectionLifecycleEvidence(tx, data.canId, data.collectedAt, {
+    state: currentState,
+    branchId: lockedCan.branchId,
+  });
+
+  const outcome = data.resultOutcome ?? (data.nominal > 0 ? 'BERISI' : 'KOSONG');
+  if (!Number.isFinite(data.nominal) || data.nominal < 0) {
+    throw Errors.VALIDATION_ERROR('Nominal penjemputan tidak boleh negatif');
   }
+  if (outcome === 'BERISI' && data.nominal <= 0) {
+    throw Errors.VALIDATION_ERROR('Penjemputan berisi wajib bernominal lebih dari Rp0');
+  }
+  if (outcome === 'KOSONG' && data.nominal > 0) {
+    throw Errors.VALIDATION_ERROR('Hasil Kosong tidak boleh membawa nominal');
+  }
+
+  const from = lockedCan.condition as CanConditionValue;
+  if (from === 'DIKEMBALIKAN') {
+    throw Errors.VALIDATION_ERROR('Kaleng Nonaktif tidak dapat menerima hasil penjemputan');
+  }
+  if (data.visitOutcome === 'ISI' && from !== 'NON_AKTIF') {
+    throw Errors.VALIDATION_ERROR('Kaleng Isi pada jalur kunjungan hanya untuk kaleng Masa jeda');
+  }
+  if (from === 'NON_AKTIF' && data.resultOutcome === undefined && !data.allowNonActiveRestore) {
+    throw Errors.VALIDATION_ERROR('Kaleng Masa jeda harus memakai hasil penjemputan eksplisit');
+  }
+
+  const recordObservation = data.recordObservation !== false;
+  const legacyPhysicalCondition =
+    recordObservation && data.condition && isOrdinaryBatchCondition(data.condition)
+      ? (data.condition === 'AKTIF' ? 'BAIK' : data.condition)
+      : null;
+  const physicalCondition = recordObservation
+    ? (data.physicalCondition ?? legacyPhysicalCondition)
+    : null;
+  if (recordObservation && !physicalCondition) {
+    throw Errors.VALIDATION_ERROR('Kondisi fisik wajib dicatat untuk hasil penjemputan');
+  }
+
+  const nextState: CanState = {
+    lifecycleStatus:
+      // Jangan memakai fallback atau mengalahkan keputusan lifecycle sesudah tindakan.
+      outcome === 'BERISI' &&
+      lifecycle.proven &&
+      !lifecycle.superseded &&
+      lifecycle.lifecycleAtAction === 'NON_AKTIF' &&
+      currentState.lifecycleStatus === 'NON_AKTIF'
+        ? 'AKTIF'
+        : currentState.lifecycleStatus,
+    physicalCondition: physicalCondition ?? currentState.physicalCondition,
+    physicalConditionSource: recordObservation
+      ? 'OBSERVED'
+      : currentState.physicalConditionSource,
+  };
+  // Observasi yang tidak mengubah nilai tetapi mengubah provenance
+  // (mis. asumsi Baik → diobservasi Baik) harus tetap tercatat sebagai event.
+  const sourceChanged =
+    recordObservation && currentState.physicalConditionSource !== 'OBSERVED';
+  const nextLegacy = deriveLegacyCondition(nextState.lifecycleStatus, nextState.physicalCondition);
+  if (from !== nextLegacy && !isTransitionAllowed(from, nextLegacy)) {
+    throw Errors.VALIDATION_ERROR(`Transisi kondisi ${from} → ${nextLegacy} tidak diizinkan`);
+  }
+  if (data.condition && !isOrdinaryBatchCondition(data.condition)) {
+    throw Errors.VALIDATION_ERROR('Batch biasa hanya menerima kondisi AKTIF, RUSAK, atau HILANG');
+  }
+  const conditionChanged =
+    currentState.lifecycleStatus !== nextState.lifecycleStatus
+    || currentState.physicalCondition !== nextState.physicalCondition
+    || from !== nextLegacy
+    || sourceChanged;
+  const conditionChange = conditionChanged
+    ? { from, to: nextLegacy, nextState }
+    : null;
 
   await assertNoExistingFirstSubmit(tx, data.assignmentId, data.canId);
 
@@ -371,6 +559,13 @@ export async function submitCollection(
     canId: data.canId,
     officerId: data.officerId,
     nominal: BigInt(data.nominal),
+    resultOutcome: outcome,
+    physicalCondition,
+    // Lifecycle pada waktu tindakan; bukan saat sync (temuan 05).
+    lifecycleStatusAtCollection: lifecycle.lifecycleAtAction,
+    emptyStreakEligible:
+      lifecycle.proven && (outcome === 'BERISI' || lifecycle.lifecycleAtAction !== 'NON_AKTIF'),
+    needsReview: !lifecycle.proven,
     collectedAt: data.collectedAt,
     submittedAt: new Date(),
     syncedAt: new Date(),
@@ -380,12 +575,28 @@ export async function submitCollection(
     latitude: data.latitude,
     longitude: data.longitude,
     offlineId: data.offlineId,
+    offlinePayloadHash: data.offlinePayloadHash,
     submitSequence: 1,
+    // GW-06: bekukan penerima dari baris kaleng yang sudah terkunci dalam
+    // transaksi ini — perubahan profil sesudah commit tidak mengubahnya.
+    recipientPhoneSnapshot: lockedCan.ownerWhatsapp,
+    recipientNameSnapshot: lockedCan.ownerName,
   }).returning();
 
-  await tx.update(schema.assignments)
+  const settled = await tx.update(schema.assignments)
     .set({ status: 'COMPLETED', completedAt: new Date() })
-    .where(eq(schema.assignments.id, data.assignmentId));
+    .where(and(
+      eq(schema.assignments.id, data.assignmentId),
+      eq(schema.assignments.status, 'ACTIVE'),
+      eq(schema.assignments.officerId, data.officerId),
+      eq(schema.assignments.canId, data.canId),
+    ))
+    .returning({ id: schema.assignments.id });
+  if (settled.length !== 1) {
+    throw Errors.CONFLICT(
+      'Tugas ini sudah diselesaikan atau dipindahkan pihak lain. Muat ulang daftar tugas.',
+    );
+  }
 
   await tx.update(schema.cans).set({
     lastCollectedAt: data.collectedAt,
@@ -394,9 +605,15 @@ export async function submitCollection(
   }).where(eq(schema.cans.id, data.canId));
 
   if (conditionChange) {
+    const nextState = conditionChange.nextState;
+    const nextLegacy = deriveLegacyCondition(nextState.lifecycleStatus, nextState.physicalCondition);
+
     await tx.update(schema.cans).set({
-      condition: conditionChange.to,
-      isActive: data.visitOutcome === 'ISI' || isTrackedForCondition(conditionChange.to),
+      lifecycleStatus: nextState.lifecycleStatus,
+      physicalCondition: nextState.physicalCondition,
+      physicalConditionSource: nextState.physicalConditionSource,
+      condition: nextLegacy,
+      isActive: deriveIsActive(nextState.lifecycleStatus),
       updatedAt: new Date(),
     }).where(eq(schema.cans.id, data.canId));
 
@@ -408,6 +625,23 @@ export async function submitCollection(
     if (!auditUserId) {
       throw Errors.VALIDATION_ERROR('Identitas login petugas tidak tersedia untuk audit');
     }
+
+    // Event ledger memakai waktu kejadian (`collected_at`), bukan waktu sync.
+    // Periode rekap berasal dari assignment asal, bukan bulan collected_at.
+    await recordCanStateChange(tx, {
+      canId: data.canId,
+      before: { ...currentState, branchId: lockedCan.branchId },
+      after: { ...nextState, branchId: lockedCan.branchId },
+      effectiveAt: data.collectedAt,
+      sourceType: CAN_STATE_SOURCE.COLLECTION,
+      sourceId: collection.id,
+      actorId: auditUserId,
+      periodYear: target?.periodYear ?? null,
+      periodMonth: target?.periodMonth ?? null,
+      triggerCollectionId: collection.id,
+      triggerAssignmentId: data.assignmentId,
+    });
+
     // Audit memakai client transaksi yang sama. Jika insert audit gagal,
     // seluruh submit rollback; tidak ada kondisi bisnis tanpa jejak audit.
     await insertActivityLog({
@@ -419,6 +653,8 @@ export async function submitCollection(
       oldData: { from: conditionChange.from },
       newData: {
         to: conditionChange.to,
+        result_outcome: outcome,
+        physical_condition: physicalCondition,
         collection_nominal: data.nominal,
         collected_at: data.collectedAt.toISOString(),
         changed: conditionChange.from !== conditionChange.to,
@@ -426,6 +662,31 @@ export async function submitCollection(
       ipAddress: 'collection-submit',
       userAgent: null,
     }, tx);
+  } else if (outcome === 'KOSONG' && recordObservation) {
+    // Observasi Kosong tetap dicatat di ledger walaupun dimensi keadaan
+    // kebetulan sama dengan sebelumnya (mis. Masa jeda + fisik Baik).
+    const officer = await tx.query.officers.findFirst({
+      where: eq(schema.officers.id, data.officerId),
+      columns: { userId: true },
+    });
+    const auditUserId = data.actorUserId ?? officer?.userId ?? null;
+    if (!auditUserId) {
+      throw Errors.VALIDATION_ERROR('Identitas login petugas tidak tersedia untuk audit');
+    }
+    await appendCanStateEvent(tx, {
+      canId: data.canId,
+      physicalCondition: physicalCondition ?? undefined,
+      physicalConditionSource: 'OBSERVED',
+      effectiveAt: data.collectedAt,
+      sourceType: CAN_STATE_SOURCE.COLLECTION,
+      sourceId: collection.id,
+      actorId: auditUserId,
+      reasonCode: 'RESULT_KOSONG',
+      periodYear: target?.periodYear ?? null,
+      periodMonth: target?.periodMonth ?? null,
+      triggerCollectionId: collection.id,
+      triggerAssignmentId: data.assignmentId,
+    });
   }
 
   return collection;
@@ -461,6 +722,53 @@ export async function resubmitCollection(
     throw Errors.FORBIDDEN();
   }
 
+  // Serialize the operation key across cans as well as across processes.
+  if (input.operationId) {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${input.operationId}, 0))`);
+  }
+  const lockedCan = await lockCanRow(tx, oldCollection.canId);
+
+  if (input.operationId) {
+    const previous = await tx.query.collections.findFirst({
+      where: eq(schema.collections.correctionOperationId, input.operationId),
+    });
+    if (previous) {
+      if (previous.correctionSourceId !== oldCollection.id ||
+          previous.officerId !== oldCollection.officerId ||
+          previous.nominal !== BigInt(input.nominal) ||
+          previous.alasanResubmit !== input.alasanResubmit) {
+        throw Errors.CONFLICT('Identitas koreksi sudah digunakan untuk data lain');
+      }
+      return { oldCollection, newCollection: previous, replayed: true };
+    }
+  }
+
+  // GW-05: kelayakan koreksi dinilai dari waktu koreksi dicatat di HP
+  // (correctedAt), bukan waktu sinkronisasi. Penegakan jendela 24 jam
+  // berlaku bila correctedAt dikirim klien; tanpa field itu (aplikasi
+  // lama/pemanggil internal) tidak ada penolakan berbasis jendela dan
+  // waktu penerimaan server dipakai sebagai correctedAt tersimpan —
+  // transisi sampai field ini wajib di versi aplikasi berikutnya.
+  if (input.correctedAt && !Number.isFinite(input.correctedAt.getTime())) {
+    throw Errors.VALIDATION_ERROR('Waktu koreksi tidak valid.', { reason: 'CORRECTION_TIME_INVALID' });
+  }
+  const correctedAt = input.correctedAt ?? now;
+  if (input.correctedAt) {
+    if (correctedAt.getTime() < oldCollection.collectedAt.getTime()) {
+      throw Errors.VALIDATION_ERROR('Waktu koreksi sebelum penjemputan dicatat.', { reason: 'CORRECTION_BEFORE_COLLECTION' });
+    }
+    if (correctedAt.getTime() > oldCollection.collectedAt.getTime() + 86_400_000) {
+      throw Errors.CORRECTION_WINDOW_EXPIRED(undefined, {
+        reason: 'CORRECTION_WINDOW_EXPIRED',
+        collected_at: oldCollection.collectedAt.toISOString(),
+        corrected_at: correctedAt.toISOString(),
+      });
+    }
+    if (correctedAt.getTime() > now.getTime() + CLOCK_SKEW_MINUTES * 60_000) {
+      throw Errors.VALIDATION_ERROR('Waktu koreksi berada di masa depan.', { reason: 'CORRECTION_TIME_FUTURE' });
+    }
+  }
+
   const [latestRecord] = await tx.select({ maxSeq: sql<number>`max(${schema.collections.submitSequence})` })
     .from(schema.collections)
     .where(and(
@@ -480,9 +788,15 @@ export async function resubmitCollection(
     columns: { periodYear: true, periodMonth: true },
   });
   if (resubmitTarget) {
-    await assertSubmissionOpen(tx, oldCollection.officerId, resubmitTarget.periodYear, resubmitTarget.periodMonth, now);
+    await assertSubmissionOpen(tx, oldCollection.officerId, resubmitTarget.periodYear, resubmitTarget.periodMonth, now, correctedAt);
   }
 
+  if (!Number.isFinite(input.nominal) || !Number.isInteger(input.nominal) || input.nominal < 1) {
+    throw Errors.VALIDATION_ERROR('Nominal koreksi wajib bilangan bulat positif');
+  }
+  if (input.nominal > MAX_OFFICER_CORRECTION_NOMINAL) {
+    throw Errors.VALIDATION_ERROR(OFFICER_CORRECTION_NOMINAL_MESSAGE);
+  }
   const nextSequence = latestSequence + 1;
   const newNominal = BigInt(input.nominal);
   const [newCollection] = await tx.insert(schema.collections).values({
@@ -490,6 +804,13 @@ export async function resubmitCollection(
     canId: oldCollection.canId,
     officerId: oldCollection.officerId,
     nominal: newNominal,
+    resultOutcome: newNominal > 0 ? 'BERISI' : 'KOSONG',
+    sourceVisitId: oldCollection.sourceVisitId,
+    physicalCondition: oldCollection.physicalCondition,
+    lifecycleStatusAtCollection: oldCollection.lifecycleStatusAtCollection,
+    needsReview: oldCollection.needsReview,
+    emptyStreakEligible:
+      !oldCollection.needsReview && (newNominal > 0n || oldCollection.emptyStreakEligible),
     collectedAt: oldCollection.collectedAt,
     submittedAt: new Date(),
     syncedAt: new Date(),
@@ -497,6 +818,13 @@ export async function resubmitCollection(
     serverTimestamp: new Date(),
     submitSequence: nextSequence,
     alasanResubmit: input.alasanResubmit,
+    correctionOperationId: input.operationId ?? null,
+    correctionSourceId: input.operationId ? oldCollection.id : null,
+    correctedAt,
+    // GW-06: baris koreksi membekukan profil terkini saat koreksi dibuat
+    // (dari baris yang terkunci), sesuai aturan pesan koreksi.
+    recipientPhoneSnapshot: lockedCan.ownerWhatsapp,
+    recipientNameSnapshot: lockedCan.ownerName,
     deviceInfo: oldCollection.deviceInfo,
     latitude: oldCollection.latitude,
     longitude: oldCollection.longitude,
@@ -509,5 +837,99 @@ export async function resubmitCollection(
     updatedAt: new Date()
   }).where(eq(schema.cans.id, oldCollection.canId));
 
-  return { oldCollection, newCollection };
+  // §1.4: hanya transisi Kosong → Berisi yang boleh mengaktifkan kembali.
+  // Syarat: versi ini hasil efektif terbaru (koleksi maupun visit historis),
+  // tidak ada hasil lain pada waktu yang sama, dan kaleng masih Masa jeda.
+  const wasKosong =
+    oldCollection.resultOutcome === 'KOSONG'
+    || oldCollection.nominal === 0n;
+  if (!oldCollection.needsReview && wasKosong && newNominal > 0n && lockedCan.lifecycleStatus === 'NON_AKTIF') {
+    const [latestEffective] = await tx
+      .select({ id: schema.collections.id })
+      .from(schema.collections)
+      .innerJoin(schema.assignments, eq(schema.collections.assignmentId, schema.assignments.id))
+      .where(and(
+        eq(schema.collections.canId, oldCollection.canId),
+        eq(schema.collections.syncStatus, 'COMPLETED'),
+        getLatestCollectionCondition(),
+      ))
+      .orderBy(
+        desc(schema.collections.collectedAt),
+        desc(schema.collections.createdAt),
+        desc(schema.collections.id),
+      )
+      .limit(1);
+
+    const [latestVisit] = await tx
+      .select({
+        id: schema.canVisits.id,
+        visitedAt: schema.canVisits.visitedAt,
+      })
+      .from(schema.canVisits)
+      .where(eq(schema.canVisits.canId, oldCollection.canId))
+      .orderBy(
+        desc(schema.canVisits.visitedAt),
+        desc(schema.canVisits.createdAt),
+        desc(schema.canVisits.id),
+      )
+      .limit(1);
+
+    const [sameTimeConflict] = await tx
+      .select({ id: schema.collections.id })
+      .from(schema.collections)
+      .innerJoin(schema.assignments, eq(schema.collections.assignmentId, schema.assignments.id))
+      .where(and(
+        eq(schema.collections.canId, oldCollection.canId),
+        eq(schema.collections.syncStatus, 'COMPLETED'),
+        eq(schema.collections.collectedAt, newCollection.collectedAt),
+        ne(schema.collections.id, newCollection.id),
+        getLatestCollectionCondition(),
+      ))
+      .limit(1);
+
+    const visitBlocks =
+      !!latestVisit
+      && latestVisit.id !== oldCollection.sourceVisitId
+      && latestVisit.visitedAt.getTime() >= newCollection.collectedAt.getTime();
+
+    if (
+      latestEffective?.id === newCollection.id
+      && !visitBlocks
+      && !sameTimeConflict
+    ) {
+      const currentState: CanState = {
+        lifecycleStatus: lockedCan.lifecycleStatus,
+        physicalCondition: lockedCan.physicalCondition,
+        physicalConditionSource: lockedCan.physicalConditionSource ?? 'OBSERVED',
+      };
+      const nextState = applyStatusChange(currentState, 'AKTIF');
+      const nextLegacy = deriveLegacyCondition(nextState.lifecycleStatus, nextState.physicalCondition);
+
+      await tx.update(schema.cans).set({
+        lifecycleStatus: nextState.lifecycleStatus,
+        physicalCondition: nextState.physicalCondition,
+        physicalConditionSource: nextState.physicalConditionSource,
+        condition: nextLegacy,
+        isActive: deriveIsActive(nextState.lifecycleStatus),
+        updatedAt: now,
+      }).where(eq(schema.cans.id, oldCollection.canId));
+
+      await recordCanStateChange(tx, {
+        canId: oldCollection.canId,
+        before: { ...currentState, branchId: lockedCan.branchId },
+        after: { ...nextState, branchId: lockedCan.branchId },
+        effectiveAt: now,
+        sourceType: CAN_STATE_SOURCE.AUTO_RESTORE_ACTIVE,
+        sourceId: newCollection.id,
+        actorId: input.actorUserId ?? null,
+        reasonCode: 'KOREKSI_NOMINAL',
+        periodYear: resubmitTarget?.periodYear ?? null,
+        periodMonth: resubmitTarget?.periodMonth ?? null,
+        triggerCollectionId: newCollection.id,
+        triggerAssignmentId: oldCollection.assignmentId,
+      });
+    }
+  }
+
+  return { oldCollection, newCollection, replayed: false };
 }

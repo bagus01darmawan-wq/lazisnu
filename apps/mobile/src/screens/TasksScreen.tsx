@@ -1,9 +1,10 @@
-import React, {useCallback, useMemo, useState} from 'react';
+import React, {useCallback, useState} from 'react';
 import {
   ActivityIndicator,
   Alert,
   Clipboard,
   FlatList,
+  Platform,
   RefreshControl,
   StyleSheet,
   Text,
@@ -11,23 +12,20 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import {GestureDetector} from 'react-native-gesture-handler';
 import {useFocusEffect, useNavigation} from '@react-navigation/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import LinearGradient from 'react-native-linear-gradient';
 import type {Task} from '@lazisnu/shared-types';
-import {CanCondition} from '@lazisnu/shared-types';
 import {useTasksStore, useSyncStore, usePeriodStore} from '../stores';
-import {Colors, ComponentSizes, Layout, Radius, Spacing, Typography} from '../theme';
+import {Colors, ComponentSizes, Layout, Radius, Shadows, Spacing, Typography} from '../theme';
 import type {MainNavigationProp} from '../navigation/types';
 import {TaskItem, TaskSearchBar} from './tasks';
-import {SegmentedControl} from '../components/ui';
 import {SyncIssuesSheet} from '../components/SyncIssuesSheet';
-import {useTabSwipeSwitch} from '../hooks/useTabSwipeSwitch';
+import {SyncStatusModal} from '../components/SyncStatusModal';
 import {matchesTaskQuery} from '../utils';
 
-type TaskTab = 'aktif' | 'nonaktif';
+const TASK_FILTERS_HEIGHT = 54;
 
 const TasksScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
@@ -37,11 +35,18 @@ const TasksScreen: React.FC = () => {
     permanentFailedCount,
     pendingCorrectionsCount,
     failedCorrectionsCount,
+    pendingActionsCount,
+    failedActionsCount,
     checkStatus,
     triggerSync,
   } = useSyncStore();
   const totalSyncIssues =
-    pendingCount + permanentFailedCount + pendingCorrectionsCount + failedCorrectionsCount;
+    pendingCount +
+    permanentFailedCount +
+    pendingCorrectionsCount +
+    failedCorrectionsCount +
+    pendingActionsCount +
+    failedActionsCount;
   const {
     tasks,
     fetchTasks,
@@ -56,13 +61,12 @@ const TasksScreen: React.FC = () => {
   const refreshPeriod = usePeriodStore(state => state.refresh);
   const [searchQuery, setSearchQuery] = useState('');
   const [issuesVisible, setIssuesVisible] = useState(false);
-  const [taskTab, setTaskTab] = useState<TaskTab>('aktif');
-
-  // Geser samping untuk berpindah tab Aktif ↔ Non-Aktif (urutan pill).
-  const tabSwipeGesture = useTabSwipeSwitch({
-    onNext: () => setTaskTab('nonaktif'),
-    onPrevious: () => setTaskTab('aktif'),
-  });
+  const [syncStatusVisible, setSyncStatusVisible] = useState(false);
+  const syncWaiting = pendingCount + pendingCorrectionsCount + pendingActionsCount;
+  const syncReview = permanentFailedCount + failedCorrectionsCount + failedActionsCount;
+  const [pulling, setPulling] = useState(false);
+  const [refreshingByPull, setRefreshingByPull] = useState(false);
+  const refreshing = refreshingByPull || (isLoading && page === 1);
 
   // Refetch setiap kali tab kembali fokus: layar tab tidak pernah di-unmount,
   // dan aksi di layar lain (jemput, reopen dari Riwayat) mengubah data tugas —
@@ -89,24 +93,8 @@ const TasksScreen: React.FC = () => {
     ToastAndroid.show('Kode QR disalin', ToastAndroid.SHORT);
   }, []);
 
-  // Tugas penjemputan: semua assignment ACTIVE dengan kind PICKUP. Kaleng
-  // NON_AKTIF tetap disaring dari tab ini sebagai jaring pengaman data lama.
-  const filteredTasks = tasks.filter(task => {
-    if (task.kind === 'VISIT' || task.condition === CanCondition.NON_AKTIF) {
-      return false;
-    }
-    return matchesTaskQuery(task, searchQuery);
-  });
-
-  // Tugas kunjungan: assignment VISIT bulan ini, sudah per petugas dan
-  // tersimpan di cache yang sama dengan tugas penjemputan.
-  const visitTasks = useMemo<Task[]>(() => {
-    return tasks.filter(
-      task =>
-        (task.kind === 'VISIT' || task.condition === CanCondition.NON_AKTIF) &&
-        matchesTaskQuery(task, searchQuery),
-    );
-  }, [tasks, searchQuery]);
+  // Satu daftar tugas: Aktif dan Masa jeda adalah penjemputan yang sama.
+  const filteredTasks = tasks.filter(task => matchesTaskQuery(task, searchQuery));
 
   // Pengganti drag-reorder: react-native-draggable-flatlist 4.0.3 tidak
   // kompatibel dengan reanimated 4 + gesture-handler 3 (scroll daftar mati
@@ -114,11 +102,11 @@ const TasksScreen: React.FC = () => {
   // pribadi kini dipindah lewat menu tekan-lama pada kartu tugas.
   const showReorderMenu = useCallback(
     (task: Task) => {
-      const {tasks} = useTasksStore.getState();
-      const index = tasks.findIndex(t => t.id === task.id);
+      const currentTasks = useTasksStore.getState().tasks;
+      const index = currentTasks.findIndex(t => t.id === task.id);
       if (index < 0) return;
       const move = (to: number) => {
-        const next = [...tasks];
+        const next = [...currentTasks];
         const [moved] = next.splice(index, 1);
         if (moved) next.splice(to, 0, moved);
         reorderTasks(next.map(t => t.id));
@@ -131,7 +119,7 @@ const TasksScreen: React.FC = () => {
       if (index > 0) {
         buttons.push({text: 'Naikkan', onPress: () => move(index - 1)});
       }
-      if (index < tasks.length - 1) {
+      if (index < currentTasks.length - 1) {
         buttons.push({text: 'Turunkan', onPress: () => move(index + 1)});
       }
       buttons.push({text: 'Batal', style: 'cancel'});
@@ -141,28 +129,15 @@ const TasksScreen: React.FC = () => {
   );
 
   const renderTaskItem = useCallback(
-    ({item, index}: {item: Task; index: number}) => (
+    ({item}: {item: Task}) => (
       <TaskItem
         item={item}
-        index={index}
         onCopy={copyToClipboard}
         onPress={task => navigation.navigate('TaskDetail', {task})}
         onLongPressDrag={() => showReorderMenu(item)}
       />
     ),
     [copyToClipboard, navigation, showReorderMenu],
-  );
-
-  const renderVisitItem = useCallback(
-    ({item}: {item: Task}) => (
-      <TaskItem
-        item={item}
-        index={0}
-        onCopy={copyToClipboard}
-        onPress={task => navigation.navigate('TaskDetail', {task})}
-      />
-    ),
-    [copyToClipboard, navigation],
   );
 
   const renderEmpty = () => (
@@ -172,16 +147,6 @@ const TasksScreen: React.FC = () => {
       </View>
       <Text style={styles.emptyTitle}>Semua tugas selesai</Text>
       <Text style={styles.emptyText}>Tidak ada penjemputan yang masih menunggu.</Text>
-    </View>
-  );
-
-  const renderEmptyVisit = () => (
-    <View style={styles.emptyContainer}>
-      <View style={styles.emptyIcon}>
-        <Icon name={'package-variant-closed'} size={44} color={Colors.brand.deepGreen} />
-      </View>
-      <Text style={styles.emptyTitle}>Tidak ada kaleng non-aktif</Text>
-      <Text style={styles.emptyText}>Tidak ada kunjungan yang masih menunggu.</Text>
     </View>
   );
 
@@ -196,11 +161,16 @@ const TasksScreen: React.FC = () => {
             <Text style={styles.headerSubtitle}>
               {isLoading && page === 1
                 ? 'Memuat penugasan...'
-                : taskTab === 'aktif'
-                  ? `${filteredTasks.length} tugas ditampilkan`
-                  : `${visitTasks.length} kaleng non-aktif`}
+                : `${filteredTasks.length} tugas ditampilkan`}
             </Text>
           </View>
+          {(refreshing || pulling) && (
+            <ActivityIndicator
+              accessibilityLabel="Memuat ulang tugas"
+              color={Colors.text.white}
+              style={styles.heroRefresh}
+            />
+          )}
           <TouchableOpacity
             accessibilityRole={totalSyncIssues ? 'button' : undefined}
             accessibilityLabel={
@@ -208,23 +178,13 @@ const TasksScreen: React.FC = () => {
             }
             disabled={!totalSyncIssues}
             activeOpacity={totalSyncIssues ? 0.8 : 1}
-            onPress={() => {
-              Alert.alert(
-                'Data Belum Terkirim',
-                'Penjemputan dan koreksi tetap aman tersimpan di perangkat. Aplikasi akan mencoba mengirim kembali secara otomatis.',
-                [
-                  {text: 'Nanti', style: 'cancel'},
-                  {text: 'Lihat Detail', onPress: () => setIssuesVisible(true)},
-                  {text: 'Coba Kirim Lagi', onPress: () => triggerSync()},
-                ],
-              );
-            }}
+            onPress={() => setSyncStatusVisible(true)}
             style={styles.iconButton}>
             <Icon
               name={
-                permanentFailedCount || failedCorrectionsCount
+                permanentFailedCount || failedCorrectionsCount || failedActionsCount
                   ? 'cloud-alert'
-                  : pendingCount || pendingCorrectionsCount
+                  : pendingCount || pendingCorrectionsCount || pendingActionsCount
                     ? 'cloud-sync-outline'
                     : 'cloud-check-outline'
               }
@@ -246,18 +206,6 @@ const TasksScreen: React.FC = () => {
         />
       </LinearGradient>
 
-      {/* Filter tab — gaya pill yang sama dengan halaman Riwayat, di bawah hero. */}
-      <View style={styles.filterWrap}>
-        <SegmentedControl
-          options={[
-            {label: `Aktif (${filteredTasks.length})`, value: 'aktif'},
-            {label: `Non-Aktif (${visitTasks.length})`, value: 'nonaktif'},
-          ]}
-          value={taskTab}
-          onChange={setTaskTab}
-        />
-      </View>
-
       {!!error && !isLoading && (
         <TouchableOpacity
           accessibilityRole={'button'}
@@ -270,60 +218,67 @@ const TasksScreen: React.FC = () => {
         </TouchableOpacity>
       )}
 
-      <GestureDetector gesture={tabSwipeGesture}>
-        <View style={styles.listWrap}>
-          <FlatList
-            data={taskTab === 'aktif' ? filteredTasks : visitTasks}
-            renderItem={taskTab === 'aktif' ? renderTaskItem : renderVisitItem}
-            keyExtractor={item => item.id}
-            contentContainerStyle={styles.listContainer}
-            ListHeaderComponent={
-              // B2: kaleng NON_AKTIF — bukan penjemputan, tapi kunjungan penyelesaian.
-              taskTab === 'nonaktif' && visitTasks.length > 0 ? (
-                <Text style={styles.listSectionTitle}>Perlu Dikunjungi ({visitTasks.length})</Text>
-              ) : undefined
-            }
-            ListEmptyComponent={
-              isLoading ? (
-                <View style={styles.loadingContainer}>
-                  <ActivityIndicator size={'large'} color={Colors.brand.emerald} />
-                  <Text style={styles.loadingText}>Memuat tugas...</Text>
-                </View>
-              ) : taskTab === 'aktif' ? (
-                renderEmpty
-              ) : (
-                renderEmptyVisit
-              )
-            }
-            refreshControl={
-              <RefreshControl
-                refreshing={isLoading && page === 1}
-                onRefresh={() => {
-                  fetchTasks();
+      <View style={styles.listWrap}>
+        <FlatList
+          data={filteredTasks}
+          renderItem={renderTaskItem}
+          keyExtractor={item => item.id}
+          contentContainerStyle={[
+            styles.listContainer,
+            Platform.OS === 'android' && styles.androidListContainer,
+          ]}
+          alwaysBounceVertical
+          onScroll={
+            Platform.OS === 'ios'
+              ? event => setPulling(event.nativeEvent.contentOffset.y < 0)
+              : undefined
+          }
+          onScrollEndDrag={() => setPulling(false)}
+          scrollEventThrottle={16}
+          ListEmptyComponent={isLoading ? undefined : renderEmpty}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={async () => {
+                setRefreshingByPull(true);
+                try {
+                  const request = fetchTasks();
                   fetchStats();
                   checkStatus();
-                }}
-                colors={[Colors.brand.emerald]}
-                tintColor={Colors.brand.emerald}
-              />
+                  await request;
+                } finally {
+                  setRefreshingByPull(false);
+                }
+              }}
+              colors={[refreshing ? 'transparent' : Colors.brand.emerald]}
+              progressBackgroundColor={refreshing ? 'transparent' : undefined}
+              tintColor="transparent"
+            />
+          }
+          onEndReached={() => {
+            if (!isLoading && page < totalPages) {
+              loadMore();
             }
-            onEndReached={() => {
-              if (!isLoading && page < totalPages) {
-                loadMore();
-              }
-            }}
-            onEndReachedThreshold={0.5}
-            ListFooterComponent={
-              isLoading && page > 1 ? (
-                <ActivityIndicator style={styles.loadingFooter} color={Colors.brand.emerald} />
-              ) : undefined
-            }
-            showsVerticalScrollIndicator={false}
-            maxToRenderPerBatch={10}
-            windowSize={5}
-          />
-        </View>
-      </GestureDetector>
+          }}
+          onEndReachedThreshold={0.5}
+          ListFooterComponent={
+            isLoading && page > 1 ? (
+              <ActivityIndicator style={styles.loadingFooter} color={Colors.brand.emerald} />
+            ) : undefined
+          }
+          showsVerticalScrollIndicator={false}
+          maxToRenderPerBatch={10}
+          windowSize={5}
+        />
+      </View>
+      <SyncStatusModal
+        visible={syncStatusVisible}
+        onClose={() => setSyncStatusVisible(false)}
+        waiting={syncWaiting}
+        review={syncReview}
+        onRetry={triggerSync}
+        onDetail={() => setIssuesVisible(true)}
+      />
       <SyncIssuesSheet visible={issuesVisible} onClose={() => setIssuesVisible(false)} />
     </View>
   );
@@ -349,6 +304,10 @@ const styles = StyleSheet.create({
   titleColumn: {
     flex: 1,
     marginRight: Spacing.sm,
+  },
+  heroRefresh: {
+    marginRight: Spacing.sm,
+    marginTop: Spacing.sm,
   },
   iconButton: {
     width: 44,
@@ -386,18 +345,77 @@ const styles = StyleSheet.create({
     opacity: 0.86,
     marginTop: Spacing.xs,
   },
-  filterWrap: {
-    paddingHorizontal: Layout.screenPadding,
-    marginTop: Spacing.md,
-    marginBottom: Spacing.xs,
-  },
   listWrap: {
     flex: 1,
+    position: 'relative',
+  },
+  filterWrap: {
+    ...(Platform.OS === 'android'
+      ? {
+          height: TASK_FILTERS_HEIGHT + Spacing.xl,
+          paddingTop: Spacing.sm,
+        }
+      : {
+          position: 'absolute' as const,
+          top: Spacing.sm,
+          left: 0,
+          right: 0,
+          zIndex: 10,
+          paddingHorizontal: Layout.screenPadding,
+        }),
+  },
+  taskFilters: {
+    flexDirection: 'row',
+    gap: Spacing.xs,
+  },
+  taskFilter: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: TASK_FILTERS_HEIGHT,
+    paddingHorizontal: Spacing.xs,
+    paddingVertical: Spacing.xs,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: Colors.border.warm,
+    backgroundColor: Colors.surface.card,
+    ...Shadows.medium,
+  },
+  taskFilterSelected: {
+    borderColor: Colors.brand.deepGreen,
+    backgroundColor: Colors.brand.deepGreen,
+  },
+  taskFilterLabel: {
+    ...Typography.caption,
+    color: Colors.text.secondary,
+    fontSize: 10,
+    lineHeight: 13,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  taskFilterLabelSelected: {
+    color: Colors.text.inverse,
+  },
+  taskFilterCount: {
+    ...Typography.label,
+    color: Colors.text.primary,
+    fontSize: 13,
+    lineHeight: 17,
+    marginTop: 1,
+    fontVariant: ['tabular-nums'],
+  },
+  taskFilterCountSelected: {
+    color: Colors.brand.mutedSand,
   },
   listContainer: {
     paddingHorizontal: Layout.screenPadding,
+    paddingTop: TASK_FILTERS_HEIGHT + Spacing.xl,
     paddingBottom: ComponentSizes.bottomTabHeight + Spacing.xxl,
     flexGrow: 1,
+  },
+  androidListContainer: {
+    paddingTop: 0,
   },
   listSectionTitle: {
     ...Typography.heading3,
@@ -424,17 +442,6 @@ const styles = StyleSheet.create({
   retryText: {
     ...Typography.label,
     color: Colors.status.error,
-  },
-  loadingContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingBottom: 80,
-  },
-  loadingText: {
-    ...Typography.bodySmall,
-    color: Colors.text.secondary,
-    marginTop: Spacing.sm,
   },
   emptyContainer: {
     flex: 1,

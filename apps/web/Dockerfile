@@ -10,6 +10,9 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/
 COPY packages/shared-types/package.json packages/shared-types/
+# pnpm-workspace.yaml memakai patchedDependencies; berkas patch harus ada
+# sebelum install, jika tidak --frozen-lockfile gagal dengan ENOENT.
+COPY patches/ patches/
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm --filter @lazisnu/shared-types build

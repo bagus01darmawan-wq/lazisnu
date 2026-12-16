@@ -12,6 +12,7 @@ import adminRoutes from './routes/admin';
 import { bendaharaRoutes } from './routes/bendahara';
 import { schedulerRoutes } from './routes/scheduler';
 import { healthRoutes } from './routes/health';
+import { whatsappGatewayDirectoryRoutes } from './routes/whatsappGatewayDirectory';
 import { verifyRoutes } from './routes/verify';
 import { metricsRoutes } from './routes/metrics';
 import { httpRequestDurationMs, httpRequestsTotal } from './routes/metrics';
@@ -316,6 +317,7 @@ export async function buildApp() {
   await server.register(adminRoutes, { prefix: '/v1/admin' });
   await server.register(bendaharaRoutes, { prefix: '/v1/bendahara' });
   await server.register(schedulerRoutes, { prefix: '/v1/scheduler' });
+  await server.register(whatsappGatewayDirectoryRoutes, { prefix: '/v1/internal/whatsapp-gateway' });
 
   return server;
 }

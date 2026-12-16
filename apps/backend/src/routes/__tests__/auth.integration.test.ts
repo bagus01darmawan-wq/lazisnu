@@ -284,16 +284,18 @@ describe('[POST] /v1/auth/request-otp', () => {
   it('should match officer dengan format 62xx (input langsung)', async () => {
     const app = await resetApp();
 
+    // Nomor berbeda dari tes 08xx di atas: kunci kanonis yang sama akan
+    // terkena cooldown server 5 menit (GW-10) bila nomornya sama.
     (db.query.officers.findFirst as jest.Mock).mockResolvedValue({
       id: 'officer-1',
-      phone: '6282134536151',
+      phone: '6282134536152',
       isActive: true,
       user: { id: 'user-1', isActive: true },
     });
 
     const res = await request(app.server)
       .post('/v1/auth/request-otp')
-      .send({ phone: '6282134536151' });
+      .send({ phone: '6282134536152' });
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);

@@ -95,6 +95,20 @@ describe('correctionQueue (corrections.ts)', () => {
       expect(correctionQueue.getQueueCount()).toBe(0);
     });
 
+    it('tidak menimpa koreksi yang sudah mulai dikirim', () => {
+      const initial = correctionQueue.enqueue(makeCorrection('server-1'));
+      expect(correctionQueue.markSending(initial.correction_id)).toBe(true);
+      const second = correctionQueue.enqueue(
+        makeCorrection('server-1', {
+          correction_id: 'corr-second',
+          nominal_baru: 80000,
+        }),
+      );
+      expect(second.queued).toBe(false);
+      expect(first(correctionQueue.getQueue()).correction_id).toBe(initial.correction_id);
+      expect(first(correctionQueue.getQueue()).nominal_baru).toBe(75000);
+    });
+
     it('collapse: koreksi kedua untuk collection_id sama menimpa yang lama', () => {
       correctionQueue.enqueue({
         collection_id: 'server-1',
@@ -194,6 +208,90 @@ describe('flush koreksi (sync.ts)', () => {
     });
   });
 
+  it('dua sinkronisasi bersamaan hanya mengirim satu koreksi', async () => {
+    correctionQueue.enqueue(makeCorrection('server-1'));
+    let releaseNetwork!: (value: {isConnected: boolean; isInternetReachable: boolean}) => void;
+    const network = new Promise<{isConnected: boolean; isInternetReachable: boolean}>(resolve => {
+      releaseNetwork = resolve;
+    });
+    (NetInfo.fetch as jest.Mock).mockReturnValue(network);
+    const resubmitSpy = jest
+      .spyOn(collectionService, 'resubmitCollection')
+      .mockResolvedValue({success: true, data: {id: 'new-row'}} as any);
+
+    const firstSync = syncService.autoSync();
+    const secondSync = syncService.autoSync();
+    releaseNetwork({isConnected: true, isInternetReachable: true});
+    await Promise.all([firstSync, secondSync]);
+
+    expect(resubmitSpy).toHaveBeenCalledTimes(1);
+    expect(correctionQueue.getQueueCount()).toBe(0);
+    expect(correctionQueue.getFailedPermanentCount()).toBe(0);
+  });
+
+  it('autoSync dan flushCorrections berbagi kunci sebelum memeriksa jaringan', async () => {
+    correctionQueue.enqueue(makeCorrection('server-1'));
+    let releaseNetwork!: (value: {isConnected: boolean; isInternetReachable: boolean}) => void;
+    (NetInfo.fetch as jest.Mock).mockReturnValue(
+      new Promise(resolve => {
+        releaseNetwork = resolve;
+      }),
+    );
+    const resubmitSpy = jest
+      .spyOn(collectionService, 'resubmitCollection')
+      .mockResolvedValue({success: true, data: {id: 'new-row'}} as any);
+    const auto = syncService.autoSync();
+    const flush = syncService.flushCorrections();
+    releaseNetwork({isConnected: true, isInternetReachable: true});
+    await Promise.all([auto, flush]);
+    expect(resubmitSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('dua flush koreksi bersamaan hanya mengirim satu koreksi', async () => {
+    correctionQueue.enqueue(makeCorrection('server-1'));
+    let releaseNetwork!: (value: {isConnected: boolean; isInternetReachable: boolean}) => void;
+    (NetInfo.fetch as jest.Mock).mockReturnValue(
+      new Promise(resolve => {
+        releaseNetwork = resolve;
+      }),
+    );
+    const resubmitSpy = jest
+      .spyOn(collectionService, 'resubmitCollection')
+      .mockResolvedValue({success: true, data: {id: 'new-row'}} as any);
+    const firstFlush = syncService.flushCorrections();
+    const secondFlush = syncService.flushCorrections();
+    releaseNetwork({isConnected: true, isInternetReachable: true});
+    await Promise.all([firstFlush, secondFlush]);
+    expect(resubmitSpy).toHaveBeenCalledTimes(1);
+    expect(correctionQueue.getFailedPermanentCount()).toBe(0);
+  });
+
+  it('melepaskan kunci setelah pemeriksaan menunjukkan perangkat offline', async () => {
+    (NetInfo.fetch as jest.Mock).mockResolvedValueOnce({
+      isConnected: false,
+      isInternetReachable: false,
+    });
+    const offline = await syncService.autoSync();
+    expect(offline.error).toBe('NO_NETWORK');
+    (NetInfo.fetch as jest.Mock).mockResolvedValueOnce({
+      isConnected: true,
+      isInternetReachable: true,
+    });
+    const online = await syncService.autoSync();
+    expect(online.error).not.toBe('SYNC_IN_PROGRESS');
+  });
+
+  it('melepaskan kunci setelah pemeriksaan jaringan gagal', async () => {
+    (NetInfo.fetch as jest.Mock).mockRejectedValueOnce(new Error('network unavailable'));
+    await expect(syncService.autoSync()).rejects.toThrow('network unavailable');
+    (NetInfo.fetch as jest.Mock).mockResolvedValueOnce({
+      isConnected: true,
+      isInternetReachable: true,
+    });
+    const result = await syncService.autoSync();
+    expect(result.error).not.toBe('SYNC_IN_PROGRESS');
+  });
+
   it('koreksi sukses didequeue dan dilaporkan di corrections_synced', async () => {
     correctionQueue.enqueue(makeCorrection('server-1'));
     const resubmitSpy = jest
@@ -205,6 +303,8 @@ describe('flush koreksi (sync.ts)', () => {
     expect(resubmitSpy).toHaveBeenCalledWith('server-1', {
       nominal: 75000,
       alasan_resubmit: 'salah input nominal sebelumnya',
+      operation_id: 'corr-server-1',
+      corrected_at: '2026-08-24T02:00:00.000Z',
     });
     expect(result.corrections_synced).toBe(1);
     expect(correctionQueue.getQueueCount()).toBe(0);
@@ -293,6 +393,34 @@ describe('integrasi koreksi offline dengan store riwayat', () => {
     expect(item?.pending_correction).toBe(true);
   });
 
+  it('respons online hilang menyimpan ID operasi yang sama untuk percobaan ulang', async () => {
+    (NetInfo.fetch as jest.Mock).mockResolvedValue({isConnected: true, isInternetReachable: true});
+    collectionsCache.set([makeServerCollection()]);
+    const resubmit = jest
+      .spyOn(collectionService, 'resubmitCollection')
+      .mockResolvedValueOnce({
+        success: false,
+        error: {code: 'NETWORK_ERROR', message: 'timeout'},
+      } as any)
+      .mockResolvedValueOnce({success: true, data: {id: 'new-row'}} as any);
+    const result = await useCollectionsStore.getState().resubmitCollection('server-1', {
+      nominal: 75000,
+      alasan_resubmit: 'salah input nominal sebelumnya',
+      nominal_lama: 50000,
+    });
+    expect(result.queued).toBe(true);
+    const sentId = resubmit.mock.calls[0]?.[1].operation_id;
+    const sentCorrectedAt = resubmit.mock.calls[0]?.[1].corrected_at;
+    expect(sentId).toBeTruthy();
+    expect(sentCorrectedAt).toBeTruthy();
+    expect(first(correctionQueue.getQueue()).correction_id).toBe(sentId);
+    expect(first(correctionQueue.getQueue()).created_at).toBe(sentCorrectedAt);
+    await syncService.autoSync();
+    expect(resubmit.mock.calls[1]?.[1].operation_id).toBe(sentId);
+    expect(resubmit.mock.calls[1]?.[1].corrected_at).toBe(sentCorrectedAt);
+    expect(correctionQueue.getQueueCount()).toBe(0);
+  });
+
   it('koreksi beruntun offline mempertahankan nominal_lama server asli', async () => {
     (NetInfo.fetch as jest.Mock).mockResolvedValue({
       isConnected: false,
@@ -339,5 +467,128 @@ describe('integrasi koreksi offline dengan store riwayat', () => {
     correctionQueue.dequeue([first(correctionQueue.getQueue()).correction_id]);
     const afterDequeue = mergeCollectionsWithQueues([makeServerCollection()]);
     expect(afterDequeue.find(c => c.id === 'server-1')?.pending_correction).toBeUndefined();
+  });
+});
+
+describe('koreksi visit historis (target_kind visit)', () => {
+  beforeEach(() => {
+    mmkvMock.__resetMock();
+    initializeOfflineStorage('test-corrections-visit-key');
+    getOfflineStorage().clearAll();
+    jest.clearAllMocks();
+  });
+
+  it('flush mengirim koreksi visit lewat correctVisitKosong dengan operation_id stabil', async () => {
+    (NetInfo.fetch as jest.Mock).mockResolvedValue({isConnected: true, isInternetReachable: true});
+    correctionQueue.enqueue({
+      correction_id: 'visit-correction-op-1',
+      target_kind: 'visit',
+      visit_id: 'visit-1',
+      collection_id: 'visit-1',
+      nominal_lama: 0,
+      nominal_baru: 120000,
+      alasan_resubmit: 'nominal hasil kosong tertukar',
+    });
+    const visitSpy = jest.spyOn(collectionService, 'correctVisitKosong').mockResolvedValue({
+      success: true,
+      data: {id: 'coll-1', submit_sequence: 2, message: 'ok'},
+    } as any);
+
+    await syncService.flushCorrections();
+
+    expect(visitSpy).toHaveBeenCalledTimes(1);
+    expect(visitSpy).toHaveBeenCalledWith('visit-1', {
+      nominal: 120000,
+      alasan_resubmit: 'nominal hasil kosong tertukar',
+      operation_id: 'visit-correction-op-1',
+    });
+    expect(correctionQueue.getQueueCount()).toBe(0);
+  });
+
+  it('collapse per visit: entri koreksi visit kedua menimpa yang pertama', () => {
+    correctionQueue.enqueue({
+      correction_id: 'op-visit-1',
+      target_kind: 'visit',
+      visit_id: 'visit-1',
+      collection_id: 'visit-1',
+      nominal_lama: 0,
+      nominal_baru: 100000,
+      alasan_resubmit: 'koreksi pertama yang cukup panjang',
+    });
+    const second = correctionQueue.enqueue({
+      correction_id: 'op-visit-2',
+      target_kind: 'visit',
+      visit_id: 'visit-1',
+      collection_id: 'visit-1',
+      nominal_lama: 0,
+      nominal_baru: 200000,
+      alasan_resubmit: 'koreksi kedua yang cukup panjang',
+    });
+
+    expect(second.collapsed).toBe(true);
+    const latest = correctionQueue.getLatestByVisitId('visit-1');
+    expect(latest?.nominal_baru).toBe(200000);
+    expect(latest?.correction_id).toBe('op-visit-2');
+    // Target koleksi dan target visit dipisah — tidak saling menimpa.
+    correctionQueue.enqueue(makeCorrection('server-1'));
+    expect(correctionQueue.getLatestByVisitId('visit-1')?.nominal_baru).toBe(200000);
+  });
+
+  it('submitVisitCorrection: offline menahan niat, online mengirim dengan id yang sama', async () => {
+    (NetInfo.fetch as jest.Mock).mockResolvedValue({
+      isConnected: false,
+      isInternetReachable: false,
+    });
+
+    const offlineResult = await useCollectionsStore
+      .getState()
+      .submitVisitCorrection('visit-offline-1', {
+        nominal: 60000,
+        alasan_resubmit: 'nominal tertukar pada kunjungan ini',
+      });
+
+    expect(offlineResult).toEqual({success: true, queued: true});
+    const pending = correctionQueue.getLatestByVisitId('visit-offline-1');
+    expect(pending).toBeTruthy();
+    const pendingId = pending?.correction_id;
+
+    // Perangkat boleh online kembali; niat yang sama dikirim dengan id sama.
+    (NetInfo.fetch as jest.Mock).mockResolvedValue({isConnected: true, isInternetReachable: true});
+    const visitSpy = jest.spyOn(collectionService, 'correctVisitKosong').mockResolvedValue({
+      success: true,
+      data: {id: 'coll-9', submit_sequence: 2, message: 'ok'},
+    } as any);
+
+    const onlineResult = await useCollectionsStore
+      .getState()
+      .submitVisitCorrection('visit-offline-1', {
+        nominal: 60000,
+        alasan_resubmit: 'nominal tertukar pada kunjungan ini',
+      });
+
+    expect(onlineResult.success).toBe(true);
+    expect(onlineResult.queued).toBeFalsy();
+    expect(visitSpy).toHaveBeenCalledWith(
+      'visit-offline-1',
+      expect.objectContaining({
+        operation_id: pendingId,
+      }),
+    );
+    expect(correctionQueue.getLatestByVisitId('visit-offline-1')).toBeUndefined();
+  });
+
+  it('menolak nominal di atas Rp10.000.000 dengan pesan batas seragam', async () => {
+    (NetInfo.fetch as jest.Mock).mockResolvedValue({isConnected: true, isInternetReachable: true});
+
+    const result = await useCollectionsStore.getState().submitVisitCorrection('visit-x', {
+      nominal: 10000001,
+      alasan_resubmit: 'nominal terlalu besar, koreksi ini',
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBe(
+      'Maksimal nominal per penjemputan adalah Rp10.000.000. Hubungi admin untuk penjemputan khusus.',
+    );
+    expect(correctionQueue.getQueueCount()).toBe(0);
   });
 });

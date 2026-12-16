@@ -8,10 +8,13 @@ import {
   ASSIGNABLE_CONDITIONS,
   EMPTY_STREAK_THRESHOLD,
   PLACEMENT_CONDITIONS,
+  TASK_ELIGIBLE_CONDITIONS,
   actionLabel,
   conditionAfterReplacementVisit,
   conditionLabel,
   countTrailingEmptyCollections,
+  countTrailingEmptyResults,
+  evaluateTrailingEmptyResults,
   isAssignableCondition,
   isPlacementCondition,
   isTrackedForCondition,
@@ -27,12 +30,13 @@ describe('cakupan kondisi', () => {
     expect(PLACEMENT_CONDITIONS).not.toContain('HILANG');
   });
 
-  it('hanya AKTIF, RUSAK, HILANG yang boleh menerima tugas penjemputan', () => {
+  it('Aktif dan Masa jeda sama-sama menerima tugas; Nonaktif tidak', () => {
     expect(ASSIGNABLE_CONDITIONS).toEqual(['AKTIF', 'RUSAK', 'HILANG']);
+    expect(TASK_ELIGIBLE_CONDITIONS).toEqual(['AKTIF', 'NON_AKTIF', 'RUSAK', 'HILANG']);
     expect(isAssignableCondition('AKTIF')).toBe(true);
     expect(isAssignableCondition('RUSAK')).toBe(true);
     expect(isAssignableCondition('HILANG')).toBe(true);
-    expect(isAssignableCondition('NON_AKTIF')).toBe(false);
+    expect(isAssignableCondition('NON_AKTIF')).toBe(true);
     expect(isAssignableCondition('DIKEMBALIKAN')).toBe(false);
   });
 
@@ -66,6 +70,24 @@ describe('hitungan penjemputan kosong berturut-turut', () => {
 
   it('nominal 0 tetap dihitung sebagai penjemputan (bukan UNCOLLECTED)', () => {
     expect(countTrailingEmptyCollections([0, 0, 0, 0, 0, 0])).toBe(EMPTY_STREAK_THRESHOLD);
+  });
+
+  it('Kosong saat Masa jeda tidak menambah dan tidak mereset rangkaian', () => {
+    expect(countTrailingEmptyResults([
+      { nominal: 0, emptyStreakEligible: true },
+      { nominal: 0, emptyStreakEligible: false },
+      { nominal: 0, emptyStreakEligible: true },
+      { nominal: 5000, emptyStreakEligible: true },
+    ])).toBe(2);
+  });
+
+  it('tidak menghitung atau melewati hasil yang perlu diperiksa sebelum enam kosong pasti', () => {
+    const known = { nominal: 0, emptyStreakEligible: true };
+    const uncertain = { nominal: 0, emptyStreakEligible: false, needsReview: true };
+    expect(evaluateTrailingEmptyResults([...Array(5).fill(known), uncertain, known]))
+      .toEqual({ streak: 5, blockedByReview: true });
+    expect(evaluateTrailingEmptyResults([...Array(6).fill(known), uncertain, known]))
+      .toEqual({ streak: 6, blockedByReview: false });
   });
 });
 
@@ -114,10 +136,11 @@ describe('usulan dan transisi kondisi', () => {
 describe('label', () => {
   it('label Indonesia tersedia untuk kondisi dan tindakan', () => {
     expect(conditionLabel('HILANG')).toBe('Hilang');
-    expect(conditionLabel('DIKEMBALIKAN')).toBe('Dikembalikan');
+    expect(conditionLabel('NON_AKTIF')).toBe('Masa jeda');
+    expect(conditionLabel('DIKEMBALIKAN')).toBe('Nonaktif');
     expect(actionLabel('RUSAK')).toBe('Ganti unit kaleng');
     expect(actionLabel('HILANG')).toBe('Beri kaleng baru');
-    expect(actionLabel('NON_AKTIF')).toBe('Kunjungi untuk verifikasi');
+    expect(actionLabel('NON_AKTIF')).toBe('Masih dijemput selama masa jeda');
     expect(actionLabel('AKTIF')).toBe('');
   });
 });

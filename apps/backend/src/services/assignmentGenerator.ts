@@ -1,16 +1,15 @@
 import { db } from '../config/database';
 import * as schema from '../database/schema';
-import { eq, and, asc, inArray, notInArray } from 'drizzle-orm';
-import { ASSIGNABLE_CONDITIONS } from './conditionRules';
+import { eq, and, asc, ne, notInArray } from 'drizzle-orm';
+import { ensureTaskIdsForAssignments } from './periodTaskService';
 
 /**
- * Cari kaleng yang belum punya assignment untuk periode tertentu.
+ * Cari kaleng yang belum punya tugas untuk periode tertentu.
  *
- * Saringan kondisi (keputusan 23 & 26):
- * - AKTIF   : normal;
- * - RUSAK   : tetap dijemput — pemilik masih bisa menyerahkan donasi langsung ke PPK;
- * - HILANG  : tetap dijemput, tetapi diberi kaleng baru;
- * - NON_AKTIF dan DIKEMBALIKAN TIDAK boleh menerima tugas penjemputan.
+ * Aktif dan Masa jeda (lifecycle NON_AKTIF) sama-sama masuk target. Hanya
+ * kaleng Nonaktif (lifecycle DIKEMBALIKAN / is_active=false) yang keluar.
+ * Kondisi fisik (RUSAK/HILANG) tetap dimensi terpisah dan tidak mengubah
+ * eligibility.
  */
 export async function findCansWithoutAssignment(year: number, month: number) {
   const existingAssignments = await db.query.assignments.findMany({
@@ -22,16 +21,11 @@ export async function findCansWithoutAssignment(year: number, month: number) {
   });
   const assignedCanIds = existingAssignments.map((a) => a.canId);
 
-  const baseConditions = [
-    eq(schema.cans.isActive, true),
-    assignedCanIds.length > 0 ? notInArray(schema.cans.id, assignedCanIds) : undefined,
-  ];
-
-  // Tugas penjemputan: AKTIF/RUSAK/HILANG.
   const cansToAssign = await db.query.cans.findMany({
     where: and(
-      ...baseConditions,
-      inArray(schema.cans.condition, ASSIGNABLE_CONDITIONS),
+      eq(schema.cans.isActive, true),
+      ne(schema.cans.condition, 'DIKEMBALIKAN'),
+      assignedCanIds.length > 0 ? notInArray(schema.cans.id, assignedCanIds) : undefined,
     ),
     with: {
       branch: {
@@ -45,27 +39,7 @@ export async function findCansWithoutAssignment(year: number, month: number) {
     },
   });
 
-  // Tugas kunjungan: NON_AKTIF. Satu kaleng hanya boleh punya satu tugas
-  // kunjungan per periode; kalau sudah punya assignment apa pun pada periode
-  // itu, kaleng tidak masuk kandidat.
-  const visitCansToAssign = await db.query.cans.findMany({
-    where: and(
-      ...baseConditions,
-      eq(schema.cans.condition, 'NON_AKTIF'),
-    ),
-    with: {
-      branch: {
-        with: {
-          officers: {
-            where: eq(schema.officers.isActive, true),
-            orderBy: [asc(schema.officers.createdAt)],
-          },
-        },
-      },
-    },
-  });
-
-  return { cansToAssign, visitCansToAssign, assignedCanIds };
+  return { cansToAssign, assignedCanIds };
 }
 
 type CanWithOfficers = typeof schema.cans.$inferSelect & {
@@ -85,7 +59,6 @@ export function buildRoundRobinAssignments(
   cansToAssign: CanWithOfficers[],
   year: number,
   month: number,
-  kind: 'PICKUP' | 'VISIT' = 'PICKUP',
 ): AssignmentInsert[] {
   const assignmentData: AssignmentInsert[] = [];
   const branchCounter = new Map<string, number>();
@@ -105,7 +78,8 @@ export function buildRoundRobinAssignments(
       officerId: assignedOfficer.id,
       periodYear: year,
       periodMonth: month,
-      kind,
+      // Proyek historis; semua tugas baru memakai satu jenis operasional.
+      kind: 'PICKUP',
       status: 'ACTIVE' as const,
     });
   }
@@ -120,7 +94,6 @@ export function buildFirstOfficerAssignments(
   cansToAssign: CanWithOfficers[],
   year: number,
   month: number,
-  kind: 'PICKUP' | 'VISIT' = 'PICKUP',
 ): AssignmentInsert[] {
   const assignmentData: AssignmentInsert[] = [];
 
@@ -137,7 +110,7 @@ export function buildFirstOfficerAssignments(
       backupOfficerId: backupOfficer?.id || null,
       periodYear: year,
       periodMonth: month,
-      kind,
+      kind: 'PICKUP',
       status: 'ACTIVE' as const,
       assignedAt: new Date(),
     });
@@ -156,23 +129,41 @@ export function buildFirstOfficerAssignments(
 export async function insertAssignments(
   assignmentData: AssignmentInsert[],
   useOnConflictDoNothing = false,
-  tx: Pick<typeof db, 'insert'> = db
+  tx: Pick<typeof db, 'insert' | 'select' | 'update' | 'query' | 'execute'> = db
 ) {
   if (assignmentData.length === 0) return { created: 0 };
 
+  const taskIds = await ensureTaskIdsForAssignments(tx, assignmentData);
+  const rows = assignmentData.map((assignment) => ({
+    ...assignment,
+    taskId: assignment.taskId ?? taskIds.get(
+      `${assignment.canId}:${assignment.periodYear}:${assignment.periodMonth}`,
+    ),
+  }));
+
   const chunkSize = 50;
   const chunks: AssignmentInsert[][] = [];
-  for (let i = 0; i < assignmentData.length; i += chunkSize) {
-    chunks.push(assignmentData.slice(i, i + chunkSize));
+  for (let i = 0; i < rows.length; i += chunkSize) {
+    chunks.push(rows.slice(i, i + chunkSize));
   }
 
+  let created = 0;
   for (const chunk of chunks) {
     if (useOnConflictDoNothing) {
-      await tx.insert(schema.assignments).values(chunk as any).onConflictDoNothing();
+      const inserted = await tx
+        .insert(schema.assignments)
+        .values(chunk as any)
+        .onConflictDoNothing()
+        .returning({ id: schema.assignments.id });
+      created += inserted.length;
     } else {
-      await tx.insert(schema.assignments).values(chunk as any);
+      const inserted = await tx
+        .insert(schema.assignments)
+        .values(chunk as any)
+        .returning({ id: schema.assignments.id });
+      created += inserted.length;
     }
   }
 
-  return { created: assignmentData.length };
+  return { created };
 }

@@ -1,3 +1,6 @@
+// Mapper tidak memerlukan Queue sungguhan; jangan membuat koneksi Redis saat import route.
+jest.mock('bullmq', () => ({ Queue: jest.fn().mockImplementation(() => ({ add: jest.fn() })) }));
+
 import { toMobileHistoryItem } from "../collections";
 
 describe("mobile collection history contract", () => {
@@ -14,7 +17,8 @@ describe("mobile collection history contract", () => {
       can: {
         qrCode: "QR-001",
         ownerName: "Donatur",
-        ownerPhone: "081234567890",
+        ownerWhatsapp: "081234567890",
+        ownerPhone: "089999999999", // Data lama berbeda tidak boleh menjadi sumber respons.
         ownerAddress: "Alamat",
         dukuh: "DUKUH LAMA",
         dukuhDetails: { name: "BOJONGIRENG" },
@@ -26,7 +30,7 @@ describe("mobile collection history contract", () => {
 
     expect(item).toMatchObject({
       condition: "HILANG",
-      owner_phone: "081234567890",
+      owner_whatsapp: "081234567890",
       id: "collection-1",
       offline_id: "offline-1",
       assignment_id: "00000000-0000-4000-8000-000000000001",
