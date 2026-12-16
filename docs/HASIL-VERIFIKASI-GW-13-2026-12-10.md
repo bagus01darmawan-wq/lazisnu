@@ -155,6 +155,15 @@ boleh diasumsikan sebagai kegagalan kode aplikasi semata.
   Tidak ada commit, deploy, restart, perubahan koleksi, job gateway,
   atau pesan WhatsApp.
 
+## Deploy tindak lanjut
+
+[PR #231](https://github.com/bagus01darmawan-wq/lazisnu/pull/231) (`5c9df5a`) menggabungkan konfirmasi bahwa koleksi tersimpan
+sebelum ACK/job dan pengaturan `prepare: false` khusus Supavisor transaction
+pooler. [Job Deploy staging](https://github.com/bagus01darmawan-wq/lazisnu/actions/runs/48438568968/job/148787134658) lulus pada
+10 Desember 2026. Bukti deploy melengkapi uji lokal dan probe terisolasi di
+atas. Hubungan langsung antara error pooler dan ACK awal tetap belum terbukti
+dari log staging.
+
 ## Batas dan sisa
 
 - Pemeriksaan visual halaman WA Monitor di browser belum dilakukan oleh

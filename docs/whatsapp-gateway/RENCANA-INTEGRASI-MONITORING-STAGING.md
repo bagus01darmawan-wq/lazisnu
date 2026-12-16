@@ -2,6 +2,10 @@
 
 Tanggal: 3 Desember 2026. Lingkup: pesan penjemputan kaleng melalui gateway dan kolom indikator di halaman WhatsApp Monitor. OTP akan memerlukan sambungan tersendiri; notifikasi staf tetap hanya melalui aplikasi. Tidak ada penerapan atau perubahan VM sebagai bagian dari penulisan rencana ini.
 
+## Status 11 Desember 2026
+
+Overlay gateway dan integrasi backend berjalan pada staging. [GW-13](../HASIL-VERIFIKASI-GW-13-2026-12-10.md) membuktikan alur normal dari endpoint sync sampai receipt dan respons WA Monitor. [GW-11](../HASIL-VERIFIKASI-GW-11-2026-12-09.md) mencatat akses, riwayat, dan retensi yang telah diaktifkan; cek visual browser masih terbuka. Kode monitoring GW-16 sudah ter-deploy, dan aktivasi collector serta pengujian jalur Cloud ke Discord tertunda. [Runbook GW-16](RUNBOOK-GW-16-MONITORING.md).
+
 ## Pembaruan status setelah PR #207
 
 - PR #204–#207 sudah masuk `staging`. [CI deploy PR #207](https://github.com/bagus01darmawan-wq/lazisnu/actions/runs/47341042942)

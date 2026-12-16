@@ -19,9 +19,16 @@
 ## Bukti staging dan tindak lanjut pengikatan token
 
 - Kredensial staging diaktifkan melalui PR #237 hanya pada `backend-staging`; SDK modular dideploy via PR #238. Pada 10 Desember 2026 pukul 21.41 WIB, FCM menerima **satu** pesan uji dengan pembatas package staging. Pemilik mengonfirmasi pesan tampil dan ketukan membuka aplikasi. Uji ini tidak melibatkan WhatsApp, transaksi, atau deep link BA tertentu.
-- Pemeriksaan baca-saja menemukan satu token yang tercatat pada **5 akun aktif staging**. Tidak ada bukti pesan bisnis salah kirim. `0031_gw18_unique_fcm_token.sql` (sebelumnya `0029`, diurutkan ulang setelah GW-19 sebelum pernah dijalankan) akan menonaktifkan semua ikatan yang ambigu (bukan memilih pemilik berdasarkan tebakan), mempertahankan token yang unik, lalu menolak duplikat di database. Tidak mengubah transaksi, peran, sesi login, atau data offline ponsel. Akun yang terdampak perlu membuka aplikasi/mendaftar ulang.
+- Pemeriksaan baca-saja menemukan satu token yang tercatat pada **5 akun aktif staging**. Tidak ada bukti pesan bisnis salah kirim. `0031_gw18_unique_fcm_token.sql` (sebelumnya `0029`, diurutkan ulang setelah GW-19 sebelum pernah dijalankan) dirancang untuk menonaktifkan ikatan ambigu, mempertahankan token unik, dan mencegah duplikat di database. Tidak mengubah transaksi, peran, sesi login, atau data offline ponsel. Akun yang terdampak perlu membuka aplikasi/mendaftar ulang.
 - Saat registrasi, akun aktif mengambil alih token dalam satu transaksi. Logout melepaskan **token yang masih cocok dengan akun saat itu**, tanpa mencabut refresh token biometrik. Penulisan token klien memakai sesi yang diambil sebelum permintaan, tanpa retry dengan akun baru. Callback lama dibatalkan ketika sesi berhenti.
 - Logout offline tidak dapat menjamin server menerima pencabutan. Push operasional baru menampilkan **teks umum**, bukan nama, nominal, atau isi laporan. Ketukan BA hanya membuka Setoran bila ID penerima cocok dengan akun yang sedang aktif. Pesan yang sudah berada di antrean FCM/Android sebelum perubahan tidak bisa ditarik oleh migrasi.
-- **Gerbang uji berikutnya:** setelah review migrasi dan rollout staging yang disetujui, uji dua akun dummy pada satu HP. Periksa akun A terikat, logout A online melepas ikatan, login B dengan token yang sama menyisakan B sebagai satu-satunya pemilik, dan callback lama tidak bisa menimpa B. Ulangi logout tanpa jaringan; setelah B login online, pastikan pemilik token kembali tunggal. Lakukan verifikasi baca-saja terlebih dahulu, tanpa membuat transaksi atau mengirim ke penerima di luar akun uji.
+- **Tindak lanjut pada perangkat:** gunakan APK staging dari `91e4b49` untuk menguji dua akun dummy pada satu HP. Periksa akun A terikat, logout A online melepas ikatan, login B dengan token yang sama menyisakan B sebagai satu-satunya pemilik, dan callback lama tidak bisa menimpa B. Ulangi logout tanpa jaringan; setelah B login online, pastikan pemilik token kembali tunggal. Lakukan verifikasi baca-saja terlebih dahulu, tanpa membuat transaksi atau mengirim ke penerima di luar akun uji.
 
-**Status:** push staging satu perangkat sudah terbukti. Perbaikan pengikatan token, migrasi, dan APK lanjutan belum di-deploy atau diuji manual; jangan nyatakan risiko akun berganti selesai hanya dari uji satu push.
+## Status per 11 Desember 2026
+
+GW-18 ditutup sesuai [keputusan pemilik](https://github.com/bagus01darmawan-wq/lazisnu/pull/236#issuecomment-7593147941).
+[PR #236](https://github.com/bagus01darmawan-wq/lazisnu/pull/236) kemudian digabung ke `staging` (`91e4b49`).
+[Deploy backend dan migrasi 0031](https://github.com/bagus01darmawan-wq/lazisnu/actions/runs/48621660927/job/149425758843) serta
+[build APK staging](https://github.com/bagus01darmawan-wq/lazisnu/actions/runs/48621660927/job/149422868472) lulus. Penerimaan satu
+push langsung sudah dikonfirmasi pada 10 Desember. Uji dua akun dan logout
+offline pada APK baru masih tercatat sebagai tindak lanjut perangkat.

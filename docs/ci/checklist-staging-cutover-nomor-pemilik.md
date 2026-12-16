@@ -1,6 +1,10 @@
 # Checklist persiapan uji cutover nomor pemilik di staging
 
-**Status: DRAFT — STOP sebelum eksekusi.** Dokumen ini bukan instruksi otomatis, bukan persetujuan deploy/lock, dan tidak menyatakan staging aman. Berlaku hanya untuk staging; staging berbagi host dengan produksi sehingga perubahan nginx, Docker network atau konfigurasi bersama memerlukan tinjauan dampak produksi dan persetujuan eksplisit. Rujuk `rancangan-cutover-rollback-nomor-pemilik.md` dan rencana induk di Obsidian.
+**Status saat rancangan awal: DRAFT — implementasi awal sudah di-deploy ke staging, tetapi checklist ini dan pengamanan cutover/rollback belum selesai.** Jangan menganggap deployment tersebut memenuhi semua gerbang di bawah. Dokumen ini bukan instruksi otomatis atau persetujuan lock/deploy berikutnya, dan tidak menyatakan staging aman untuk produksi. Staging berbagi host dengan produksi sehingga perubahan nginx, Docker network atau konfigurasi bersama memerlukan tinjauan dampak produksi dan persetujuan eksplisit. Rujuk `rancangan-cutover-rollback-nomor-pemilik.md` dan rencana induk di Obsidian.
+
+Pada 29 November 2026 pengguna menyetujui deployment awal staging. Commit `ef1102a` dan pemisahan tag staging `3daa4fa` telah dikirim; CI, Security, dan Deploy staging [run 46240504234](https://github.com/bagus01darmawan-wq/lazisnu/actions/runs/46240504234) sukses, sedangkan deploy produksi dilewati. Backend/worker memakai `backend:staging`, API health 200, web 200 setelah redirect. Audit data staging 28 November belum diulang sebelum deploy ini; tidak ada lock, freeze, perubahan grant atau penghapusan antrean. Uji langsung pengguna, provider staging, backup/restore, dan rollback aktual belum selesai.
+
+> **Status 11 Desember 2026.** Cutover staging selesai lewat PR #239 dan #240, termasuk migrasi `0030`. Checklist ini merekam rancangan pengamanan fase kompatibilitas dua kolom. Status hasil dan keputusan promosi ada di [GW-19](../whatsapp-gateway/PENJAJAKAN-OWNER-WHATSAPP-GW-19.md#status-cutover--11-desember-2026).
 
 ## Tanggung jawab dan persetujuan
 
