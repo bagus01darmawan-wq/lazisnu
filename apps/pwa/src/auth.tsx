@@ -73,9 +73,11 @@ export function Login({ onSignIn, lockPending }: {
 
   return (
     <main className="login">
-      <div className="login-brand"><img src="/logo.png" alt="Lazisnu" /></div>
+      <div className="login-brand"><img src="/logo.png" alt="Lazisnu" /><span>Aplikasi petugas</span></div>
       <section className="login-card" aria-labelledby="login-title">
-        <h1 id="login-title">Masuk Lazisnu</h1>
+        <p className="login-eyebrow">LAZISNU · PETUGAS</p>
+        <h1 id="login-title">Masuk ke akun</h1>
+        <p className="login-intro">Gunakan akun Anda untuk membuka tugas dan mencatat penjemputan.</p>
         <div className="mode-switch" aria-label="Metode masuk">
           <button type="button" aria-pressed={mode === 'password'} disabled={busy}
             onClick={() => { setMode('password'); setError(''); }}>Kata sandi</button>
