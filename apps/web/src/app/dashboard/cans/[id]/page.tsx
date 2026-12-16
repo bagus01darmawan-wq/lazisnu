@@ -42,6 +42,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { DropdownFilter } from '@/components/ui/DropdownFilter';
 import { GlassSelect } from '@/components/ui/GlassSelect';
+import { PeriodPicker } from '@/components/ui/PeriodPicker';
 import { Card } from '@/components/ui/Card';
 import { ApiResponse, PaginatedResponse } from '@lazisnu/shared-types';
 
@@ -129,10 +130,10 @@ interface ApiError {
  */
 const CONDITION_STYLE: Record<string, { label: string; className: string; hint?: string }> = {
   AKTIF: { label: 'AKTIF', className: 'text-[#1F8243]' },
-  NON_AKTIF: { label: 'NON-AKTIF', className: 'text-[#EAD19B]', hint: 'dijeda · kunjungi untuk verifikasi' },
+  NON_AKTIF: { label: 'MASA JEDA', className: 'text-[#EAD19B]', hint: 'tetap dijemput selama masa jeda' },
   RUSAK: { label: 'RUSAK', className: 'text-[#DE6F4A]', hint: 'tetap dijemput · ganti unit' },
   HILANG: { label: 'HILANG', className: 'text-[#D97A76]', hint: 'tetap dijemput · beri kaleng baru' },
-  DIKEMBALIKAN: { label: 'DIKEMBALIKAN', className: 'text-[#F4F1EA]/40', hint: 'keluar dari pelacakan' },
+  DIKEMBALIKAN: { label: 'NONAKTIF', className: 'text-[#F4F1EA]/40', hint: 'fisik sudah dikembalikan' },
 };
 
 /**
@@ -171,6 +172,22 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
   const [editingCan, setEditingCan] = useState<CanExtended | null>(null);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [dukuhs, setDukuhs] = useState<Dukuh[]>([]);
+
+  /**
+   * Aksi manual yang mengubah status/kondisi wajib memilih periode tugas
+   * secara eksplisit. Periode tidak diambil diam-diam dari tanggal tindakan
+   * atau filter halaman; pilihan di dialog inilah yang disimpan ke rekap.
+   */
+  type PeriodActionKind = 'nonactive' | 'active' | 'reactivate' | 'delete' | 'bulk-delete';
+  const [periodAction, setPeriodAction] = useState<{
+    kind: PeriodActionKind;
+    canId?: string;
+  } | null>(null);
+  const [taskPeriod, setTaskPeriod] = useState<{ year: number; months: number[] }>(() => {
+    const now = new Date();
+    return { year: now.getFullYear(), months: [now.getMonth() + 1] };
+  });
+  const [periodSubmitting, setPeriodSubmitting] = useState(false);
 
   // Selection state
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -291,10 +308,8 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
 
   const onSubmit = async (values: CanFormValues) => {
     try {
-      // ADMIN_RANTING tidak boleh pindah ranting: kunci ke branch asal.
-      const payloadBranchId = user?.role === 'ADMIN_RANTING' && editingCan
-        ? editingCan.branchId
-        : values.branch_id;
+      // Ranting hanya dapat dipilih saat membuat kaleng, bukan saat mengedit.
+      const payloadBranchId = editingCan?.branchId ?? values.branch_id;
       const payload = {
         owner_name: values.owner_name,
         owner_whatsapp: values.owner_whatsapp,
@@ -306,24 +321,12 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
       };
 
       if (editingCan) {
-        const isBranchMove = payloadBranchId !== editingCan.branchId;
         const response = await api.put(`/admin/cans/${editingCan.id}`, payload) as unknown as ApiResponse<CanExtended>;
         if (response.success) {
-          const movedBranchName = isBranchMove
-            ? branches.find((b) => b.id === payloadBranchId)?.name
-            : null;
           setIsModalOpen(false);
           setEditingCan(null);
-          if (isBranchMove && regionKind === 'branch') {
-            // Datanya sudah pindah ranting — kembali ke daftar kartu.
-            router.push('/dashboard/cans');
-            return;
-          } else {
-            await fetchData();
-          }
-          toast.success(movedBranchName
-            ? `Data kaleng berhasil dipindahkan ke ${cleanBranchName(movedBranchName)}`
-            : 'Data kaleng berhasil diperbarui');
+          await fetchData();
+          toast.success('Data kaleng berhasil diperbarui');
         }
       } else {
         const response = await api.post('/admin/cans', payload) as unknown as ApiResponse<CanExtended>;
@@ -369,14 +372,21 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
     // yang paling mungkin kembali aktif justru yang paling mudah dihapus.
     const isPermanent = isPermanentRow === true;
 
+    if (!isPermanent) {
+      // Status berubah menjadi DIKEMBALIKAN: periode tugas wajib dipilih
+      // agar kontribusinya ke rekap Overview eksplisit.
+      setPeriodAction({ kind: 'delete', canId: id });
+      return;
+    }
+
     toast.custom((t: string | number) => (
       <ConfirmToast
         id={t}
-        title={isPermanent ? "Hapus Permanen?" : "Tandai Dikembalikan?"}
+        title={isPermanent ? "Hapus Permanen?" : "Tandai Nonaktif?"}
         description={isPermanent
-          ? "Data akan hilang selamanya and tidak dapat dikembalikan."
-          : "Kaleng keluar dari daftar penjemputan dan dicatat sebagai dikembalikan. Bisa diaktifkan kembali kapan saja."}
-        confirmLabel={isPermanent ? "Hapus Permanen" : "Ya, Dikembalikan"}
+          ? "Data akan hilang selamanya dan tidak dapat dikembalikan."
+          : "Pastikan kaleng fisik sudah dikembalikan. Kaleng keluar dari daftar penjemputan dan dicatat sebagai Nonaktif. Bisa diaktifkan kembali kapan saja."}
+        confirmLabel={isPermanent ? "Hapus Permanen" : "Ya, Nonaktif"}
         onConfirm={() => {
           toast.promise(
             api.delete(`/admin/cans/${id}${isPermanent ? '?permanent=true' : ''}`).then((res) => {
@@ -385,7 +395,7 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
             }),
             {
               loading: 'Memproses...',
-              success: isPermanent ? 'Data kaleng berhasil dihapus permanen' : 'Kaleng ditandai dikembalikan',
+              success: isPermanent ? 'Data kaleng berhasil dihapus permanen' : 'Kaleng ditandai Nonaktif',
               error: (err: ApiError) => err.error?.message || err.message || 'Gagal memproses penghapusan',
             }
           )
@@ -401,14 +411,19 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
     // campuran diperlakukan sebagai penandaan dikembalikan — aman, bisa dibatalkan.
     const isPermanentBulk = isBulkPermanentSelection();
 
+    if (!isPermanentBulk) {
+      setPeriodAction({ kind: 'bulk-delete' });
+      return;
+    }
+
     toast.custom((t: string | number) => (
       <ConfirmToast
         id={t}
-        title={isPermanentBulk ? "Hapus Massal?" : "Tandai Dikembalikan Massal?"}
+        title={isPermanentBulk ? "Hapus Massal?" : "Tandai Nonaktif Massal?"}
         description={isPermanentBulk
           ? `Hapus permanen ${selectedIds.length} kaleng terpilih?`
-          : `Tandai ${selectedIds.length} kaleng terpilih sebagai dikembalikan?`}
-        confirmLabel={isPermanentBulk ? "Hapus Permanen" : "Ya, Dikembalikan"}
+          : `Pastikan fisik ${selectedIds.length} kaleng terpilih sudah dikembalikan. Kaleng akan dicatat Nonaktif.`}
+        confirmLabel={isPermanentBulk ? "Hapus Permanen" : "Ya, Nonaktif"}
         onConfirm={() => {
           toast.promise(
             api.post('/admin/cans/bulk-delete', {
@@ -423,7 +438,7 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
               loading: 'Memproses...',
               success: isPermanentBulk
                 ? `Berhasil menghapus permanen ${selectedIds.length} kaleng`
-                : `Berhasil menandai ${selectedIds.length} kaleng sebagai dikembalikan`,
+                : `Berhasil menandai ${selectedIds.length} kaleng sebagai Nonaktif`,
               error: (err: ApiError) => err.message || 'Gagal menghapus data masal',
             }
           )
@@ -567,79 +582,70 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
     reader.readAsText(importFile);
   };
 
-  const handleSetNonActive = async (id: string) => {
-    toast.custom((t: string | number) => (
-      <ConfirmToast
-        id={t}
-        title="Jadikan Non-Aktif?"
-        description="Kaleng tidak lagi masuk tugas penjemputan. Bulan berikutnya ia masuk tugas kunjungan untuk diverifikasi."
-        confirmLabel="Ya, Non-Aktifkan"
-        onConfirm={() => {
-          toast.promise(
-            api.put(`/admin/cans/${id}`, { condition: 'NON_AKTIF' }).then((res) => {
-              void fetchData();
-              return res;
-            }),
-            {
-              loading: 'Memproses...',
-              success: 'Kaleng ditandai non-aktif',
-              error: (err: ApiError) => err.error?.message || err.message || 'Gagal menandai non-aktif',
-            }
-          )
-        }}
-        variant="warning"
-      />
-    ), { duration: 4000 });
+  const handleSetNonActive = (id: string) => {
+    setPeriodAction({ kind: 'nonactive', canId: id });
   };
 
-  const handleSetActive = async (id: string) => {
-    toast.custom((t: string | number) => (
-      <ConfirmToast
-        id={t}
-        title="Aktifkan Kaleng?"
-        description="Kaleng kembali masuk daftar penjemputan dan tugas kunjungan bulan ini dihentikan."
-        confirmLabel="Ya, Aktifkan"
-        onConfirm={() => {
-          toast.promise(
-            api.put(`/admin/cans/${id}`, { condition: 'AKTIF' }).then((res) => {
-              void fetchData();
-              return res;
-            }),
-            {
-              loading: 'Mengaktifkan...',
-              success: 'Kaleng kembali aktif',
-              error: (err: ApiError) => err.error?.message || err.message || 'Gagal mengaktifkan kaleng',
-            }
-          )
-        }}
-        variant="info"
-      />
-    ), { duration: 3000 });
+  const handleSetActive = (id: string) => {
+    setPeriodAction({ kind: 'active', canId: id });
   };
 
-  const handleReactivate = async (id: string) => {
-    toast.custom((t: string | number) => (
-      <ConfirmToast
-        id={t}
-        title="Aktifkan Kembali?"
-        description="Kaleng ini akan kembali muncul dalam daftar penjemputan aktif."
-        confirmLabel="Ya, Aktifkan"
-        onConfirm={() => {
-          toast.promise(
-            api.put(`/admin/cans/${id}`, { is_active: true }).then((res) => {
-              void fetchData();
-              return res;
-            }),
-            {
-              loading: 'Mengaktifkan...',
-              success: 'Data kaleng berhasil diaktifkan kembali',
-              error: (err: ApiError) => err.error?.message || err.message || 'Gagal mengaktifkan data',
-            }
-          )
-        }}
-        variant="info"
-      />
-    ), { duration: 3000 });
+  const handleReactivate = (id: string) => {
+    setPeriodAction({ kind: 'reactivate', canId: id });
+  };
+
+  const executePeriodAction = async () => {
+    if (!periodAction) return;
+    if (taskPeriod.months.length !== 1) {
+      toast.error('Pilih tepat satu periode tugas');
+      return;
+    }
+    const month = taskPeriod.months[0];
+
+    setPeriodSubmitting(true);
+    try {
+      const attribution = { period_year: taskPeriod.year, period_month: month };
+      if (periodAction.kind === 'nonactive') {
+        await api.put(`/admin/cans/${periodAction.canId}`, {
+          condition: 'NON_AKTIF',
+          ...attribution,
+        });
+        toast.success('Kaleng ditandai Masa jeda');
+      } else if (periodAction.kind === 'active') {
+        await api.put(`/admin/cans/${periodAction.canId}`, {
+          condition: 'AKTIF',
+          ...attribution,
+        });
+        toast.success('Kaleng kembali aktif');
+      } else if (periodAction.kind === 'reactivate') {
+        await api.put(`/admin/cans/${periodAction.canId}`, {
+          is_active: true,
+          ...attribution,
+        });
+        toast.success('Data kaleng berhasil diaktifkan kembali');
+      } else if (periodAction.kind === 'delete') {
+        await api.delete(`/admin/cans/${periodAction.canId}`, {
+          params: {...attribution, physical_returned: true},
+        });
+        toast.success('Kaleng ditandai Nonaktif');
+      } else if (periodAction.kind === 'bulk-delete') {
+        await api.post('/admin/cans/bulk-delete', {
+          ids: selectedIds,
+          permanent: false,
+          physical_returned: true,
+          ...attribution,
+        });
+        setSelectedIds([]);
+        toast.success(`Berhasil menandai ${selectedIds.length} kaleng sebagai Nonaktif`);
+      }
+      setPeriodAction(null);
+      await fetchData();
+    } catch (error) {
+      const err = error as ApiError;
+      toast.error(err.error?.message || err.message || 'Gagal memproses perubahan');
+    } finally {
+      setPeriodSubmitting(false);
+    }
   };
 
   const columns: ColumnDef<CanExtended>[] = [
@@ -808,7 +814,7 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
                     size="sm"
                     className="h-8 w-8 p-0 rounded-xl border-white/10 bg-white/5 text-[#F4F1EA]/60 hover:text-[#F4F1EA] hover:bg-[#EAD19B]/15 transition-all duration-300 group"
                     onClick={() => handleSetNonActive(row.original.id)}
-                    title="Jadikan Non-Aktif"
+                    title="Jadikan Masa Jeda"
                   >
                     <PauseCircle size={14} className="text-[#EAD19B]" />
                   </Button>
@@ -822,7 +828,7 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
                 size="sm"
                 className={`h-8 w-8 p-0 rounded-xl transition-all duration-300 border-white/10 bg-white/5 group ${isReturned ? 'hover:bg-red-500/20 hover:text-[#D97A76] hover:border-red-500/30' : 'hover:bg-red-500/10 hover:text-[#D97A76] hover:border-red-500/20'}`}
                 onClick={() => handleDelete(row.original.id, isReturned)}
-                title={isReturned ? 'Hapus Permanen' : 'Tandai Dikembalikan'}
+                title={isReturned ? 'Hapus Permanen' : 'Tandai Nonaktif'}
               >
                 {isReturned ? (
                   <AlertTriangle size={14} className="text-[#D97A76]" />
@@ -956,10 +962,10 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
               // `canService.getCans` (AKTIF/RUSAK/HILANG/DIKEMBALIKAN, dan
               // NON_ACTIVE dipetakan ke kondisi NON_AKTIF).
               { label: 'AKTIF', value: 'AKTIF' },
-              { label: 'NON-AKTIF', value: 'NON_ACTIVE' },
+              { label: 'MASA JEDA', value: 'NON_ACTIVE' },
               { label: 'RUSAK', value: 'RUSAK' },
               { label: 'HILANG', value: 'HILANG' },
-              { label: 'DIKEMBALIKAN', value: 'DIKEMBALIKAN' }
+              { label: 'NONAKTIF', value: 'DIKEMBALIKAN' }
             ]}
             value={statusFilter}
             onChange={(val) => {
@@ -1174,8 +1180,10 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
                   value: b.id
                 }))}
                 error={errors.branch_id?.message}
+                disabled={Boolean(editingCan)}
                 searchable
               />
+              {editingCan && <p className="text-xs text-[#F4F1EA]/60">Ranting tidak dapat diubah setelah kaleng dibuat.</p>}
             </div>
           ) : (
             <input type="hidden" {...register('branch_id')} />
@@ -1255,6 +1263,68 @@ export default function CansDetailPage({ params, searchParams }: { params: Promi
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* Modal Periode Tugas — aksi manual wajib memilih periode eksplisit */}
+      <Modal
+        isOpen={periodAction !== null}
+        onClose={() => {
+          if (!periodSubmitting) setPeriodAction(null);
+        }}
+        title="Pilih Periode Tugas"
+        variant="glass"
+        dismissible={!periodSubmitting}
+      >
+        <div className="space-y-4">
+          <p className="rounded-xl border border-[#6B9E9F]/20 bg-[#6B9E9F]/10 p-3 text-[11px] leading-relaxed text-[#F4F1EA]/70">
+            Perubahan manual ini akan masuk rekap Overview pada periode tugas yang
+            dipilih. Periode tidak diisi otomatis dari tanggal tindakan atau filter
+            halaman; tanpa pilihan eksplisit, perubahan tetap tersimpan di riwayat
+            tetapi tidak ikut rekap.
+          </p>
+
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold text-[#F4F1EA]/60">Periode tugas</p>
+            <PeriodPicker
+              months={taskPeriod.months}
+              year={taskPeriod.year}
+              onChange={(months, year) => setTaskPeriod({ year, months })}
+              disableFuture
+            />
+            <p className="text-[11px] text-[#F4F1EA]/40">
+              Pilih satu bulan. Klik nama bulan untuk memilih satu periode.
+            </p>
+          </div>
+
+          <p className="text-xs font-bold text-[#EAD19B]">
+            {periodAction?.kind === 'nonactive' && 'Status kaleng → Masa jeda'}
+            {periodAction?.kind === 'active' && 'Status kaleng → Aktif'}
+            {periodAction?.kind === 'reactivate' && 'Kaleng → Aktif kembali'}
+            {periodAction?.kind === 'delete' && 'Kaleng → Nonaktif (fisik sudah dikembalikan)'}
+            {periodAction?.kind === 'bulk-delete' && `${selectedIds.length} kaleng → Nonaktif (fisik sudah dikembalikan)`}
+          </p>
+
+          <div className="flex gap-3 pt-2">
+            <Button
+              type="button"
+              variant="secondary"
+              className="flex-1 rounded-xl h-12 font-bold border-white/10 bg-white/5 text-[#F4F1EA]/60 hover:bg-white/10 hover:text-[#F4F1EA]"
+              onClick={() => setPeriodAction(null)}
+              disabled={periodSubmitting}
+            >
+              Batal
+            </Button>
+            <Button
+              type="button"
+              className="flex-1 bg-[#EAD19B] hover:bg-[#EAD19B]/90 text-[#2C473E] rounded-xl h-12 font-bold shadow-lg shadow-[#EAD19B]/20"
+              onClick={executePeriodAction}
+              isLoading={periodSubmitting}
+              disabled={periodSubmitting || taskPeriod.months.length === 0}
+            >
+              Simpan Perubahan
+            </Button>
+          </div>
+        </div>
       </Modal>
 
       {/* Modal Cetak QR */}

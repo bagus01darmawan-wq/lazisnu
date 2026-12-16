@@ -184,6 +184,7 @@ describe('C1-T6 kunci berlapis MWC (DB, R2 mock)', () => {
       await submitCollection(tx as never, {
         assignmentId: asg2.id, canId: can2.id, officerId: off2.id, nominal: 50000,
         collectedAt: new Date(2026, 8, 25, 10, 0, 0),
+        recordObservation: false,
       });
     });
     const ppkActor2 = { userId: uPpk2, role: 'PETUGAS', branchId: bR2, districtId: dt6, officerId: off2.id };

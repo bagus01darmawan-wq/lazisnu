@@ -5,10 +5,12 @@ import { sendSuccess, sendError, sendInternalError } from '../../utils/response'
 import { isAppError } from '../../utils/AppError';
 import { deviceTokenSchema } from './schemas';
 import {
+  getKeuanganHistory,
   getKeuanganInbox,
   getPeriodInfo,
   getStafSummary,
   saveDeviceToken,
+  removeDeviceToken,
 } from '../../services/mobileRoles';
 import { resolveDisplayPeriod } from '../../services/periodState';
 import { currentOperationalPeriod } from '../../utils/operationalTimeZone';
@@ -87,6 +89,16 @@ export async function rolesRoutes(fastify: FastifyInstance) {
     }
   });
 
+  // DELETE /mobile/device-token — revoke only the caller's matching binding.
+  fastify.delete('/device-token', async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const body = deviceTokenSchema.parse(request.body);
+      return sendSuccess(reply, await removeDeviceToken(request.currentUser!.userId, body.fcm_token));
+    } catch (error: unknown) {
+      return sendAppError(reply, error, fastify.log);
+    }
+  });
+
   // GET /mobile/staf/ringkasan — Staf Pengumpulan (setuju/monitor).
   fastify.get(
     '/staf/ringkasan',
@@ -109,6 +121,19 @@ export async function rolesRoutes(fastify: FastifyInstance) {
       try {
         const { year, month } = periodOf(request);
         return sendSuccess(reply, await getKeuanganInbox(actorOf(request), year, month));
+      } catch (error: unknown) {
+        return sendAppError(reply, error, fastify.log);
+      }
+    },
+  );
+  // GET /mobile/keuangan/history — arsip BA PPK FINAL ranting (unduh PDF).
+  fastify.get(
+    '/keuangan/history',
+    { preHandler: [authorize('STAF_KEUANGAN')] },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      try {
+        const { year, month } = periodOf(request);
+        return sendSuccess(reply, await getKeuanganHistory(actorOf(request), year, month));
       } catch (error: unknown) {
         return sendAppError(reply, error, fastify.log);
       }

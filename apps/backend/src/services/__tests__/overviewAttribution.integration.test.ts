@@ -189,8 +189,11 @@ describe('Atribusi periode overview (assignment, bukan collected_at)', () => {
     const productivity = await getOfficerProductivity(scope(), 2026, [10]);
     expect(productivity.find((o) => o.officer_id === officerId)).toMatchObject({
       assigned: 1,
-      collected: 1,
-      filled: 1,
+      berisi: 1,
+      kosong: 0,
+      dikembalikan: 0,
+      tidak_dijemput: 0,
+      belum_selesai: 0,
     });
   });
 

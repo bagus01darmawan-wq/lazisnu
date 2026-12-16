@@ -1,0 +1,14 @@
+[Unit]
+Description=Export Lazisnu staging WhatsApp gateway metrics
+After=docker.service
+ConditionPathExists=/var/run/docker.sock
+
+[Service]
+Type=oneshot
+User=root
+Group=alloy
+StateDirectory=lazisnu-gw16
+StateDirectoryMode=0750
+UMask=0027
+ExecStart=/bin/bash /opt/lazisnu/observability/gw16/publish-staging.sh
+TimeoutStartSec=10s

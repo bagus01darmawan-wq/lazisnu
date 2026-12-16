@@ -109,6 +109,7 @@ describe('C1-T4 submission PPK & ranting (DB)', () => {
       const c = await submitCollection(tx as never, {
         assignmentId, canId, officerId, nominal,
         collectedAt: new Date(2026, 8, 25, 10, 0, 0),
+        recordObservation: false,
       });
       return c;
     });
@@ -337,6 +338,7 @@ describe('C1-T4 submission PPK & ranting (DB)', () => {
         await submitCollection(tx as never, {
           assignmentId: asgC5, canId: asgC5Row!.canId,
           officerId: off1, nominal: 10000, collectedAt: new Date(2026, 8, 26, 10, 0, 0),
+          recordObservation: false,
         });
       }),
     ).rejects.toMatchObject({ code: ErrorCode.QR_ALREADY_SUBMITTED });

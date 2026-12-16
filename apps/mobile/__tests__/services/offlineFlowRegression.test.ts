@@ -2,16 +2,21 @@ import NetInfo from '@react-native-community/netinfo';
 import {AssignmentStatus, CanCondition, Collection, SyncStatus, Task} from '@lazisnu/shared-types';
 import {getOfflineStorage, initializeOfflineStorage} from '../../src/services/offline/mmkv';
 import {offlineQueue, QueuedCollection} from '../../src/services/offline/queue';
+import {correctionQueue} from '../../src/services/offline/corrections';
 import {taskCache} from '../../src/services/offline/tasks';
-import {dashboardCache} from '../../src/services/offline/cache';
+import {actionQueue} from '../../src/services/offline/actionQueue';
+import {dashboardCache, visitHistoryCache} from '../../src/services/offline/cache';
 import {collectionService, dashboardService, tasksService} from '../../src/services/api';
 import {syncService} from '../../src/services/offline/sync';
 import {useSyncStore, getTotalSyncIssueCount} from '../../src/stores/useSyncStore';
 import {mergeCollectionsWithQueues, useCollectionsStore} from '../../src/stores/useCollectionStore';
-import {useTasksStore} from '../../src/stores/useTasksStore';
+import {reconcileTasks, useTasksStore} from '../../src/stores/useTasksStore';
 import {useDashboardStore} from '../../src/stores/useDashboardStore';
-import {updatePendingCollectionNominal} from '../../src/screens/HistoryScreen';
+import {useAuthStore} from '../../src/stores/useAuthStore';
 import api from '../../src/services/api';
+
+const updatePendingCollectionNominal = (offlineId: string, nominal: number) =>
+  useCollectionsStore.getState().updatePendingNominal(offlineId, nominal);
 
 const mmkvMock = require('react-native-mmkv');
 
@@ -23,7 +28,7 @@ const createDeferred = <T>() => {
   return {promise, resolve};
 };
 
-const waitForMockCalls = async (mock: jest.Mock, count: number) => {
+const waitForMockCalls = async (mock: {mock: {calls: readonly unknown[]}}, count: number) => {
   for (let attempt = 0; attempt < 10; attempt += 1) {
     if (mock.mock.calls.length >= count) {
       return;
@@ -38,7 +43,7 @@ const makeTask = (id: string, status: AssignmentStatus = AssignmentStatus.ACTIVE
   can_id: `can-${id}`,
   qr_code: `QR-${id}`,
   owner_name: `Donatur ${id}`,
-  owner_phone: '081234567890',
+  owner_whatsapp: '081234567890',
   owner_address: `Alamat ${id}`,
   status,
   assigned_at: '2026-07-01T00:00:00.000Z',
@@ -55,6 +60,7 @@ const makeQueueItem = (
   can_id: canId,
   nominal: 50000,
   condition: CanCondition.AKTIF,
+  physical_condition: 'BAIK',
   collected_at: '2026-07-15T02:00:00.000Z',
 });
 
@@ -123,6 +129,96 @@ describe('offline collection regression', () => {
     });
   });
 
+  it('Rp9 dikoreksi Rp8 sebelum sync lalu Rp7 sesudah sync tanpa gagal palsu', async () => {
+    const item = {...makeQueueItem('offline-repro', 'assignment-repro'), nominal: 9};
+    offlineQueue.enqueue(item);
+    expect(updatePendingCollectionNominal(item.offline_id, 8)).toBe('updated');
+    const batch = jest.spyOn(collectionService, 'batchSubmit').mockResolvedValueOnce({
+      success: true,
+      data: {results: [{offline_id: item.offline_id, status: 'COMPLETED'}]},
+    } as any);
+    await syncService.autoSync();
+    expect(batch).toHaveBeenCalledWith([expect.objectContaining({nominal: 8})]);
+    expect(offlineQueue.getQueueCount()).toBe(0);
+
+    correctionQueue.enqueue({
+      collection_id: 'server-rp8',
+      nominal_lama: 8,
+      nominal_baru: 7,
+      alasan_resubmit: 'salah nominal',
+    });
+    const resubmit = jest.spyOn(collectionService, 'resubmitCollection').mockResolvedValue({
+      success: true,
+      data: {id: 'server-rp7'},
+    } as any);
+    await Promise.all([syncService.autoSync(), syncService.autoSync()]);
+    expect(resubmit).toHaveBeenCalledTimes(1);
+    expect(resubmit).toHaveBeenCalledWith('server-rp8', {
+      nominal: 7,
+      alasan_resubmit: 'salah nominal',
+      operation_id: expect.any(String),
+      corrected_at: expect.any(String),
+    });
+    expect(correctionQueue.getQueueCount()).toBe(0);
+    expect(correctionQueue.getFailedPermanentCount()).toBe(0);
+  });
+
+  it.each(['COMPLETED', 'ALREADY_SYNCED'] as const)(
+    'GW-19: nomor cache tidak ikut batch dan antrean menunggu ACK %s',
+    async status => {
+      const task = makeTask('gw19-assignment');
+      const item = makeQueueItem('gw19-offline', task.id);
+      taskCache.saveTasks([task], 'ACTIVE');
+      offlineQueue.enqueue(item);
+      const ack = createDeferred<Awaited<ReturnType<typeof collectionService.batchSubmit>>>();
+      const batch = jest.spyOn(collectionService, 'batchSubmit').mockReturnValue(ack.promise);
+
+      (NetInfo.fetch as jest.Mock).mockResolvedValue({
+        isConnected: false,
+        isInternetReachable: false,
+      });
+      await useTasksStore.getState().fetchTasks('ACTIVE');
+      expect(taskCache.getTasks('ACTIVE')[0]?.owner_whatsapp).toBe(task.owner_whatsapp);
+      await syncService.autoSync();
+      expect(batch).not.toHaveBeenCalled();
+      expect(offlineQueue.getQueue()).toHaveLength(1);
+
+      (NetInfo.fetch as jest.Mock).mockResolvedValue({
+        isConnected: true,
+        isInternetReachable: true,
+      });
+      const sync = syncService.autoSync();
+      try {
+        await waitForMockCalls(batch, 1);
+        const [payload] = batch.mock.calls[0]!;
+        expect(payload).toHaveLength(1);
+        expect(payload[0]).toMatchObject({
+          offline_id: item.offline_id,
+          assignment_id: item.assignment_id,
+          can_id: item.can_id,
+          nominal: item.nominal,
+          collected_at: item.collected_at,
+        });
+        expect(payload[0]).not.toHaveProperty('owner_phone');
+        expect(payload[0]).not.toHaveProperty('owner_whatsapp');
+        expect(JSON.stringify(payload)).not.toContain(task.owner_whatsapp);
+        expect(offlineQueue.getQueue()).toHaveLength(1);
+      } finally {
+        ack.resolve({
+          success: true,
+          data: {
+            total: 1,
+            succeeded: 1,
+            failed: 0,
+            results: [{offline_id: item.offline_id, status, server_id: 'gw19-server'}],
+          },
+        });
+        await sync;
+      }
+      expect(offlineQueue.getQueue()).toHaveLength(0);
+    },
+  );
+
   it('memisahkan cache ACTIVE/COMPLETED dan memindahkan task secara lokal', () => {
     const activeTasks = Array.from({length: 30}, (_, index) => makeTask(`assignment-${index + 1}`));
     const completed = makeTask('completed-1', AssignmentStatus.COMPLETED);
@@ -137,6 +233,25 @@ describe('offline collection regression', () => {
     expect(taskCache.getTasks('COMPLETED').map(task => task.id)).toEqual(
       expect.arrayContaining(['assignment-1', 'completed-1']),
     );
+  });
+
+  it('menyembunyikan tugas VISIT pending hanya untuk assignment dan periode yang sama', () => {
+    const samePeriod = makeTask('11111111-1111-4111-8111-111111111111');
+    const otherPeriod = {...samePeriod, id: 'other-period', period: '2026-08'};
+    const otherCanAssignment = {...samePeriod, id: 'same-can-other-assignment'};
+    actionQueue.enqueueVisit({
+      can_id: samePeriod.can_id,
+      qr_code: samePeriod.qr_code,
+      owner_name: samePeriod.owner_name,
+      assignment_id: samePeriod.id,
+      period: samePeriod.period,
+      outcome: 'KOSONG',
+      created_at: '2026-07-15T02:00:00.000Z',
+    });
+
+    expect(
+      reconcileTasks([samePeriod, otherPeriod, otherCanAssignment], 'ACTIVE').map(t => t.id),
+    ).toEqual(['other-period', 'same-can-other-assignment']);
   });
 
   it('fetch online menyimpan semua task dan mempertahankan task queue dari overwrite', async () => {
@@ -247,19 +362,35 @@ describe('offline collection regression', () => {
 
     offlineQueue.enqueue(first);
     offlineQueue.enqueue(second);
+    const visit = actionQueue.enqueueVisit({
+      can_id: 'can-visit-badge',
+      outcome: 'KOSONG',
+      period: '2026-07',
+      created_at: '2026-07-15T02:00:00.000Z',
+    });
     expect(useSyncStore.getState().pendingCount).toBe(2);
+    expect(useSyncStore.getState().pendingActionsCount).toBe(1);
+    expect(getTotalSyncIssueCount()).toBe(3);
 
     offlineQueue.moveToFailedPermanent([second]);
     expect(useSyncStore.getState().pendingCount).toBe(1);
     expect(useSyncStore.getState().permanentFailedCount).toBe(1);
-    expect(getTotalSyncIssueCount()).toBe(2);
+    expect(getTotalSyncIssueCount()).toBe(3);
 
     offlineQueue.dequeue([first.offline_id]);
     expect(useSyncStore.getState().pendingCount).toBe(0);
-    expect(getTotalSyncIssueCount()).toBe(1);
+    expect(getTotalSyncIssueCount()).toBe(2);
+
+    if (visit.status !== 'queued') throw new Error('Aksi kunjungan tidak tersimpan');
+    actionQueue.moveToFailedPermanent([actionQueue.getQueue()[0]!]);
+    expect(useSyncStore.getState().pendingActionsCount).toBe(0);
+    expect(useSyncStore.getState().failedActionsCount).toBe(1);
+    expect(getTotalSyncIssueCount()).toBe(2);
 
     offlineQueue.removeFromFailedPermanent([second.offline_id]);
     expect(useSyncStore.getState().permanentFailedCount).toBe(0);
+    actionQueue.removeFromFailedPermanent([visit.offline_id]);
+    expect(useSyncStore.getState().failedActionsCount).toBe(0);
     expect(getTotalSyncIssueCount()).toBe(0);
   });
 
@@ -268,14 +399,30 @@ describe('offline collection regression', () => {
     offlineQueue.enqueue(item);
     const resubmitSpy = jest.spyOn(api.collection, 'resubmitCollection');
 
-    expect(updatePendingCollectionNominal(item.offline_id, 75000)).toBe(true);
+    expect(updatePendingCollectionNominal(item.offline_id, 75000)).toBe('updated');
     expect(offlineQueue.getQueue()[0]!.nominal).toBe(75000);
     expect(resubmitSpy).not.toHaveBeenCalled();
-    // Nominal 0 diizinkan (sesuai backend: min(0) + metrik zero_nominal_count)
-    expect(updatePendingCollectionNominal(item.offline_id, 0)).toBe(true);
-    expect(offlineQueue.getQueue()[0]!.nominal).toBe(0);
+    // Kontrak baru: setelah 75.000, hasil jadi BERISI. 0 tidak mengubah
+    // Berisi menjadi Kosong secara diam-diam — transisi itu bukan perilaku
+    // yang diminta (§1 butir 4–5 rencana tindak lanjut 2026-11-19).
+    expect(updatePendingCollectionNominal(item.offline_id, 0)).toBe('invalid');
+    expect(offlineQueue.getQueue()[0]!.nominal).toBe(75000);
+    // Item legacy tanpa hasil eksplisit ikut menjadi BERISI saat dinormalkan
+    // dari nominal — begitu pula ditolak bila dinolkan diam-diam.
+    const legacyItem = makeQueueItem('offline-correction-legacy', 'assignment-legacy');
+    offlineQueue.enqueue(legacyItem);
+    expect(updatePendingCollectionNominal(legacyItem.offline_id, 0)).toBe('invalid');
+    // Item KOSONG eksplisit menerima 0 (tetap KOSONG) — tidak dikonversi ke mana pun.
+    offlineQueue.enqueue({
+      ...makeQueueItem('offline-correction-kosong', 'assignment-kosong'),
+      nominal: 0,
+      result_outcome: 'KOSONG',
+      payload_has_result_outcome: true,
+    });
+    expect(updatePendingCollectionNominal('offline-correction-kosong', 0)).toBe('updated');
+    expect(offlineQueue.getQueue()[2]!.result_outcome).toBe('KOSONG');
     // Nominal negatif tetap ditolak
-    expect(updatePendingCollectionNominal(item.offline_id, -1)).toBe(false);
+    expect(updatePendingCollectionNominal(item.offline_id, -1)).toBe('invalid');
   });
 
   it('refresh offline tidak menghitung ulang transaksi optimistis yang sama', async () => {
@@ -314,6 +461,48 @@ describe('offline collection regression', () => {
     useDashboardStore.setState({todayStats: null});
     await useDashboardStore.getState().fetchDashboard();
     expect(useDashboardStore.getState().todayStats?.collected).toBe(2);
+  });
+
+  it('menyimpan snapshot riwayat kunjungan terpisah per periode beserta kelengkapannya', () => {
+    const snapshot = {
+      items: [
+        {
+          id: 'visit-history-1',
+          can_id: 'can-1',
+          qr_code: 'QR-1',
+          owner_name: 'Donatur 1',
+          purpose: 'VERIFIKASI' as const,
+          outcome: 'KOSONG' as const,
+          condition: CanCondition.NON_AKTIF,
+          visited_at: '2026-07-15T02:00:00.000Z',
+        },
+      ],
+      total: 3,
+      fetchedAt: '2026-07-15T03:00:00.000Z',
+      complete: false,
+    };
+    visitHistoryCache.set('2026-07', snapshot);
+
+    expect(visitHistoryCache.get('2026-07')).toEqual(snapshot);
+    expect(visitHistoryCache.get('2026-08')).toBeNull();
+    expect(visitHistoryCache.get('2026-07')?.complete).toBe(false);
+  });
+
+  it('memisahkan cache riwayat kunjungan per akun', () => {
+    const originalUser = useAuthStore.getState().user;
+    const snapshot = {
+      items: [],
+      total: 0,
+      fetchedAt: '2026-07-15T03:00:00.000Z',
+      complete: true,
+    };
+    useAuthStore.setState({user: {id: 'officer-cache-a'} as any});
+    visitHistoryCache.set('2026-07', snapshot);
+    useAuthStore.setState({user: {id: 'officer-cache-b'} as any});
+    expect(visitHistoryCache.get('2026-07')).toBeNull();
+    useAuthStore.setState({user: {id: 'officer-cache-a'} as any});
+    expect(visitHistoryCache.get('2026-07')).toEqual(snapshot);
+    useAuthStore.setState({user: originalUser});
   });
 
   it('mengabaikan cache dashboard lama yang mungkin sudah tercampur queue', async () => {

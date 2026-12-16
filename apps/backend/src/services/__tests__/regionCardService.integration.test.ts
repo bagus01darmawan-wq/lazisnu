@@ -30,6 +30,7 @@ const IDS = {
   canNonAktif: randomUUID(),
   canInBranchNoDukuh: randomUUID(),
   assignment: randomUUID(),
+  visitAssignment: randomUUID(),
 };
 
 // Prefix unik supaya tidak bentrok dengan sisa data test lain di DB ini.
@@ -194,23 +195,34 @@ describe('regionCardService', () => {
       },
     ]);
 
-    // Hanya SATU dari dua kaleng di dukuh A yang punya penugasan. Ini yang
-    // membuat `assignmentTotal` (1) harusnya berbeda dari `total` (2), dan
-    // mengunci agar keduanya tidak diam-diam menimpa satu sama lain.
-    await db.insert(schema.assignments).values({
-      id: IDS.assignment,
-      canId: IDS.canInDukuh,
-      officerId: IDS.officerMapped,
-      periodYear: 2026,
-      periodMonth: 9,
-      status: 'ACTIVE',
-    });
+    // Satu kaleng assignable mendapat PICKUP dan satu kaleng NON_AKTIF mendapat
+    // VISIT. `assignmentTotal` tetap menghitung baris PICKUP saja.
+    await db.insert(schema.assignments).values([
+      {
+        id: IDS.assignment,
+        canId: IDS.canInDukuh,
+        officerId: IDS.officerMapped,
+        periodYear: 2026,
+        periodMonth: 9,
+        kind: 'PICKUP',
+        status: 'ACTIVE',
+      },
+      {
+        id: IDS.visitAssignment,
+        canId: IDS.canNonAktif,
+        officerId: IDS.officerMapped,
+        periodYear: 2026,
+        periodMonth: 9,
+        kind: 'VISIT',
+        status: 'ACTIVE',
+      },
+    ]);
   });
 
   afterAll(async () => {
     await db
       .delete(schema.assignments)
-      .where(inArray(schema.assignments.id, [IDS.assignment]));
+      .where(inArray(schema.assignments.id, [IDS.assignment, IDS.visitAssignment]));
     await db
       .delete(schema.cans)
       .where(
@@ -254,11 +266,12 @@ describe('regionCardService', () => {
     expect(withDukuh.nonActive).toBe(1);
     expect(withDukuh.officerCount).toBe(2);
     expect(withDukuh.activeOfficerCount).toBe(2);
-    // Angka assignable: yang bisa ditugaskan hanya kaleng aktif berkondisi
-    // AKTIF/RUSAK/HILANG — NON_AKTIF masuk nonAssignable, bukan "belum".
-    expect(withDukuh.assignableCans).toBe(2);
+    // Aktif dan Masa jeda sama-sama taskable; hanya Nonaktif yang keluar.
+    expect(withDukuh.assignableCans).toBe(3);
+    expect(withDukuh.assignedAssignableCans).toBe(2);
+    expect(withDukuh.assignmentTotal).toBe(2);
     expect(withDukuh.unassignedAssignableCans).toBe(1);
-    expect(withDukuh.nonAssignableCans).toBe(1);
+    expect(withDukuh.nonAssignableCans).toBe(0);
     // Scope branch: semua petugas sudah tercakup filter ranting.
     expect(res.unmappedOfficerCount).toBe(0);
   });
@@ -273,22 +286,22 @@ describe('regionCardService', () => {
       month: '9',
     });
 
-    // Tiga kaleng (satu NON_AKTIF), hanya satu yang punya penugasan. Kalau
-    // kedua angka ini ditimpa diam-diam, test inilah yang pertama gagal.
+    // Tiga kaleng dengan dua tugas logis; jenis lama tidak lagi memisahkan
+    // target maupun hasil.
     expect(cans.regions[0].total).toBe(3);
-    expect(cans.regions[0].assignmentTotal).toBe(1);
+    expect(cans.regions[0].assignmentTotal).toBe(2);
     expect(assignments.regions[0].total).toBe(3);
-    expect(assignments.regions[0].assignmentTotal).toBe(1);
+    expect(assignments.regions[0].assignmentTotal).toBe(2);
 
     // `assigned`/`unassigned` tetap berbasis kaleng untuk bar progres.
-    expect(cans.regions[0].assigned).toBe(1);
-    expect(cans.regions[0].unassigned).toBe(2);
+    expect(cans.regions[0].assigned).toBe(2);
+    expect(cans.regions[0].unassigned).toBe(1);
 
-    // Angka aksi tab Kelola memakai sumber assignable.
-    expect(assignments.regions[0].assignableCans).toBe(2);
-    expect(assignments.regions[0].assignedAssignableCans).toBe(1);
+    // Angka aksi tab Kelola memakai sumber taskable.
+    expect(assignments.regions[0].assignableCans).toBe(3);
+    expect(assignments.regions[0].assignedAssignableCans).toBe(2);
     expect(assignments.regions[0].unassignedAssignableCans).toBe(1);
-    expect(assignments.regions[0].nonAssignableCans).toBe(1);
+    expect(assignments.regions[0].nonAssignableCans).toBe(0);
   });
 
   it('penugasan di luar periode tidak ikut dihitung', async () => {
@@ -300,8 +313,8 @@ describe('regionCardService', () => {
     expect(des.regions[0].total).toBe(3);
     expect(des.regions[0].assignmentTotal).toBe(0);
     expect(des.regions[0].unassigned).toBe(3);
-    // Yang "belum" versi assignable tidak menyentuh NON_AKTIF.
-    expect(des.regions[0].unassignedAssignableCans).toBe(2);
+    // Tanpa tugas, semua kaleng tracked (termasuk Masa jeda) belum ditugaskan.
+    expect(des.regions[0].unassignedAssignableCans).toBe(3);
   });
 
   it('admin ranting melihat layer DUKUH', async () => {
@@ -317,8 +330,9 @@ describe('regionCardService', () => {
     expect(card.id).toBe(IDS.dukuhA);
     expect(card.branchId).toBe(IDS.branchWithDukuh);
     expect(card.total).toBe(3);
-    expect(card.assignmentTotal).toBe(1);
-    expect(card.assignableCans).toBe(2);
+    expect(card.assignmentTotal).toBe(2);
+    expect(card.assignableCans).toBe(3);
+    expect(card.assignedAssignableCans).toBe(2);
     expect(card.unassignedAssignableCans).toBe(1);
     expect(card.isFallback).toBe(false);
   });

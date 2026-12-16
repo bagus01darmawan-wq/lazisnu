@@ -5,13 +5,17 @@
  */
 import { db, closeDbConnection } from '../../config/database';
 import * as schema from '../../database/schema';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { ErrorCode } from '../../utils/errorCatalog';
 import {
+  getKeuanganHistory,
   getKeuanganInbox,
   getPeriodInfo,
   getStafSummary,
   saveDeviceToken,
+  removeDeviceToken,
 } from '../mobileRoles';
 import { listBranchBaVersions, listPpkBaVersions } from '../baPdfService';
 import { ensurePpkSubmission, ensureBranchSubmission, listSignedPpkSubmissions } from '../ppkSubmissions';
@@ -170,6 +174,7 @@ describe('C1-T9 peran mobile server (DB, R2 mock)', () => {
     const [asg1] = await db.insert(schema.assignments).values({ officerId: off.id, canId: can1.id, periodYear: 2026, periodMonth: 9, status: 'ACTIVE' }).returning();
     await db.transaction(async (tx) => submitCollection(tx as never, {
       assignmentId: asg1.id, canId: can1.id, officerId: off.id, nominal: 50000, collectedAt: new Date(2026, 8, 25, 10, 0, 0),
+      recordObservation: false,
     }, T0));
     const sPpk = await ensurePpkSubmission(off.id, bR1, 2026, 9);
     ppkSubId = sPpk.id;
@@ -191,6 +196,7 @@ describe('C1-T9 peran mobile server (DB, R2 mock)', () => {
     const [asg2] = await db.insert(schema.assignments).values({ officerId: off2.id, canId: can2.id, periodYear: 2026, periodMonth: 9, status: 'ACTIVE' }).returning();
     await db.transaction(async (tx) => submitCollection(tx as never, {
       assignmentId: asg2.id, canId: can2.id, officerId: off2.id, nominal: 40000, collectedAt: new Date(2026, 8, 25, 10, 0, 0),
+      recordObservation: false,
     }, T0));
     const sPpk2 = await ensurePpkSubmission(off2.id, bR2, 2026, 9);
     const uKeu2 = await mkUser('keu2-t9@test.com', '084000000908', 'STAF_KEUANGAN', bR2, null);
@@ -257,6 +263,50 @@ describe('C1-T9 peran mobile server (DB, R2 mock)', () => {
     await expect(saveDeviceToken('00000000-0000-4000-8000-000000000000', 'x')).rejects.toMatchObject({
       code: ErrorCode.VALIDATION_ERROR,
     });
+  });
+
+  test('device-token migration clears ambiguous bindings and keeps unambiguous tokens', async () => {
+    const statements = readFileSync(path.resolve(__dirname, '../../database/migrations/0031_gw18_unique_fcm_token.sql'), 'utf8')
+      .split('--> statement-breakpoint');
+    await db.transaction(async (tx) => {
+      // Exercise the real migration on a connection-local fixture, never the users table.
+      await tx.execute(sql`CREATE TEMP TABLE users (id integer PRIMARY KEY, fcm_token varchar(255)) ON COMMIT DROP`);
+      await tx.execute(sql`SET LOCAL search_path TO pg_temp`);
+      await tx.execute(sql`INSERT INTO users VALUES (1, 'shared'), (2, 'shared'), (3, 'unique'), (4, NULL)`);
+      for (const statement of statements) await tx.execute(sql.raw(statement));
+      const rows = await tx.execute<{ fcm_token: string | null }>(sql`SELECT fcm_token FROM users ORDER BY id`);
+      expect(rows.map((row) => row.fcm_token)).toEqual([null, null, 'unique', null]);
+      await expect(tx.transaction(async (savepoint) => {
+        await savepoint.execute(sql`UPDATE users SET fcm_token = 'unique' WHERE id = 1`);
+      })).rejects.toThrow();
+    });
+  });
+
+  test('device-token: handoff and logout only detach the matching account and installation', async () => {
+    const [a, b] = [stafActor.userId, keuActor.userId];
+    const token = 'fcm-t9-shared-installation';
+    await saveDeviceToken(a, token);
+    await expect(removeDeviceToken(b, token)).resolves.toEqual({ removed: false });
+    await saveDeviceToken(b, token);
+    const owners = () => db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.fcmToken, token));
+    expect(await owners()).toEqual([{ id: b }]);
+    await expect(removeDeviceToken(a, token)).resolves.toEqual({ removed: false });
+    await expect(saveDeviceToken('00000000-0000-4000-8000-000000000000', token)).rejects.toMatchObject({
+      code: ErrorCode.VALIDATION_ERROR,
+    });
+    await expect(removeDeviceToken(b, 'fcm-t9-older-token')).resolves.toEqual({ removed: false });
+    expect(await owners()).toEqual([{ id: b }]);
+    await expect(removeDeviceToken(b, token)).resolves.toEqual({ removed: true });
+    expect(await owners()).toEqual([]);
+  });
+
+  test('device-token: concurrent claims for one installation leave one owner', async () => {
+    const token = 'fcm-t9-concurrent-installation';
+    const ids = [stafActor.userId, keuActor.userId];
+    await Promise.all(ids.map((id) => saveDeviceToken(id, token)));
+    const rows = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.fcmToken, token));
+    expect(rows).toHaveLength(1);
+    expect(ids).toContain(rows[0]?.id);
   });
 
   test('staf ringkasan: scope ranting + eskalasi + progres + countdown K1; peran salah 403', async () => {
@@ -333,5 +383,39 @@ describe('C1-T9 peran mobile server (DB, R2 mock)', () => {
         ),
       }),
     ).toBeUndefined();
+  });
+
+  test('keuangan history: hanya FINAL ranting periode tsb; gerbang peran & scope', async () => {
+    const keu2 = await db.query.users.findFirst({
+      where: eq(schema.users.email, 'keu2-t9@test.com'),
+    });
+    expect(keu2).toBeDefined();
+    const keu2Actor = {
+      userId: keu2!.id,
+      role: 'STAF_KEUANGAN',
+      branchId: bR2,
+      districtId: dt9,
+    };
+
+    const september = await getKeuanganHistory(keu2Actor, 2026, 9);
+    expect(september.period).toBe('2026-09');
+    expect(september.items.map(item => item.period)).toEqual(['2026-09']);
+    expect(september.items).toHaveLength(1);
+    expect(september.items[0]).toMatchObject({officer_name: 'Petugas T9-2'});
+
+    const october = await getKeuanganHistory(keu2Actor, 2026, 10);
+    expect(october.items).toHaveLength(1);
+
+    // R1 saat ini DRAFT (di-reopen di test riwayat versi) → arsip R1 kosong.
+    const rantingR1 = await getKeuanganHistory(keuActor, 2026, 9);
+    expect(rantingR1.items).toEqual([]);
+
+    // Peran salah / akun tanpa scope ranting.
+    await expect(getKeuanganHistory(stafActor, 2026, 9)).rejects.toMatchObject({
+      code: ErrorCode.FORBIDDEN,
+    });
+    await expect(getKeuanganHistory(keuMwcActor, 2026, 9)).rejects.toMatchObject({
+      code: ErrorCode.FORBIDDEN_SCOPE,
+    });
   });
 });

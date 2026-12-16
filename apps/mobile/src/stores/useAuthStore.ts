@@ -202,7 +202,8 @@ export const useAuthStore = create<AuthState>(set => ({
       const result = await authService.me();
       if (result.success && result.data) {
         // result.data bertipe MeResponse (snake_case) — akses langsung tanpa as any
-        const {id, full_name, email, phone, role, branch_id, district_id, is_active} = result.data;
+        const {id, full_name, email, phone, role, branch_id, branch_name, district_id, is_active} =
+          result.data;
 
         if (!is_active) {
           console.warn('[Auth] initializeAuth: account disabled');
@@ -225,6 +226,7 @@ export const useAuthStore = create<AuthState>(set => ({
             phone: phone || '',
             role: role as User['role'],
             branch_id,
+            branch_name,
             district_id,
             is_active,
           },
@@ -239,6 +241,7 @@ export const useAuthStore = create<AuthState>(set => ({
           phone: phone || '',
           role: role as User['role'],
           branch_id,
+          branch_name,
           district_id,
           is_active,
         });
@@ -329,6 +332,7 @@ export const useAuthStore = create<AuthState>(set => ({
             phone: phone, // dari parameter function, bukan dari respons backend
             role: user.role as User['role'],
             branch_id: user.branch_id,
+            branch_name: user.branch_name,
             district_id: user.district_id,
             is_active: true,
           },
@@ -344,6 +348,7 @@ export const useAuthStore = create<AuthState>(set => ({
           phone,
           role: user.role as User['role'],
           branch_id: user.branch_id,
+          branch_name: user.branch_name,
           district_id: user.district_id,
           is_active: true,
         });
@@ -407,6 +412,7 @@ export const useAuthStore = create<AuthState>(set => ({
             phone: phone, // dari parameter function, bukan dari respons backend
             role: user.role as User['role'],
             branch_id: user.branch_id,
+            branch_name: user.branch_name,
             district_id: user.district_id,
             is_active: true,
           },
@@ -422,6 +428,7 @@ export const useAuthStore = create<AuthState>(set => ({
           phone,
           role: user.role as User['role'],
           branch_id: user.branch_id,
+          branch_name: user.branch_name,
           district_id: user.district_id,
           is_active: true,
         });
@@ -440,6 +447,14 @@ export const useAuthStore = create<AuthState>(set => ({
   },
 
   logout: async () => {
+    // Push ownership is separate from the refresh token used for biometrics.
+    // Try while the current access token is still available; logout still
+    // succeeds if the network is offline or the backend is older.
+    try {
+      await require('../services/push/pushNotifications').unregisterPushToken();
+    } catch {
+      // Firebase or the network might not be available.
+    }
     // JANGAN revoke sesi di server jika biometrik aktif: refresh token yang
     // tersimpan di Keychain (dilindungi sidik jari) harus tetap hidup agar
     // "login biometrik setelah logout" berfungsi. Logout adalah aksi lokal;
@@ -464,6 +479,13 @@ export const useAuthStore = create<AuthState>(set => ({
   },
 
   forceLogout: reason => {
+    // No authenticated request is possible, but late callbacks must not
+    // bind the next account before React unmounts the authenticated UI.
+    try {
+      require('../services/push/pushNotifications').stopPushRegistration();
+    } catch {
+      // Firebase might not be available in this build.
+    }
     // Dipanggil saat SESSION_EXPIRED dari api.ts — HANYA untuk penolakan
     // bisnis eksplisit (revoked/disabled). Tidak panggil backend — token sudah tidak valid.
     // Crashlytics: telemetri untuk monitoring post-rollout
@@ -541,8 +563,17 @@ export const useAuthStore = create<AuthState>(set => ({
         // Ambil profil user untuk set state
         const meResult = await authService.me();
         if (meResult.success && meResult.data) {
-          const {id, full_name, email, phone, role, branch_id, district_id, is_active} =
-            meResult.data;
+          const {
+            id,
+            full_name,
+            email,
+            phone,
+            role,
+            branch_id,
+            branch_name,
+            district_id,
+            is_active,
+          } = meResult.data;
           if (!is_active) {
             await clearToken();
             await disableBiometric();
@@ -565,6 +596,7 @@ export const useAuthStore = create<AuthState>(set => ({
               phone: phone || '',
               role: role as User['role'],
               branch_id,
+              branch_name,
               district_id,
               is_active,
             },
@@ -580,6 +612,7 @@ export const useAuthStore = create<AuthState>(set => ({
             phone: phone || '',
             role: role as User['role'],
             branch_id,
+            branch_name,
             district_id,
             is_active,
           });

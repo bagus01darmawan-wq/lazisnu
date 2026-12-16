@@ -1,6 +1,5 @@
 import React, {useCallback, useState} from 'react';
 import {
-  Alert,
   Image,
   RefreshControl,
   ScrollView,
@@ -24,6 +23,7 @@ import {
 import {Colors, ComponentSizes, Layout, Radius, Shadows, Spacing, Typography} from '../theme';
 import {formatCurrency, formatPeriod, getInitials, periodKeyOf} from '../utils';
 import {AppPressable, SegmentedControl} from '../components/ui';
+import {SyncStatusModal} from '../components/SyncStatusModal';
 import {SyncIssuesSheet} from '../components/SyncIssuesSheet';
 import type {MainNavigationProp} from '../navigation/types';
 
@@ -100,11 +100,14 @@ const DashboardScreen: React.FC = () => {
     permanentFailedCount,
     pendingCorrectionsCount,
     failedCorrectionsCount,
+    pendingActionsCount,
+    failedActionsCount,
     checkStatus,
     triggerSync,
   } = useSyncStore();
-  const totalWaiting = pendingCount + pendingCorrectionsCount;
-  const totalReview = permanentFailedCount + failedCorrectionsCount;
+  const totalWaiting = pendingCount + pendingCorrectionsCount + pendingActionsCount;
+  const totalReview = permanentFailedCount + failedCorrectionsCount + failedActionsCount;
+  const [syncStatusVisible, setSyncStatusVisible] = useState(false);
   const totalSyncIssues = totalWaiting + totalReview;
   const [issuesVisible, setIssuesVisible] = useState(false);
   const [period, setPeriod] = useState<PeriodFilter>('today');
@@ -173,22 +176,12 @@ const DashboardScreen: React.FC = () => {
     month: 'long',
     year: 'numeric',
   }).format(new Date());
-
   const openSyncIssue = () => {
     if (!totalSyncIssues) {
       return;
     }
-    Alert.alert(
-      'Data Belum Terkirim',
-      'Penjemputan dan koreksi tetap aman tersimpan di perangkat. Aplikasi akan mencoba mengirim kembali secara otomatis.',
-      [
-        {text: 'Nanti', style: 'cancel'},
-        {text: 'Lihat Detail', onPress: () => setIssuesVisible(true)},
-        {text: 'Coba Kirim Lagi', onPress: () => triggerSync()},
-      ],
-    );
+    setSyncStatusVisible(true);
   };
-
   return (
     <View style={styles.screen}>
       <ScrollView
@@ -222,9 +215,9 @@ const DashboardScreen: React.FC = () => {
                 style={styles.iconButton}>
                 <Icon
                   name={
-                    permanentFailedCount || failedCorrectionsCount
+                    permanentFailedCount || failedCorrectionsCount || failedActionsCount
                       ? 'cloud-alert'
-                      : pendingCount || pendingCorrectionsCount
+                      : pendingCount || pendingCorrectionsCount || pendingActionsCount
                         ? 'cloud-sync-outline'
                         : 'cloud-check-outline'
                   }
@@ -388,6 +381,14 @@ const DashboardScreen: React.FC = () => {
           </AppPressable>
         </View>
       </ScrollView>
+      <SyncStatusModal
+        visible={syncStatusVisible}
+        onClose={() => setSyncStatusVisible(false)}
+        waiting={totalWaiting}
+        review={totalReview}
+        onRetry={triggerSync}
+        onDetail={() => setIssuesVisible(true)}
+      />
       <SyncIssuesSheet visible={issuesVisible} onClose={() => setIssuesVisible(false)} />
     </View>
   );

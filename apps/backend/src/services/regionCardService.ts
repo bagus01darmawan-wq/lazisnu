@@ -1,8 +1,7 @@
 import { db } from '../config/database';
 import * as schema from '../database/schema';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { JWTPayload } from '../middleware/auth';
-import { ASSIGNABLE_CONDITIONS } from './conditionRules';
 
 /**
  * Ringkasan per wilayah untuk layer kartu (halaman Cans & Assignments).
@@ -46,16 +45,15 @@ export interface RegionSummary {
    */
   assignmentTotal: number;
   /**
-   * Kaleng yang benar-benar bisa menerima tugas (aktif + kondisi
-   * AKTIF/RUSAK/HILANG). Angka ini yang harus dipakai halaman Kelola supaya
-   * sama dengan hasil `bulk-branch`.
+   * Kaleng yang bisa menerima tugas: Aktif + Masa jeda (masih dilacak), semua
+   * kondisi fisik. Hanya Nonaktif/DIKEMBALIKAN yang dikecualikan.
    */
   assignableCans: number;
-  /** Kaleng assignable yang sudah punya penugasan pada periode ini. */
+  /** Kaleng taskable yang sudah punya penugasan pada periode ini. */
   assignedAssignableCans: number;
-  /** Kaleng assignable yang belum punya penugasan pada periode ini. */
+  /** Kaleng taskable yang belum punya penugasan pada periode ini. */
   unassignedAssignableCans: number;
-  /** Kaleng NON_AKTIF + DIKEMBALIKAN yang tidak ikut penugasan. */
+  /** Kaleng Nonaktif (fisik sudah dikembalikan) yang tidak ikut penugasan. */
   nonAssignableCans: number;
   breakdown: Record<string, number>;
   nonActive: number;
@@ -187,10 +185,7 @@ async function aggregate(
   period: { year: number; month: number } | null
 ) {
   const regionFilter = inArray(schema.cans[regionColumn], regionIds);
-  const assignableFilter = sql`${schema.cans.isActive} = true AND ${schema.cans.condition} IN (${sql.join(
-    ASSIGNABLE_CONDITIONS.map((condition) => sql`${condition}`),
-    sql`, `
-  )})`;
+  const assignableFilter = sql`${schema.cans.isActive} = true AND ${schema.cans.condition} <> 'DIKEMBALIKAN'`;
 
   const canRows = await db
     .select({
@@ -207,12 +202,9 @@ async function aggregate(
     .where(regionFilter)
     .groupBy(schema.cans[regionColumn]);
 
-  // Metrik assignment di kartu adalah metrik PICKUP. Tugas VISIT dihitung
-  // terpisah (nonActive/visit queue), bukan sebagai penugasan penjemputan.
-  const assignmentConds: any[] = [
-    regionFilter,
-    eq(schema.assignments.kind, 'PICKUP'),
-  ];
+  // Satu tugas logis per kaleng/periode. Baris REASSIGNED adalah jejak
+  // transfer, bukan target tambahan.
+  const assignmentConds: any[] = [regionFilter, ne(schema.assignments.status, 'REASSIGNED')];
   if (period) {
     assignmentConds.push(eq(schema.assignments.periodYear, period.year));
     assignmentConds.push(eq(schema.assignments.periodMonth, period.month));
@@ -220,10 +212,7 @@ async function aggregate(
   const assignmentRows = await db
     .select({
       regionId: schema.cans[regionColumn],
-      // `count(*)` di sini adalah JUMLAH PENUGASAN pada periode ini, bukan
-      // "jumlah yang sudah ditugaskan". Rasio alokasi terhadap kaleng
-      // dihitung di service dari dua aggregate terpisah, bukan dari sini.
-      assignmentTotal: sql<number>`count(*)`,
+      assignmentTotal: sql<number>`count(DISTINCT ${schema.cans.id})`,
       assignedAssignable: sql<number>`count(DISTINCT ${schema.cans.id}) FILTER (WHERE ${assignableFilter})`,
       completed: sql<number>`count(*) FILTER (WHERE ${schema.assignments.status} = 'COMPLETED')`,
       uncollected: sql<number>`count(*) FILTER (WHERE ${schema.assignments.status} = 'UNCOLLECTED')`,

@@ -205,6 +205,7 @@ describe('C1-T5 co-sign 2 HP + BA + PDF (DB, R2 mock)', () => {
         await submitCollection(tx as never, {
           assignmentId: aid, canId: cid, officerId: off1, nominal: nom,
           collectedAt: new Date(2026, 8, 25, 10, 0, 0),
+          recordObservation: false,
         });
       });
     }
@@ -342,6 +343,7 @@ describe('C1-T5 co-sign 2 HP + BA + PDF (DB, R2 mock)', () => {
         await submitCollection(tx as never, {
           assignmentId: asg.id, canId: c4.id, officerId: off1, nominal: 10000,
           collectedAt: new Date(2026, 8, 26, 10, 0, 0),
+          recordObservation: false,
         });
       }),
     ).rejects.toMatchObject({ code: ErrorCode.QR_ALREADY_SUBMITTED });

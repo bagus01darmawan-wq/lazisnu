@@ -75,6 +75,8 @@ export async function incidentRoutes(fastify: FastifyInstance) {
             nominal: body.nominal,
             collectedAt: new Date(body.collected_at),
             reason: body.reason,
+            resultOutcome: body.result_outcome,
+            physicalCondition: body.physical_condition ?? null,
           },
           new Date(),
         );

@@ -12,6 +12,9 @@ import { periodKey } from '../services/periodCalendar';
 import { preparePeriodDraft } from '../services/periodDrafts';
 import { sweepNotifs } from '../services/notifications';
 import { sweepQrPdfs, DEFAULT_QR_RETENTION_DAYS } from '../services/r2Cleanup';
+import { reconcileMissingWhatsappNotifications } from '../services/whatsappReconciliation';
+import { syncMonitorHistory } from '../services/waMonitorSync';
+import { purgeExpiredWhatsappHistory } from '../services/whatsappRetention';
 import { sendSuccess, sendError, sendInternalError } from '../utils/response';
 import { insertActivityLog } from '../services/auditLogService';
 import { isAppError } from '../utils/AppError';
@@ -26,6 +29,20 @@ const cleanupQrPdfsSchema = z.object({
   retention_days: z.number().int().min(1).max(365).optional(),
   /** true = hanya laporkan, jangan hapus. Berguna untuk uji coba pertama. */
   dry_run: z.boolean().optional(),
+});
+
+const reconcileWhatsappSchema = z.object({
+  /** true = hanya hitung kandidat, jangan membuat tugas WA. */
+  dry_run: z.boolean().optional(),
+  /** Batas kandidat per jalan (service menjepit ke 1–500). */
+  limit: z.number().int().min(1).max(500).optional(),
+});
+
+const whatsappRetentionSchema = z.object({
+  /** Default true = hanya hitung; false harus diminta secara eksplisit. */
+  dry_run: z.boolean().optional(),
+  /** Batas kelompok koleksi per jalan (service menjepit ke 1–500). */
+  limit: z.number().int().min(1).max(500).optional(),
 });
 
 export async function schedulerRoutes(fastify: FastifyInstance) {
@@ -64,12 +81,9 @@ export async function schedulerRoutes(fastify: FastifyInstance) {
       const body = generateTasksSchema.parse(request.body);
       const { year, month } = body;
 
-      const { cansToAssign, visitCansToAssign } = await findCansWithoutAssignment(year, month);
+      const { cansToAssign } = await findCansWithoutAssignment(year, month);
 
-      const assignmentItems = [
-        ...buildFirstOfficerAssignments(cansToAssign, year, month, 'PICKUP'),
-        ...buildFirstOfficerAssignments(visitCansToAssign, year, month, 'VISIT'),
-      ];
+      const assignmentItems = buildFirstOfficerAssignments(cansToAssign, year, month);
 
       // Kunci kaleng lalu saring ulang yang masih belum ditugaskan di dalam
       // transaksi yang sama. Jalur admin (bulk-branch/bulk-cans/transfer)
@@ -119,7 +133,7 @@ export async function schedulerRoutes(fastify: FastifyInstance) {
       return sendSuccess(reply, {
         total_assignments: eligibleItems.length,
         assigned_to_officers: new Set(eligibleItems.map((item) => item.officerId)).size,
-        skipped_no_officer: (cansToAssign.length + visitCansToAssign.length) - assignmentItems.length,
+        skipped_no_officer: cansToAssign.length - assignmentItems.length,
         skipped_already_assigned: skippedAlreadyAssigned,
         period: periodKey(year, month),
       });
@@ -419,6 +433,144 @@ export async function schedulerRoutes(fastify: FastifyInstance) {
         capped: result.capped,
         dry_run: result.dry_run,
         default_retention_days: DEFAULT_QR_RETENTION_DAYS,
+      });
+    } catch (error: unknown) {
+      if (error instanceof z.ZodError) {
+        return sendError(reply, 400, 'VALIDATION_ERROR', 'Input tidak valid', error.issues);
+      }
+      return sendInternalError(reply, error, fastify.log);
+    }
+  });
+
+  // POST /scheduler/rekonsiliasi-whatsapp (GW-04/GW-05/GW-11)
+  // Memindai transaksi penjemputan/koreksi tersimpan yang belum memiliki
+  // tugas WA (antara lain karena pembuatan job gagal sesudah transaksi
+  // commit) dan membuat tugasnya lewat jalur pengiriman yang sama. Pada
+  // jalan non-dry-run, endpoint ini juga menyinkronkan metadata Monitor;
+  // retensi hanya dijalankan bila saklar lingkungannya diaktifkan.
+  // Field deferred_corrections dipertahankan untuk kompatibilitas respons.
+  //
+  // JADWAL CRON (zona WIB) — setiap 5 menit:
+  //   */5 * * * * /opt/lazisnu/scripts/rekonsiliasi-whatsapp.sh
+  // Uji coba pertama (tidak membuat tugas):
+  //   bash scripts/rekonsiliasi-whatsapp.sh dry
+  fastify.post('/rekonsiliasi-whatsapp', async (request, reply) => {
+    try {
+      const body = reconcileWhatsappSchema.parse(request.body ?? {});
+      const result = await reconcileMissingWhatsappNotifications({
+        dryRun: body.dry_run ?? false,
+        limit: body.limit,
+      });
+      let monitorHistory: Awaited<ReturnType<typeof syncMonitorHistory>> | null = null;
+      let whatsappRetention: Awaited<ReturnType<typeof purgeExpiredWhatsappHistory>> | null = null;
+      if (!result.dryRun) {
+        try {
+          monitorHistory = await syncMonitorHistory({ limit: body.limit });
+          if (monitorHistory.failed > 0) request.log.warn({ failed: monitorHistory.failed }, 'Sinkronisasi riwayat WA sebagian gagal');
+        } catch (err) {
+          request.log.error({ err }, 'Sinkronisasi riwayat WA belum berhasil');
+        }
+        if (config.WA_MONITOR_RETENTION_ENABLED === 'true') {
+          try {
+            whatsappRetention = await purgeExpiredWhatsappHistory({ limit: body.limit });
+            if (whatsappRetention.records > 0) {
+              try {
+                await insertActivityLog({
+                  userId: null,
+                  officerId: null,
+                  actionType: 'SCHEDULER_WHATSAPP_RETENTION',
+                  entityType: 'system',
+                  entityId: null,
+                  oldData: null,
+                  newData: { ...whatsappRetention },
+                  ipAddress: request.ip,
+                  userAgent: request.headers['user-agent'] || null,
+                });
+              } catch (err) {
+                request.log.error({ err }, 'SCHEDULER_WHATSAPP_RETENTION audit log failed');
+              }
+            }
+          } catch (err) {
+            request.log.error({ err }, 'Pembersihan retensi riwayat WA belum berhasil');
+          }
+        }
+      }
+
+      if (!result.dryRun && (result.enqueued > 0 || result.failed > 0)) {
+        try {
+          await insertActivityLog({
+            userId: null,
+            officerId: null,
+            actionType: 'SCHEDULER_WHATSAPP_RECONCILIATION',
+            entityType: 'system',
+            entityId: null,
+            oldData: null,
+            newData: { ...result },
+            ipAddress: request.ip,
+            userAgent: request.headers['user-agent'] || null,
+          });
+        } catch (err) {
+          request.log.error({ err }, 'SCHEDULER_WHATSAPP_RECONCILIATION audit log failed');
+        }
+      }
+      if (result.failed > 0) {
+        request.log.warn({ result }, 'Rekonsiliasi WA: sebagian kandidat gagal dibuat tugasnya dan akan dicoba pada jalan berikut');
+      }
+
+      return sendSuccess(reply, {
+        candidates: result.candidates,
+        enqueued: result.enqueued,
+        failed: result.failed,
+        skipped_invalid_phone: result.skippedInvalidPhone,
+        deferred_corrections: result.deferredCorrections,
+        dry_run: result.dryRun,
+        monitor_history: monitorHistory,
+        whatsapp_retention: whatsappRetention,
+      });
+    } catch (error: unknown) {
+      if (error instanceof z.ZodError) {
+        return sendError(reply, 400, 'VALIDATION_ERROR', 'Input tidak valid', error.issues);
+      }
+      return sendInternalError(reply, error, fastify.log);
+    }
+  });
+
+  // POST /scheduler/retensi-whatsapp (GW-11)
+  // Menghitung, dan bila diaktifkan secara eksplisit membersihkan, catatan
+  // notifikasi collection_receipt yang telah melewati retensi tiga bulan
+  // kalender sejak catatan pertama koleksi tersebut. Tidak pernah menghapus
+  // transaksi donasi, push staf, atau status berhenti.
+  fastify.post('/retensi-whatsapp', async (request, reply) => {
+    try {
+      const body = whatsappRetentionSchema.parse(request.body ?? {});
+      if (body.dry_run === false && config.WA_MONITOR_RETENTION_ENABLED !== 'true') {
+        return sendError(reply, 503, 'WA_RETENTION_DISABLED', 'Pembersihan riwayat WhatsApp belum diaktifkan');
+      }
+      const result = await purgeExpiredWhatsappHistory({
+        dryRun: body.dry_run ?? true,
+        limit: body.limit,
+      });
+      if (!result.dryRun && result.records > 0) {
+        try {
+          await insertActivityLog({
+            userId: null,
+            officerId: null,
+            actionType: 'SCHEDULER_WHATSAPP_RETENTION',
+            entityType: 'system',
+            entityId: null,
+            oldData: null,
+            newData: { ...result },
+            ipAddress: request.ip,
+            userAgent: request.headers['user-agent'] || null,
+          });
+        } catch (err) {
+          request.log.error({ err }, 'SCHEDULER_WHATSAPP_RETENTION audit log failed');
+        }
+      }
+      return sendSuccess(reply, {
+        groups: result.groups,
+        records: result.records,
+        dry_run: result.dryRun,
       });
     } catch (error: unknown) {
       if (error instanceof z.ZodError) {

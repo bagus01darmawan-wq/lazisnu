@@ -3,9 +3,19 @@ import {offlineQueue, QueuedCollection} from './queue';
 import {actionQueue, QueuedAction} from './actionQueue';
 import {correctionQueue} from './corrections';
 import {collectionService} from '../api';
-import {BatchCollectionRequestItem, DeviceInfo} from '@lazisnu/shared-types';
+import {BatchCollectionRequestItem, CanCondition, DeviceInfo} from '@lazisnu/shared-types';
 
 function toBatchPayload(item: QueuedCollection): BatchCollectionRequestItem {
+  // Dual-contract: kirim dimensi fisik eksplisit + alias legacy yang konsisten.
+  const physical =
+    item.physical_condition ??
+    (item.condition === 'RUSAK' || item.condition === 'HILANG' ? item.condition : 'BAIK');
+  const legacy =
+    physical === 'RUSAK'
+      ? CanCondition.RUSAK
+      : physical === 'HILANG'
+        ? CanCondition.HILANG
+        : CanCondition.AKTIF;
   return {
     offline_id: item.offline_id,
     assignment_id: item.assignment_id,
@@ -14,8 +24,10 @@ function toBatchPayload(item: QueuedCollection): BatchCollectionRequestItem {
     collected_at: item.collected_at,
     latitude: item.latitude,
     longitude: item.longitude,
-    condition: item.condition,
+    condition: legacy,
+    physical_condition: physical,
     visit_outcome: item.visit_outcome,
+    ...(item.payload_has_result_outcome === false ? {} : {result_outcome: item.result_outcome}),
     device_info: item.device_info as DeviceInfo | undefined,
   };
 }
@@ -60,24 +72,32 @@ const PERMANENT_CORRECTION_ERROR_CODES = new Set([
   'NOT_LATEST',
   'COLLECTION_NOT_FOUND',
   'ASSIGNMENT_INVALID',
+  'ASSIGNMENT_REQUIRED',
+  'ASSIGNMENT_AMBIGUOUS',
   'FORBIDDEN',
   'VALIDATION_ERROR',
+  'CORRECTION_WINDOW_EXPIRED',
+  'QR_ALREADY_SUBMITTED',
+  'NOT_FOUND',
+  'NOT_KOSONG',
+  'RECONCILIATION_REQUIRED',
+  'CONFLICT',
 ]);
 
-// Aksi (skip/kunjungan): server menolak dengan kode ini berarti keadaan sudah
-// berubah dan aksi TIDAK akan pernah relevan lagi (assignment bukan lagi
-// ACTIVE milik petugas / kaleng bukan lagi NON_AKTIF / kaleng hilang) —
-// buang dari antrean sebagai selesai, jangan zombi.
-const DROP_ACTION_ERROR_CODES = new Set([
+// Penolakan nyata memerlukan pemeriksaan petugas/admin. Tidak ada kode penolakan
+// yang boleh dianggap ACK; hanya response.success yang mengonfirmasi terkirim.
+const PERMANENT_ACTION_ERROR_CODES = new Set([
   'ASSIGNMENT_INVALID',
+  'ASSIGNMENT_REQUIRED',
+  'ASSIGNMENT_AMBIGUOUS',
   'CAN_NOT_NON_ACTIVE',
   'CAN_NOT_FOUND',
   'FORBIDDEN',
+  'QR_ALREADY_SUBMITTED',
+  'VALIDATION_ERROR',
+  'NOT_FOUND',
+  'CONFLICT',
 ]);
-
-// Aksi yang ditolak aturan bisnis (mis. periode sudah FINAL) tetap muncul di
-// gagal permanen — petugas/admin yang memutuskan, bukan hilang diam-diam.
-const PERMANENT_ACTION_ERROR_CODES = new Set(['QR_ALREADY_SUBMITTED', 'VALIDATION_ERROR']);
 
 /**
  * Kirim semua koreksi offline yang layak retry, satu per satu.
@@ -105,17 +125,24 @@ const flushCorrectionsInternal = async (): Promise<{synced: number; failed: numb
 
   const retryable = correctionQueue.getRetryableCorrections();
   for (const item of retryable) {
+    if (!correctionQueue.markSending(item.correction_id)) continue;
     try {
-      const response = await collectionService.resubmitCollection(item.collection_id, {
-        nominal: item.nominal_baru,
-        alasan_resubmit: item.alasan_resubmit,
-      });
+      const response =
+        item.target_kind === 'visit'
+          ? await collectionService.correctVisitKosong(item.visit_id ?? '', {
+              nominal: item.nominal_baru,
+              alasan_resubmit: item.alasan_resubmit,
+              operation_id: item.correction_id,
+            })
+          : await collectionService.resubmitCollection(item.collection_id, {
+              nominal: item.nominal_baru,
+              alasan_resubmit: item.alasan_resubmit,
+              operation_id: item.correction_id,
+              corrected_at: item.created_at,
+            });
 
       if (response.success) {
-        // Batasan v1 (idempotensi): bila request SEBENARNYA commit di server tapi
-        // responsnya hilang (timeout), retry menyisipkan baris koreksi kedua dengan
-        // nominal sama. Agregasi hanya menghitung record terbaru sehingga total
-        // tidak korup — dampaknya hanya jejak audit ganda.
+        // ACK hanya menghapus operasi yang dikirim, bukan koreksi baru.
         correctionQueue.dequeue([item.correction_id]);
         syncedCount++;
         continue;
@@ -184,22 +211,29 @@ export const syncService = {
                 action.outcome,
                 action.notes,
                 action.assignment_id,
+                {offline_id: action.offline_id, visited_at: action.created_at},
+                action.reason_code,
               );
 
         if (response.success) {
-          actionQueue.dequeue([action.offline_id]);
+          const acknowledgedOperationId =
+            action.kind === 'VISIT' && response.data && 'offline_id' in response.data
+              ? response.data.offline_id
+              : undefined;
+          if (action.kind === 'VISIT' && acknowledgedOperationId !== action.offline_id) {
+            actionQueue.incrementRetryAttempts([action.offline_id]);
+            return;
+          }
+          if (action.kind === 'VISIT') {
+            if (!actionQueue.acknowledgeVisit(action.offline_id)) return;
+          } else {
+            actionQueue.dequeue([action.offline_id]);
+          }
           syncedCount++;
           return;
         }
 
         const errorCode = response.error?.code || '';
-        if (DROP_ACTION_ERROR_CODES.has(errorCode)) {
-          // Sudah diproses di server (replay ganda / diubah jalur lain) — selesai.
-          actionQueue.dequeue([action.offline_id]);
-          syncedCount++;
-          devLog(`[Sync] Aksi ${action.kind} dibuang (${errorCode}) — sudah diproses server.`);
-          return;
-        }
         if (PERMANENT_ACTION_ERROR_CODES.has(errorCode)) {
           actionQueue.moveToFailedPermanent([
             {
@@ -257,7 +291,27 @@ export const syncService = {
       }
 
       // Ambil queue fresh setelah moveToFailedPermanent
-      const remaining = offlineQueue.getRetryableQueue();
+      let remaining = offlineQueue.getRetryableQueue();
+      // Validasi payload secara lokal per item: satu item rusak tidak boleh
+      // menjatuhkan item valid lain di batch.
+      const invalidLocal = remaining.filter(item => {
+        const outcome = item.result_outcome ?? (item.nominal > 0 ? 'BERISI' : 'KOSONG');
+        if (!Number.isSafeInteger(item.nominal) || item.nominal < 0) return true;
+        return outcome === 'KOSONG' ? item.nominal !== 0 : item.nominal <= 0;
+      });
+      if (invalidLocal.length > 0) {
+        offlineQueue.moveToFailedPermanent(
+          invalidLocal.map(item => ({
+            ...item,
+            error_type: 'VALIDATION',
+            can_retry: false,
+            error_message: 'Payload Kosong/Berisi tidak konsisten; perlu diperiksa.',
+          })),
+        );
+        totalFailed += invalidLocal.length;
+        const invalidIds = new Set(invalidLocal.map(item => item.offline_id));
+        remaining = remaining.filter(item => !invalidIds.has(item.offline_id));
+      }
       if (remaining.length === 0) {
         const queuedCount = offlineQueue.getQueueCount();
         return {
@@ -268,6 +322,7 @@ export const syncService = {
         };
       }
 
+      let frozenForAttempt: QueuedCollection[] = [];
       try {
         // B2: item dari visit-task (kaleng NON_AKTIF) mungkin masih membawa
         // assignment_id sintetis "visit-<can_id>" bila dibuat saat offline.
@@ -325,7 +380,14 @@ export const syncService = {
           };
         }
 
-        const payload = ready.map(toBatchPayload);
+        // Pembekuan atomik: item diambil terkini dari storage DI SINI, bukan
+        // snapshot sebelum operasi async (ensureAssignment). Tidak ada celah
+        // koreksi lokal yang berhasil di antara pembacaan payload dan kirim.
+        const {items: frozenItems} = offlineQueue.freezeForSubmission(
+          ready.map(item => item.offline_id),
+        );
+        frozenForAttempt = frozenItems;
+        const payload = frozenItems.map(toBatchPayload);
         const response = await collectionService.batchSubmit(payload);
 
         if (response.success && response.data) {
@@ -336,14 +398,24 @@ export const syncService = {
           const permanentFailures: QueuedCollection[] = [];
           const retryableFailures: QueuedCollection[] = [];
 
-          for (const item of remaining) {
+          // ACK hanya berlaku untuk versi yang dibekukan. Item yang berubah
+          // sejak request tidak dihapus oleh ACK versi lama.
+          const syncedFrozenIds: string[] = [];
+          const syncedServerIds = new Map<string, string>();
+
+          for (const item of frozenItems) {
             const result = results.find(r => r.offline_id === item.offline_id);
             if (!result) {
+              // Tidak ada posisi hasil = tidak ada ACK. Biarkan di antrean.
               continue;
             }
 
             if (result.status === 'COMPLETED' || result.status === 'ALREADY_SYNCED') {
               syncedIds.push(item.offline_id);
+              syncedFrozenIds.push(item.offline_id);
+              if (result.server_id) {
+                syncedServerIds.set(item.offline_id, result.server_id);
+              }
             } else if (result.can_retry === false) {
               permanentFailures.push({
                 ...item,
@@ -359,8 +431,24 @@ export const syncService = {
             // (incrementRetryAttempts dipanggil di catch handler)
           }
 
-          if (syncedIds.length > 0) {
-            offlineQueue.dequeue(syncedIds);
+          // Niat koreksi yang dicatat selama menunggu identitas server:
+          // pindahkan ke antrean koreksi tertarget setelah ACK hadir.
+          for (const pending of offlineQueue.getPendingCorrections()) {
+            const serverId = syncedServerIds.get(pending.offline_id);
+            if (!serverId) continue; // hasil belum diakui — tahan niat, jangan hilang.
+            correctionQueue.enqueue({
+              collection_id: serverId,
+              nominal_lama:
+                frozenItems.find(item => item.offline_id === pending.offline_id)?.nominal ?? 0,
+              nominal_baru: pending.nominal,
+              alasan_resubmit: pending.reason,
+              correction_id: pending.correction_id,
+            });
+            offlineQueue.takePendingCorrection(pending.offline_id);
+          }
+
+          if (syncedFrozenIds.length > 0) {
+            offlineQueue.dequeue(syncedFrozenIds);
           }
 
           if (permanentFailures.length > 0) {
@@ -390,16 +478,22 @@ export const syncService = {
           // Masih ada item di queue (kemungkinan 5xx dari batch ini) —
           // lanjut iterasi berikutnya.
         } else {
-          // Batch gagal total (response.success = false)
-          // P2: Increment retry_attempts pada SEMUA item di batch ini.
-          offlineQueue.incrementRetryAttempts(remaining);
-          devLog(`[Sync] Batch gagal, retry_attempts di-increment untuk ${remaining.length} item.`);
+          // Batch gagal total (response.success = false) — retry hanya
+          // untuk versi yang dibekukan, bukan snapshot lama.
+          if (frozenForAttempt.length > 0) {
+            offlineQueue.incrementRetryAttempts(frozenForAttempt);
+          }
+          devLog(
+            `[Sync] Batch gagal, retry_attempts di-increment untuk ${frozenForAttempt.length} item.`,
+          );
         }
-      } catch (error) {
-        // Network error (5xx, timeout, dll)
-        // P2: Increment retry_attempts pada semua item di batch.
-        offlineQueue.incrementRetryAttempts(remaining);
-        devLog(`[Sync] Network error, retry_attempts di-increment untuk ${remaining.length} item.`);
+      } catch {
+        // Network error (5xx, timeout, dll) — tahan semua item beku untuk
+        // percobaan berikutnya tanpa memajukan payload.
+        if (frozenForAttempt.length > 0) {
+          offlineQueue.incrementRetryAttempts(frozenForAttempt);
+        }
+        devLog('[Sync] Network error, payload beku menunggu retry.');
       }
     }
 
@@ -427,19 +521,19 @@ export const syncService = {
       };
     }
 
-    const netInfo = await NetInfo.fetch();
-    if (!netInfo.isConnected || !netInfo.isInternetReachable) {
-      return {
-        success: false,
-        synced: 0,
-        failed: 0,
-        remaining: offlineQueue.getRetryableQueue().length,
-        error: 'NO_NETWORK',
-      };
-    }
-
     syncInProgress = true;
     try {
+      const netInfo = await NetInfo.fetch();
+      if (!netInfo.isConnected || !netInfo.isInternetReachable) {
+        return {
+          success: false,
+          synced: 0,
+          failed: 0,
+          remaining: offlineQueue.getRetryableQueue().length,
+          error: 'NO_NETWORK',
+        };
+      }
+
       const collectionsResult = await syncService.autoSyncCollections();
       const correctionsResult = await flushCorrectionsInternal();
       const actionsResult = await syncService.autoSyncActions();
@@ -461,12 +555,12 @@ export const syncService = {
     if (syncInProgress) {
       return {synced: 0, failed: 0};
     }
-    const netInfo = await NetInfo.fetch();
-    if (!netInfo.isConnected || !netInfo.isInternetReachable) {
-      return {synced: 0, failed: 0};
-    }
     syncInProgress = true;
     try {
+      const netInfo = await NetInfo.fetch();
+      if (!netInfo.isConnected || !netInfo.isInternetReachable) {
+        return {synced: 0, failed: 0};
+      }
       return await flushCorrectionsInternal();
     } finally {
       syncInProgress = false;

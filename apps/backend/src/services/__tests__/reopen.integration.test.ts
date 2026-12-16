@@ -190,6 +190,7 @@ describe('C1-T7 reopen menular + arsip + jendela (DB, R2 mock)', () => {
     asgId = asg.id;
     const col = await db.transaction(async (tx) => submitCollection(tx as never, {
       assignmentId: asg.id, canId: can.id, officerId: off1, nominal: 50000, collectedAt: new Date(2026, 8, 25, 10, 0, 0),
+      recordObservation: false,
     }));
     colId = col.id;
 

@@ -17,7 +17,9 @@ import {
   BatchSyncResponse,
   BatchCollectionRequestItem,
   CanCondition,
+  CanPhysicalConditionValue,
   CanVisitOutcome,
+  CollectionResultOutcome,
   RangeStatsResponse,
   ProposalStatusResponse,
   CanVisitHistoryItem,
@@ -659,7 +661,11 @@ export const collectionService = {
     longitude?: number;
     /** Kondisi fisik wajib; untuk NON_AKTIF, visit_outcome menandai jalur khusus. */
     condition: CanCondition.AKTIF | CanCondition.RUSAK | CanCondition.HILANG;
+    /** Dimensi fisik eksplisit (kontrak 2026-11-13); alias `condition` tetap dikirim. */
+    physical_condition?: CanPhysicalConditionValue;
     visit_outcome?: 'ISI';
+    /** Kontrak baru: Berisi/Kosong. Kosong selalu bernominal 0. */
+    result_outcome?: CollectionResultOutcome;
     device_info?: {
       model: string;
       os_version: string;
@@ -712,7 +718,7 @@ export const collectionService = {
 
   resubmitCollection: async (
     id: string,
-    data: {nominal: number; alasan_resubmit: string},
+    data: {nominal: number; alasan_resubmit: string; operation_id?: string; corrected_at?: string},
   ): Promise<
     ApiResponse<{id: string; submit_sequence: number; whatsapp_status: string; message: string}>
   > => {
@@ -763,12 +769,15 @@ export const collectionService = {
     outcome: CanVisitOutcome,
     notes?: string,
     assignmentId?: string,
+    operation?: {offline_id: string; visited_at: string},
+    reasonCode?: string,
   ): Promise<
     ApiResponse<{
       id: string;
       can_id: string;
       outcome: CanVisitOutcome;
       condition: string;
+      offline_id?: string | null;
       message: string;
     }>
   > => {
@@ -777,8 +786,24 @@ export const collectionService = {
       body: JSON.stringify({
         outcome,
         ...(notes ? {notes} : {}),
+        ...(reasonCode ? {reason_code: reasonCode} : {}),
         ...(assignmentId ? {assignment_id: assignmentId} : {}),
+        ...(operation ? {offline_id: operation.offline_id, visited_at: operation.visited_at} : {}),
       }),
+    });
+  },
+
+  /**
+   * Koreksi nominal untuk hasil Kosong historis yang hanya tersimpan sebagai
+   * kunjungan (can_visits), memakai mesin koreksi koleksi yang sama.
+   */
+  correctVisitKosong: async (
+    visitId: string,
+    data: {nominal: number; alasan_resubmit: string; operation_id?: string},
+  ): Promise<ApiResponse<{id: string; submit_sequence: number; message: string}>> => {
+    return apiRequest(`/mobile/visits/${visitId}/correct`, {
+      method: 'POST',
+      body: JSON.stringify(data),
     });
   },
 
@@ -1032,6 +1057,15 @@ export interface KeuanganInboxItemDto {
   needs_force: boolean;
 }
 
+export interface KeuanganHistoryItemDto {
+  id: string;
+  period: string;
+  period_year: number;
+  period_month: number;
+  /** Nama PPK pemilik BA — null bila akun petugas dihapus. */
+  officer_name: string | null;
+}
+
 export interface MwcRecapDto {
   period: string;
   kartu_ranting: {
@@ -1074,6 +1108,29 @@ const periodQuery = (year?: number, month?: number): string => {
   return s ? `?${s}` : '';
 };
 
+// Do not refresh or retry a device-token write as a different account
+// if login changes while a previous request is in flight.
+async function writeDeviceToken(
+  method: 'POST' | 'DELETE',
+  fcmToken: string,
+  accessToken: string,
+): Promise<boolean> {
+  try {
+    const response = await fetchWithTimeout(
+      `${API_BASE_URL}/mobile/device-token`,
+      {
+        method,
+        headers: {'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}`},
+        body: JSON.stringify({fcm_token: fcmToken}),
+      },
+      2_500,
+    );
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 export const c1Service = {
   getPeriodInfo: async (year?: number, month?: number): Promise<ApiResponse<PeriodInfoDto>> => {
     return apiRequest<PeriodInfoDto>(`/mobile/period-info${periodQuery(year, month)}`);
@@ -1087,12 +1144,11 @@ export const c1Service = {
     return apiRequest<PeriodContextDto>('/mobile/period-context');
   },
 
-  saveDeviceToken: async (fcmToken: string): Promise<ApiResponse<{saved: boolean}>> => {
-    return apiRequest('/mobile/device-token', {
-      method: 'POST',
-      body: JSON.stringify({fcm_token: fcmToken}),
-    });
-  },
+  saveDeviceToken: (fcmToken: string, accessToken: string) =>
+    writeDeviceToken('POST', fcmToken, accessToken),
+
+  removeDeviceToken: (fcmToken: string, accessToken: string) =>
+    writeDeviceToken('DELETE', fcmToken, accessToken),
 
   // PPK — setoran & TTD (tanda tangan interaktif = T10; status/BA/unduh = T9).
   getMySubmission: async (
@@ -1152,6 +1208,16 @@ export const c1Service = {
     month?: number,
   ): Promise<ApiResponse<{period: string; items: KeuanganInboxItemDto[]}>> => {
     return apiRequest(`/mobile/keuangan/inbox${periodQuery(year, month)}`);
+  },
+  /**
+   * Arsip BA PPK berstatus FINAL ranting untuk satu periode — satu baris per
+   * PPK. Dipakai kartu "Riwayat Berita Acara" di Laporan (Staf Keuangan).
+   */
+  getKeuanganHistory: async (
+    year?: number,
+    month?: number,
+  ): Promise<ApiResponse<{period: string; items: KeuanganHistoryItemDto[]}>> => {
+    return apiRequest(`/mobile/keuangan/history${periodQuery(year, month)}`);
   },
   /**
    * Daftar setoran ranting dalam cakupan akun (halaman Profil → Berita Acara).

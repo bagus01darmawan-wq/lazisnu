@@ -1,6 +1,12 @@
 packages:
   - 'apps/*'
   - 'packages/*'
+
+patchedDependencies:
+  # Jest 29 memanggil API lama `glob.sync(...)`; bridge CommonJS ini
+  # diterapkan hanya pada versi yang sudah tertambal.
+  glob@14.0.6: patches/glob@14.0.6.patch
+
 allowBuilds:
   '@firebase/util': true
   '@sentry/cli': true
@@ -15,13 +21,16 @@ onlyBuiltDependencies:
 # Overrides dipindah dari package.json field "pnpm" (diabaikan sejak pnpm 10,
 # dihapus di pnpm 11). Di sini pin diterapkan aktif oleh pnpm 10+.
 overrides:
+  'semver@>=6.0.0 <6.3.2': 6.3.2 # GHSA-rfgr-cjwv-66j6 — pertahankan major 6
+  'semver@>=7.0.0 <7.8.6': 7.8.6 # GHSA-rfgr-cjwv-66j6 — pertahankan major 7
   '@babel/core@7.29.0': 7.29.7 # <=7.29.0 (GHSA-4x5r-pxfx-6jf8) — via mobile; 7.29.7 di tree aman
   '@babel/plugin-transform-modules-systemjs': 7.29.7
+  '@esbuild-kit/core-utils>esbuild': 0.25.12 # GHSA-67mh-4wv8-2f99 — loader TypeScript drizzle-kit
   '@grpc/grpc-js@<1.14.5': 1.14.5 # GHSA-m9gg (high), GHSA-f596 (low) — advisory server-side; 1.9.16 (via @firebase/firestore ~1.9.0, pin ekosistem firebase) tidak pernah dieksekusi di repo ini: web hanya firebase/app+analytics+performance, mobile native-only, backend admin jalur 1.14.5. Pekas 2026-10-06: 1.14.4 masih rentan. Lepas saat firebase JS SDK naikkan pin grpc-js
   '@tootallnate/once@<2.0.1': 2.0.1 # <2.0.1 (GHSA-vpq2-c234-7xj6) — via dev tooling
-  '@typescript-eslint/typescript-estree>minimatch': 11.0.7 # GHSA-g3hv-75wg-m249 — minimatch tidak diimpor oleh paket ini; menjaga jalur ESLint keluar dari rentang advisory
-  '@ts-morph/common>minimatch': 11.0.7 # GHSA-g3hv-75wg-m249 — minimatch tidak diimpor oleh paket ini
-  'test-exclude@7>minimatch': 11.0.7 # GHSA-g3hv-75wg-m249 — API fungsi minimatch yang dipakai test-exclude lolos smoke check
+  '@typescript-eslint/typescript-estree>minimatch': 11.0.10 # GHSA-3924-r96c-gp9w
+  '@ts-morph/common>minimatch': 11.0.10 # GHSA-3924-r96c-gp9w
+  'test-exclude@7>minimatch': 11.0.10 # GHSA-3924-r96c-gp9w
   '@xmldom/xmldom@<0.9.0': 0.8.15 # GHSA-6gmq-8vp8-gcm6 — jalur @expo/plist 0.x
   '@xmldom/xmldom@>=0.9.0 <0.9.12': 0.9.12 # GHSA-6gmq-8vp8-gcm6 — jalur plist 0.9.x
   'ajv@8': 8.20.0 # >=7.0.0-alpha.0 <8.18.0 (GHSA-xxxx) — dulu via eas-cli (dihapus 2026-09-02) dkk; ajv@6 tetap
@@ -30,25 +39,34 @@ overrides:
   'brace-expansion@>=5': 5.0.12 # >=3 <5.0.9 (GHSA-xxxx); 5.0.5 di tree rentan (EXP 2026-10-06: 5.0.9 rentan GHSA-6j4f/qhr7/q2hr, uji patch)
   'cacache@18': 19.0.1 #   tidak ada patched 6.x; major bump 6→7 untuk build-tooling
   'cookie@>=2.0.0': 1.1.1 # cookie 2 ESM-only — light-my-request@6.8 (via fastify 5.12.6) dibaca jest CJS (test integration); lepas saat test backend ESM-native
+  'cross-spawn@>=7.0.0 <7.1.1': 7.1.1 # GHSA-w3gc-668g-rf8f
+  'css-select@5>css-what@<8.1.0': 8.1.0 # GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff — via react-native-svg; lepas saat upstream membawa versi aman
   'decode-uri-component': 0.5.0
   'diff@7': 8.0.3 # >=6.0.0 <8.0.3 (GHSA-xxxx) — dulu via eas-cli (dihapus 2026-09-02); diff 8 API kompatibel
   'esbuild@0.27': 0.28.2 # >=0.27.3 <0.28.1 (GHSA-xxxx) — via tsx/vite; bump patch minor
   'expo': '-' # auto-install optional peer @react-native-firebase/app; TIDAK dipakai (mobile bare RN, build via gradle) — sumber node-forge & zod toolchain
   'fast-jwt': 6.3.4 # <=6.3.3 (GHSA-x937-hj6v-793p) — via @fastify/jwt@10; 6.3.4 masih masuk ^6.2.4
   'fast-uri@3': 3.1.9 # <3.1.9 (GHSA-w74x/xhq7/wjr9/333x) — via fastify 5.12.6; 3.1.9 & 4.2.3 di tree aman
-  'fast-xml-parser@>=5.0.0 <5.12.0': 5.12.0 # GHSA-474x-hrwr-fgx4 — parser versi 5.11.x di jalur Firebase Admin dan React Native CLI
+  'fast-xml-parser@>=5.0.0 <5.12.1': 5.12.1 # GHSA-474x-hrwr-fgx4, GHSA-7cfw-w2rf-f3jc — Firebase Admin dan React Native CLI
   'fast-xml-builder': 1.1.7 # <=1.1.6 (GHSA-xxxx) — 1.1.5 di tree
+  'file-entry-cache@6>flat-cache': 4.0.1 # GHSA-c6wh-w8c3-cv3g — hindari rimraf 3/glob 7 pada lint mobile
+  '@jest/reporters@29>glob': 14.0.6 # GHSA-c6wh-w8c3-cv3g — patch bridge menyediakan .sync untuk Jest 29
   'follow-redirects@>=1.16.0 <1.16.2': 1.16.2 # GHSA-8r9p-f939-6h3c, GHSA-q3jh-wrc6-jgq8, GHSA-mrwp-f3q8-3g9p (rentan >=1.16.0 <=1.16.1) — via axios (web); stripping kredensial header bypass + cross-realm sensitiveHeaders
   'form-data@<2.5.6': 2.5.6 # 2.x <2.5.6 (GHSA-xxxx) — 2.5.5 di tree
   'form-data@>=4.0.0 <4.0.6': 4.0.6 # 4.x <4.0.6 (GHSA-xxxx) — 4.0.5 di tree; 3.x tetap
+  'gaxios@6.7.1>uuid': 11.1.1 # GHSA-w5hq-g745-h8pq — v4 untuk boundary multipart
   'handlebars': 4.7.10 # <=4.7.9 (GHSA-8r5x-fm3f-whwj, GHSA-p8wg-vrv2-v86f, GHSA-xw65-4hp5-5hc7) — via ts-jest (test)
   'joi': 17.13.9 # >=17.13.4 <17.13.6 (GHSA-6w3j-5fw6-r9vr, GHSA-gg4h-3hg2-grpc); >=17.1.1 <17.13.9 (GHSA-4528-x5fx-h6hg) — via RN cli-config (EXP 2026-10-06: 17.13.7 rentan GHSA-wr44, uji patch)
   'js-yaml@3': 3.15.2
   'js-yaml@4': 4.3.2
   'minimatch@5': 5.1.8 # 5.x <5.1.8 (GHSA-xxxx) — @9/@10 di tree tetap
+  'minimatch@>=11.0.0 <11.0.10': 11.0.10 # GHSA-3924-r96c-gp9w — termasuk via glob
   '@google-cloud/firestore': 9.4.1 # Perbarui firestore-api/google-gax; menghilangkan jalur runtime glob@10/minimatch@9 dari Firebase Admin
-  'glob@13': 14.0.4 # Jest 30 memakai API glob publik yang tersedia di versi 14; menghapus minimatch@10 dari tooling
-  'test-exclude@7>glob': 14.0.4 # Menghindari glob@10/minimatch@9; API glob.sync yang dipakai test-exclude tetap tersedia
+  'glob@13': 14.0.6 # GHSA-qxr8-q827-836c; Jest 30 memakai API publik glob 14
+  'jest-config@29>glob': 14.0.6 # GHSA-c6wh-w8c3-cv3g — patch bridge menyediakan .sync untuk Jest 29
+  'jest-runtime@29>glob': 14.0.6 # GHSA-c6wh-w8c3-cv3g — patch bridge menyediakan .sync untuk Jest 29
+  'babel-plugin-istanbul@6>test-exclude': 7.0.2 # GHSA-c6wh-w8c3-cv3g; test-exclude 6 tidak kompatibel dengan API glob 14
+  'test-exclude@7>glob': 14.0.6 # GHSA-c6wh-w8c3-cv3g; test-exclude 7 memakai API glob 14
   # Transitive rentan — diblokir dependabot (security_update_not_possible):
   # - nanoid < 3.3.18 (GHSA-2v37-7h3g-55p8) — dulu di-pin eas-cli@22.2.0 (eas-cli dihapus 2026-09-02)
   # - js-yaml@3 < 3.15.1 (GHSA-5p4m-2wfm-xmqj, CVE-2026-59870) — via @oclif/core dkk
@@ -66,18 +84,20 @@ overrides:
   # US1: Critical & High — override transitive. Selector per-major agar versi
   # yang sudah aman di tree TIDAK di-downgrade/diubah.
   'tar@7': 7.5.22 # tar <=7.5.20 (GHSA-xxxx) — dulu via eas-cli (dihapus 2026-09-02) dll
+  'terser@>=5.0.0 <5.51.3': 5.51.3 # GHSA-6jpm-p5cq-9q44 — Metro
   'tmp': 0.2.7 # <0.2.7 (GHSA-7c78-jf6q-g5cm) — 0.2.5/0.2.6 di tree rentan
   'uuid@11': 11.1.1 # <11.1.1 (GHSA-xxxx) — via firebase-admin; uuid 7/8/9 di tree TETAP
-  'vite@>=7.0.0 <=7.3.6': 7.3.7 # GHSA-698v-4r3x-3vcv (moderate) — via vitest (test web); launch-editor escapeCmdArgs Windows
+  'vite@>=7.0.0 <7.3.8': 7.3.8 # GHSA-p4f5-76q4-ffq7 dan GHSA-698v-4r3x-3vcv — via Vitest (test web)
   # '@types/react': 18.2.79 — dilepas: override global ini memaksa apps/web
   # (React 19) memakai tipe React 18.2.79, penyebab 3 error typecheck web.
   # web kini scoped sendiri di bawah (@types/react ^19.3.0); apps/mobile
   # tetap di 18.2.79 via devDependency ^18.2.79.
   web>'@types/react': ^19.3.0
   web>'@types/react-dom': ^19.3.0
-  'websocket-driver': 0.7.5 # <0.7.5 (GHSA-xxxx) — 0.7.4 di tree
-  'ws@6': 6.2.6 # 6.x <6.2.4 (GHSA-xxxx) — 6.2.3 di tree
-  'ws@7': 7.5.11 # 7.x <7.5.11 (GHSA-xxxx) — 7.5.10 di tree
+  'websocket-driver@<0.8.3': 0.8.3 # GHSA-mxfr-rg9v-vp3c, GHSA-pgmr-8h6h-x8vv
+  'ws@>=6.0.0 <6.2.7': 6.2.7 # GHSA-37g9-w4hg-h9qr
+  'ws@>=7.0.0 <7.5.14': 7.5.14 # GHSA-37g9-w4hg-h9qr
+  'ws@>=8.0.0 <8.23.0': 8.23.1 # GHSA-37g9-w4hg-h9qr
   'yaml@2': 2.9.0 # >=2.0.0 <2.8.3 (GHSA-xxxx) — dulu via eas-cli (dihapus 2026-09-02); yaml@1 tetap
   # fast-jwt: upgrade @fastify/jwt@8 → @10 (membawa ^6.2.4) menutup advisory lama,
   #   tetapi GHSA-x937-hj6v-793p (>=6.3.4) muncul lagi — kini lewat override di atas

@@ -4,7 +4,7 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { db } from '../config/database';
-import { users, officers, userSessions } from '../database/schema';
+import { users, officers, userSessions, branches } from '../database/schema';
 import { eq, or, and, isNull } from 'drizzle-orm';
 import { generateTokens, getRefreshTtlSeconds } from '../middleware/auth';
 import { otpService } from '../services/otp';
@@ -16,8 +16,9 @@ import { redisConnection } from '../config/redis';
 import { sendSuccess, sendError, sendInternalError } from '../utils/response';
 import { insertActivityLog } from '../services/auditLogService';
 import { config } from '../config/env';
-import { sendOtpMessage } from '../services/whatsapp';
-import { getPhoneLookupVariants } from '../utils/phone';
+import { buildOtpMessage, isOtpDirectProviderConfigured, sendOtpMessage } from '../services/whatsapp';
+import { cancelGatewayBranchJob, submitGatewayOtpJob } from '../services/gatewayDeliveryStatus';
+import { getPhoneLookupVariants, normalizePhoneTo62 } from '../utils/phone';
 
 // Request schemas
 const loginSchema = z.object({
@@ -49,6 +50,16 @@ const verifyOTPSchema = z.object({
   device_id: z.string().optional(),
   device_label: z.string().max(100).optional(),
 });
+
+/** Nama ranting/cabang untuk ditampilkan di profil mobile. Null bila cabang tidak ditemukan. */
+async function branchNameById(branchId: string | null | undefined): Promise<string | null> {
+  if (!branchId) return null;
+  const res = await db
+    .select({ name: branches.name })
+    .from(branches)
+    .where(eq(branches.id, branchId));
+  return res[0]?.name ?? null;
+}
 
 export async function authRoutes(fastify: FastifyInstance) {
   // POST /auth/login
@@ -200,6 +211,7 @@ export async function authRoutes(fastify: FastifyInstance) {
 
       // Generate tokens
       const officer = userOfficers[0];
+      const loginBranchName = await branchNameById(user.branchId);
       const payload = {
         userId: user.id,
         role: user.role,
@@ -253,6 +265,7 @@ export async function authRoutes(fastify: FastifyInstance) {
           full_name: user.fullName,
           role: user.role,
           branch_id: user.branchId,
+          branch_name: loginBranchName,
           district_id: user.districtId,
         },
       });
@@ -298,33 +311,74 @@ export async function authRoutes(fastify: FastifyInstance) {
         return sendError(reply, 404, 'USER_NOT_FOUND', 'Pengguna tidak ditemukan');
       }
 
-      // Check rate limit before generating
-      const allowed = await otpService.checkRateLimit(body.phone);
-      if (!allowed) {
-        return sendError(reply, 429, 'RATE_LIMITED', 'Terlalu banyak permintaan OTP. Coba lagi nanti.');
+      // GW-10: identitas OTP adalah nomor kanonis dari DB petugas, bukan
+      // string input — varian 08/62 berbagi cooldown, batas, dan kode.
+      const canonicalPhone = normalizePhoneTo62(officer.phone);
+      const gatewayConfigured = Boolean(config.WA_GATEWAY_QUEUE_URL && config.WA_GATEWAY_QUEUE_TOKEN);
+      if (!gatewayConfigured && !isOtpDirectProviderConfigured() && config.NODE_ENV === 'production') {
+        return sendError(reply, 502, 'WA_NOT_CONFIGURED', 'Pengiriman OTP belum dikonfigurasi. Hubungi admin.');
       }
 
-      // Generate and store OTP
-      const result = await otpService.generateAndStore(body.phone);
+      const gate = await otpService.checkGenerationAllowed(canonicalPhone);
+      if (!gate.allowed) {
+        if (gate.reason === 'unavailable') {
+          return sendError(reply, 503, 'OTP_UNAVAILABLE', 'Layanan OTP sementara tidak tersedia. Coba lagi nanti.');
+        }
+        reply.header('Retry-After', String(gate.retryAfterSeconds));
+        return sendError(
+          reply,
+          429,
+          'RATE_LIMITED',
+          gate.reason === 'cooldown' ? 'Tunggu jeda kirim ulang OTP.' : 'Terlalu banyak permintaan OTP. Coba lagi nanti.',
+          { retry_after_seconds: gate.retryAfterSeconds },
+        );
+      }
+
+      const previousRequestId = await otpService.getCurrentRequestId(canonicalPhone);
+
+      // Generate and store OTP (hash) — generator Math.random dipertahankan
+      // by design pemilik; cooldown/batas terbaru dipasang di sini.
+      const result = await otpService.generateAndStore(canonicalPhone);
 
       if (!result.success) {
         return sendError(reply, 500, 'OTP_ERROR', 'Gagal membuat OTP');
       }
 
-      // Kirim OTP via WhatsApp — dipanggil langsung (bukan via queue)
-      // karena OTP time-sensitive (TTL 5 menit).
-      const waResult = await sendOtpMessage(body.phone, result.otp);
-      if (waResult.status === 'FAILED') {
+      // GW-10: jalur utama OTP adalah antrean gateway (kind otp, branch
+      // petugas, kedaluwarsa absolut). Tanpa baris notifikasi berisi kode.
+      // Fallback direct hanya bila gateway tidak dikonfigurasi.
+      let outcome: 'accepted' | 'rejected' | 'unknown';
+      if (gatewayConfigured) {
+        outcome = await submitGatewayOtpJob({
+          branchId: officer.branchId,
+          phone: canonicalPhone,
+          text: buildOtpMessage(result.otp),
+          expiresAt: result.expiresAt,
+          requestId: result.requestId,
+        });
+      } else {
+        const waResult = await sendOtpMessage(canonicalPhone, result.otp);
+        outcome = waResult.status === 'SENT' ? 'accepted' : 'rejected';
+      }
+
+      if (outcome === 'rejected') {
+        // Penolakan pasti sebelum diterima: kembalikan jatah generasi.
+        await otpService.refundGeneration(canonicalPhone, result.requestId);
         return sendError(reply, 502, 'WA_SEND_FAILED', 'Gagal mengirim OTP via WhatsApp. Coba lagi.');
       }
 
+      if (outcome === 'accepted' && gatewayConfigured && previousRequestId && previousRequestId !== result.requestId) {
+        try { await cancelGatewayBranchJob(officer.branchId, previousRequestId); } catch { /* best effort */ }
+      }
+
       // OTP tidak di-log — hanya catat metadata
-      const maskedPhone = body.phone.slice(0, 4) + '****' + body.phone.slice(-3);
-      fastify.log.info({ phone: maskedPhone, waMessageId: waResult.message_id }, 'OTP dikirim via WhatsApp');
+      const maskedPhone = canonicalPhone.slice(0, 4) + '****' + canonicalPhone.slice(-3);
+      fastify.log.info({ phone: maskedPhone, outcome }, 'OTP diserahkan untuk pengiriman WhatsApp');
 
       return sendSuccess(reply, {
-        message: 'OTP dikirim ke WhatsApp',
+        message: outcome === 'accepted' ? 'OTP dikirim ke WhatsApp' : 'OTP sedang dikirim melalui WhatsApp',
         expires_in: 300,
+        retry_after_seconds: 300,
       });
     } catch (error: unknown) {
       if (error instanceof z.ZodError) {
@@ -356,25 +410,19 @@ export async function authRoutes(fastify: FastifyInstance) {
     try {
       const body = verifyOTPSchema.parse(request.body);
 
-      // Cek OTP attempt counter
-      const attemptKey = `otp:attempts:${body.phone}`;
-      const attemptCount = await redisConnection.get(attemptKey);
-      if (attemptCount && parseInt(attemptCount) >= 5) {
-        // Hapus OTP yang ada
+      // GW-10: penghitung percobaan memakai kunci kanonis yang sama dengan
+      // penyimpanan OTP (varian 08/62 berbagi jatah dan kode).
+      if (await otpService.isLockedOut(body.phone)) {
         await otpService.delete(body.phone);
-        await redisConnection.del(attemptKey);
+        await otpService.clearAttempts(body.phone);
         return sendError(reply, 429, 'OTP_TOO_MANY_ATTEMPTS', 'Terlalu banyak percobaan, minta OTP baru');
       }
 
-      // Verify OTP first
+      // Verify OTP first (berhasil = kode langsung terkonsumsi atomik)
       const isValid = await otpService.verify(body.phone, body.otp);
 
       if (!isValid) {
-        // Increment attempt counter
-        const newCount = await redisConnection.incr(attemptKey);
-        if (newCount === 1) {
-          await redisConnection.expire(attemptKey, 300); // 5 menit
-        }
+        await otpService.recordFailedAttempt(body.phone);
 
         try {
           await insertActivityLog({
@@ -394,7 +442,7 @@ export async function authRoutes(fastify: FastifyInstance) {
       }
 
       // Reset attempt counter on success
-      await redisConnection.del(attemptKey);
+      await otpService.clearAttempts(body.phone);
 
       // Find officer and user (for petugas login with OTP) — lookup phone
       // via semua varian format (08xx / 62xx), lihat catatan request-otp.
@@ -420,6 +468,8 @@ export async function authRoutes(fastify: FastifyInstance) {
       await db.update(users)
         .set({ lastLogin: new Date() })
         .where(eq(users.id, officer.user.id));
+
+      const otpBranchName = await branchNameById(officer.branchId);
 
       // Check if user account is active
       if (!officer.user.isActive) {
@@ -475,6 +525,9 @@ export async function authRoutes(fastify: FastifyInstance) {
           id: officer.user.id,
           full_name: officer.fullName,
           role: 'PETUGAS',
+          branch_id: officer.branchId,
+          branch_name: otpBranchName,
+          district_id: officer.districtId,
         },
       });
     } catch (error: unknown) {
@@ -703,6 +756,9 @@ export async function authRoutes(fastify: FastifyInstance) {
         return sendError(reply, 403, 'ACCOUNT_DISABLED', 'Akun tidak aktif');
       }
 
+      // Nama ranting/cabang untuk Informasi akun mobile.
+      const branchName = await branchNameById(user.branchId);
+
       let officerData: any = null;
       if (decoded.officerId) {
         const officerRes = await db.select().from(officers).where(eq(officers.id, decoded.officerId)).limit(1);
@@ -727,6 +783,7 @@ export async function authRoutes(fastify: FastifyInstance) {
           phone: user.phone,
           role: user.role as any,
           branch_id: user.branchId || undefined,
+          branch_name: branchName,
           district_id: user.districtId || undefined,
           is_active: user.isActive,
           last_login: user.lastLogin ? user.lastLogin.toISOString() : undefined,
@@ -820,20 +877,15 @@ export async function authRoutes(fastify: FastifyInstance) {
         return sendError(reply, 403, 'PHONE_MISMATCH', 'Nomor HP tidak cocok dengan akun ini');
       }
 
-      const attemptKey = `otp:attempts:${body.phone}`;
-      const attemptCount = await redisConnection.get(attemptKey);
-      if (attemptCount && parseInt(attemptCount) >= 5) {
+      if (await otpService.isLockedOut(body.phone)) {
         await otpService.delete(body.phone);
-        await redisConnection.del(attemptKey);
+        await otpService.clearAttempts(body.phone);
         return sendError(reply, 429, 'OTP_TOO_MANY_ATTEMPTS', 'Terlalu banyak percobaan, minta OTP baru');
       }
 
       const isValidOtp = await otpService.verify(body.phone, body.otp);
       if (!isValidOtp) {
-        const newCount = await redisConnection.incr(attemptKey);
-        if (newCount === 1) {
-          await redisConnection.expire(attemptKey, 300);
-        }
+        await otpService.recordFailedAttempt(body.phone);
         try {
           await insertActivityLog({
             actionType: 'FAILED_OTP',
@@ -851,8 +903,8 @@ export async function authRoutes(fastify: FastifyInstance) {
         return sendError(reply, 401, 'INVALID_OTP', 'OTP tidak valid atau sudah expired');
       }
 
-      // Konsumsi OTP agar tidak bisa dipakai ulang.
-      await redisConnection.del(attemptKey);
+      // Konsumsi OTP agar tidak bisa dipakai ulang (verify sudah atomik).
+      await otpService.clearAttempts(body.phone);
       await otpService.delete(body.phone);
 
       const wasSetBefore = user.passwordSetAt != null;
