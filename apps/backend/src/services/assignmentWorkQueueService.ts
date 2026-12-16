@@ -1,10 +1,10 @@
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { db } from '../config/database';
 import * as schema from '../database/schema';
 import { JWTPayload } from '../middleware/auth';
 import { AppError } from '../utils/AppError';
 import { assertBranchAccess, assertDukuhAccess } from '../middleware/ownership';
-import { ASSIGNABLE_CONDITIONS } from './conditionRules';
 import { currentOperationalPeriod } from '../utils/operationalTimeZone';
 
 /**
@@ -19,6 +19,15 @@ import { currentOperationalPeriod } from '../utils/operationalTimeZone';
 export type WorkQueueScope = 'branch' | 'dukuh';
 export type WorkQueueGroupKind = 'dukuh' | 'rt' | 'can';
 
+export interface WorkQueueCan {
+  id: string;
+  qrCode: string | null;
+  ownerName: string;
+  rt: string | null;
+  rw: string | null;
+  condition: string;
+}
+
 export interface WorkQueueGroup {
   kind: WorkQueueGroupKind;
   id: string;
@@ -27,6 +36,7 @@ export interface WorkQueueGroup {
   assignedCans: number;
   unassignedCans: number;
   canIds: string[] | null;
+  cans?: WorkQueueCan[];
 }
 
 export interface WorkQueueOfficer {
@@ -93,13 +103,46 @@ function parsePeriod(params: WorkQueueParams) {
 }
 
 /**
- * Filter SQL yang identik dengan aturan `bulk-branch`. Diekspresikan sebagai
- * ekspresi agar bisa dipakai di dalam FILTER aggregate.
+ * Filter SQL yang identik dengan aturan tugas terpadu: kaleng masih dilacak
+ * (Aktif/Masa jeda, termasuk kondisi fisik apa pun), bukan Nonaktif.
  */
-const assignableFilter = sql`${schema.cans.isActive} = true AND ${schema.cans.condition} IN (${sql.join(
-  ASSIGNABLE_CONDITIONS.map((condition) => sql`${condition}`),
-  sql`, `
-)})`;
+const assignableFilter = sql`${schema.cans.isActive} = true AND ${schema.cans.condition} <> 'DIKEMBALIKAN'`;
+
+/**
+ * Benarkah kaleng ini sudah punya setoran untuk periode (year, month)?
+ *
+ * Periode diambil dari `assignments.period_year/period_month`, BUKAN dari
+ * `collections.collected_at`: setoran yang masuk lewat jendela toleransi bisa
+ * bertanggal bulan berikutnya (lihat collectionSubmission.ts:201-203), dan
+ * atribusi uang memang memakai periode tugasnya. `collections.assignment_id`
+ * bertanda NOT NULL, jadi INNER JOIN ini aman.
+ *
+ * Sengaja TIDAK memakai getLatestCollectionCondition(): di sini kita hanya
+ * menanyakan keberadaan setoran, bukan menjumlah nominal. Koreksi/resubmit
+ * menambah baris dengan submit_sequence lebih tinggi dan tetap harus membuat
+ * kaleng keluar dari antrean. Hanya sync_status COMPLETED yang dianggap sah.
+ */
+function collectedInPeriod(year: number, month: number) {
+  const collected = alias(schema.collections, 'wq_collected');
+  const collectedAssignment = alias(schema.assignments, 'wq_collected_assignment');
+  const subquery = db
+    .select({ one: sql<number>`1` })
+    .from(collected)
+    .innerJoin(collectedAssignment, eq(collectedAssignment.id, collected.assignmentId))
+    .where(
+      and(
+        eq(collected.canId, schema.cans.id),
+        eq(collectedAssignment.periodYear, year),
+        eq(collectedAssignment.periodMonth, month),
+        eq(collected.syncStatus, 'COMPLETED')
+      )
+    );
+  return sql<boolean>`EXISTS (${subquery})`;
+}
+
+function uncollectedInPeriod(year: number, month: number) {
+  return sql<boolean>`NOT (${collectedInPeriod(year, month)})`;
+}
 
 function toNumber(value: unknown): number {
   return Number(value ?? 0);
@@ -151,6 +194,8 @@ async function resolveRegion(user: JWTPayload, params: WorkQueueParams) {
 }
 
 async function buildBranchGroups(branchId: string, year: number, month: number) {
+  const collected = collectedInPeriod(year, month);
+  const uncollected = uncollectedInPeriod(year, month);
   const rows = await db
     .select({
       id: schema.cans.dukuhId,
@@ -158,8 +203,11 @@ async function buildBranchGroups(branchId: string, year: number, month: number) 
       // count(DISTINCT), bukan count(*): kaleng yang pernah di-transfer punya
       // lebih dari satu baris assignment pada periode yang sama (baris lama
       // REASSIGNED + baris baru ACTIVE), dan LEFT JOIN menggandakannya.
+      // Setoran lewat tugas VISIT juga dihitung "sudah", walau tidak ada baris
+      // PICKUP — kalau tidak, antrean menjanjikan kaleng yang pasti ditolak
+      // bulk-cans saat disimpan.
       total: sql<number>`count(DISTINCT ${schema.cans.id}) FILTER (WHERE ${assignableFilter})`,
-      assigned: sql<number>`count(DISTINCT ${schema.cans.id}) FILTER (WHERE ${assignableFilter} AND ${schema.assignments.id} IS NOT NULL)`,
+      assigned: sql<number>`count(DISTINCT ${schema.cans.id}) FILTER (WHERE ${assignableFilter} AND (${schema.assignments.id} IS NOT NULL OR ${collected}))`,
     })
     .from(schema.cans)
     .leftJoin(schema.dukuhs, eq(schema.cans.dukuhId, schema.dukuhs.id))
@@ -212,7 +260,8 @@ async function buildBranchGroups(branchId: string, year: number, month: number) 
         eq(schema.cans.branchId, branchId),
         isNull(schema.cans.dukuhId),
         assignableFilter,
-        isNull(schema.assignments.id)
+        isNull(schema.assignments.id),
+        uncollected
       )
     )
     .orderBy(asc(schema.cans.ownerName));
@@ -231,12 +280,15 @@ async function buildBranchGroups(branchId: string, year: number, month: number) 
 }
 
 async function buildDukuhGroups(dukuhId: string, year: number, month: number) {
+  const uncollected = uncollectedInPeriod(year, month);
   const rows = await db
     .select({
       id: schema.cans.id,
+      qrCode: schema.cans.qrCode,
       ownerName: schema.cans.ownerName,
       rt: schema.cans.rt,
       rw: schema.cans.rw,
+      condition: schema.cans.condition,
     })
     .from(schema.cans)
     .leftJoin(
@@ -247,18 +299,32 @@ async function buildDukuhGroups(dukuhId: string, year: number, month: number) {
         eq(schema.assignments.periodMonth, month)
       )
     )
-    .where(and(eq(schema.cans.dukuhId, dukuhId), assignableFilter, isNull(schema.assignments.id)))
+    .where(and(
+      eq(schema.cans.dukuhId, dukuhId),
+      assignableFilter,
+      isNull(schema.assignments.id),
+      uncollected
+    ))
     .orderBy(asc(schema.cans.rt), asc(schema.cans.rw), asc(schema.cans.ownerName));
 
   const byRt = new Map<string, WorkQueueGroup>();
   for (const can of rows) {
     const hasRt = Boolean(can.rt || can.rw);
     const key = hasRt ? `rt:${can.rt ?? '-'}:rw:${can.rw ?? '-'}` : `can:${can.id}`;
+    const detail: WorkQueueCan = {
+      id: can.id,
+      qrCode: can.qrCode,
+      ownerName: can.ownerName,
+      rt: can.rt,
+      rw: can.rw,
+      condition: can.condition,
+    };
     const existing = byRt.get(key);
     if (existing) {
       existing.totalCans += 1;
       existing.unassignedCans += 1;
       existing.canIds!.push(can.id);
+      existing.cans!.push(detail);
       continue;
     }
     byRt.set(key, {
@@ -269,6 +335,7 @@ async function buildDukuhGroups(dukuhId: string, year: number, month: number) {
       assignedCans: 0,
       unassignedCans: 1,
       canIds: [can.id],
+      cans: [detail],
     });
   }
 
@@ -286,12 +353,16 @@ export async function getAssignmentWorkQueue(
       ? eq(schema.cans.dukuhId, region.id)
       : eq(schema.cans.branchId, region.branchId);
 
+  const collected = collectedInPeriod(period.year, period.month);
   const [canAggRow] = await db
     .select({
       // count(DISTINCT) juga di sini — alasan sama dengan buildBranchGroups.
       totalCans: sql<number>`count(DISTINCT ${schema.cans.id})`,
       assignableCans: sql<number>`count(DISTINCT ${schema.cans.id}) FILTER (WHERE ${assignableFilter})`,
-      assignedAssignableCans: sql<number>`count(DISTINCT ${schema.cans.id}) FILTER (WHERE ${assignableFilter} AND ${schema.assignments.id} IS NOT NULL)`,
+      // Ringkasan WAJIB memakai aturan yang sama dengan daftar grup: kaleng
+      // yang sudah disetor lewat VISIT tanpa baris PICKUP tidak boleh tetap
+      // terbaca sebagai "belum ditugaskan" di AssignmentCoverage.
+      assignedAssignableCans: sql<number>`count(DISTINCT ${schema.cans.id}) FILTER (WHERE ${assignableFilter} AND (${schema.assignments.id} IS NOT NULL OR ${collected}))`,
     })
     .from(schema.cans)
     .leftJoin(
@@ -358,9 +429,11 @@ export async function getAssignmentWorkQueue(
             uncollectedCount: sql<number>`count(*) FILTER (WHERE ${schema.assignments.status} = 'UNCOLLECTED')`,
           })
           .from(schema.assignments)
+          .innerJoin(schema.cans, eq(schema.assignments.canId, schema.cans.id))
           .where(
             and(
               inArray(schema.assignments.officerId, officerIds),
+              eq(schema.cans.branchId, region.branchId),
               eq(schema.assignments.periodYear, period.year),
               eq(schema.assignments.periodMonth, period.month)
             )

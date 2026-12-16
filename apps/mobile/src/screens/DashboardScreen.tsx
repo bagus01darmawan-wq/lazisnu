@@ -1,6 +1,5 @@
 import React, {useCallback, useState} from 'react';
 import {
-  Alert,
   Image,
   RefreshControl,
   ScrollView,
@@ -21,9 +20,10 @@ import {
   useSyncStore,
   useTasksStore,
 } from '../stores';
-import {Colors, Layout, Radius, Shadows, Spacing, Typography} from '../theme';
+import {Colors, ComponentSizes, Layout, Radius, Shadows, Spacing, Typography} from '../theme';
 import {formatCurrency, formatPeriod, getInitials, periodKeyOf} from '../utils';
 import {AppPressable, SegmentedControl} from '../components/ui';
+import {SyncStatusModal} from '../components/SyncStatusModal';
 import {SyncIssuesSheet} from '../components/SyncIssuesSheet';
 import type {MainNavigationProp} from '../navigation/types';
 
@@ -39,7 +39,6 @@ const PERIOD_OPTIONS: {label: string; value: PeriodFilter}[] = [
 const PERIOD_WAITING_LABEL: Record<string, string> = {
   PPK: 'tanda tangan PPK',
   BENDAHARA_RANTING: 'tanda tangan Bendahara Ranting',
-  BENDAHARA_MWC: 'tanda tangan Bendahara MWC',
   ADMIN: 'tindakan admin',
 };
 
@@ -101,24 +100,36 @@ const DashboardScreen: React.FC = () => {
     permanentFailedCount,
     pendingCorrectionsCount,
     failedCorrectionsCount,
+    pendingActionsCount,
+    failedActionsCount,
     checkStatus,
     triggerSync,
   } = useSyncStore();
-  const totalWaiting = pendingCount + pendingCorrectionsCount;
-  const totalReview = permanentFailedCount + failedCorrectionsCount;
+  const totalWaiting = pendingCount + pendingCorrectionsCount + pendingActionsCount;
+  const totalReview = permanentFailedCount + failedCorrectionsCount + failedActionsCount;
+  const [syncStatusVisible, setSyncStatusVisible] = useState(false);
   const totalSyncIssues = totalWaiting + totalReview;
   const [issuesVisible, setIssuesVisible] = useState(false);
   const [period, setPeriod] = useState<PeriodFilter>('today');
   // Periode tertua yang belum tuntas untuk cakupan pengguna (mis. BA Oktober
   // menunggu bendahara). Banner ini informasi + jalan pintas, bukan blokir.
-  const periodBanner = usePeriodStore(state => state.context?.unsettled[0] ?? null);
+  // Banner hanya untuk periode yang PEKERJAANNYA sudah selesai tetapi rantai
+  // tanda tangan belum FINAL. Selama masih ada tugas ACTIVE, jangan menagih TTD.
+  const periodBanner = usePeriodStore(state => {
+    const context = state.context;
+    if (!context) return null;
+    const awaiting = context.awaiting_signature ?? [];
+    if (awaiting.length === 0) return null;
+    const display = periodKeyOf(context.display_period);
+    return awaiting.find(item => item.period === display) ?? null;
+  });
   const refreshPeriod = usePeriodStore(state => state.refresh);
   const displayYear = usePeriodStore(state => state.context?.display_period.year);
   const displayMonth = usePeriodStore(state => state.context?.display_period.month);
   const displayKey =
     displayYear && displayMonth ? periodKeyOf({year: displayYear, month: displayMonth}) : null;
   const monthLabel = displayKey
-    ? `BULAN ${formatPeriod(displayKey).toUpperCase()}`
+    ? `PERIODE ${formatPeriod(displayKey).toUpperCase()}`
     : 'PERIODE BERJALAN';
 
   // Refetch setiap kali tab kembali fokus: layar tab tidak pernah di-unmount,
@@ -165,22 +176,12 @@ const DashboardScreen: React.FC = () => {
     month: 'long',
     year: 'numeric',
   }).format(new Date());
-
   const openSyncIssue = () => {
     if (!totalSyncIssues) {
       return;
     }
-    Alert.alert(
-      'Data Belum Terkirim',
-      'Penjemputan dan koreksi tetap aman tersimpan di perangkat. Aplikasi akan mencoba mengirim kembali secara otomatis.',
-      [
-        {text: 'Nanti', style: 'cancel'},
-        {text: 'Lihat Detail', onPress: () => setIssuesVisible(true)},
-        {text: 'Coba Kirim Lagi', onPress: () => triggerSync()},
-      ],
-    );
+    setSyncStatusVisible(true);
   };
-
   return (
     <View style={styles.screen}>
       <ScrollView
@@ -214,9 +215,9 @@ const DashboardScreen: React.FC = () => {
                 style={styles.iconButton}>
                 <Icon
                   name={
-                    permanentFailedCount || failedCorrectionsCount
+                    permanentFailedCount || failedCorrectionsCount || failedActionsCount
                       ? 'cloud-alert'
-                      : pendingCount || pendingCorrectionsCount
+                      : pendingCount || pendingCorrectionsCount || pendingActionsCount
                         ? 'cloud-sync-outline'
                         : 'cloud-check-outline'
                   }
@@ -292,7 +293,7 @@ const DashboardScreen: React.FC = () => {
                 </View>
                 <View style={styles.metaTextWrap}>
                   <Text style={styles.metaNum}>{monthStats?.collected || 0}</Text>
-                  <Text style={styles.metaTxt}>penjemputan periode</Text>
+                  <Text style={styles.metaTxt}>penjemputan</Text>
                 </View>
               </View>
               <View style={styles.metaDivider} />
@@ -380,6 +381,14 @@ const DashboardScreen: React.FC = () => {
           </AppPressable>
         </View>
       </ScrollView>
+      <SyncStatusModal
+        visible={syncStatusVisible}
+        onClose={() => setSyncStatusVisible(false)}
+        waiting={totalWaiting}
+        review={totalReview}
+        onRetry={triggerSync}
+        onDetail={() => setIssuesVisible(true)}
+      />
       <SyncIssuesSheet visible={issuesVisible} onClose={() => setIssuesVisible(false)} />
     </View>
   );
@@ -387,7 +396,7 @@ const DashboardScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   screen: {flex: 1, backgroundColor: Colors.surface.page},
-  scrollContent: {paddingBottom: Spacing.xl},
+  scrollContent: {paddingBottom: ComponentSizes.bottomTabHeight + Spacing.xxl},
   hero: {
     overflow: 'hidden',
     paddingHorizontal: Layout.screenPadding,

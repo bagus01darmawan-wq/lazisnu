@@ -9,6 +9,12 @@ import {
 } from '../../src/services/api';
 import {initializeOfflineStorage, getOfflineStorage} from '../../src/services/offline/mmkv';
 import * as biometricService from '../../src/services/biometric';
+import {stopPushRegistration, unregisterPushToken} from '../../src/services/push/pushNotifications';
+
+jest.mock('../../src/services/push/pushNotifications', () => ({
+  stopPushRegistration: jest.fn(),
+  unregisterPushToken: jest.fn().mockResolvedValue(undefined),
+}));
 
 describe('Auth Store (useAuthStore.ts)', () => {
   const originalFetch = global.fetch;
@@ -222,6 +228,26 @@ describe('Auth Store (useAuthStore.ts)', () => {
       expect(getRefreshToken()).toBeNull();
     });
 
+    it('releases the push binding before local logout without revoking a biometric session', async () => {
+      useAuthStore.setState({isAuthenticated: true, biometricEnabled: true});
+      await setToken('active-token');
+      setRefreshToken('active-refresh');
+      global.fetch = jest.fn();
+      let tokenDuringRelease: string | null = null;
+      jest.mocked(unregisterPushToken).mockImplementationOnce(async () => {
+        tokenDuringRelease = await getToken();
+        // Network error must not prevent logout or revoke a biometric session.
+        throw new Error('offline');
+      });
+
+      await useAuthStore.getState().logout();
+      expect(unregisterPushToken).toHaveBeenCalledTimes(1);
+      expect(tokenDuringRelease).toBe('active-token');
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(useAuthStore.getState().isAuthenticated).toBe(false);
+      expect(await getToken()).toBeNull();
+    });
+
     it('performs forceLogout on session expiration with business-denial reason', () => {
       useAuthStore.setState({
         isAuthenticated: true,
@@ -229,6 +255,8 @@ describe('Auth Store (useAuthStore.ts)', () => {
       });
 
       useAuthStore.getState().forceLogout('REFRESH_REVOKED');
+      expect(stopPushRegistration).toHaveBeenCalledTimes(1);
+      expect(unregisterPushToken).not.toHaveBeenCalled();
 
       const state = useAuthStore.getState();
       expect(state.isAuthenticated).toBe(false);

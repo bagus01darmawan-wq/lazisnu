@@ -4,12 +4,21 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as schema from '../database/schema';
 
-// Connection string setup
 const connectionString = process.env.DATABASE_URL as string;
 
-// Disable prefetch as it is not supported for "Transaction" pool mode if using PgBouncer
-// But we use direct connection usually here.
-//
+function usesSupavisorTransactionPooler(connectionUrl: string): boolean {
+  try {
+    const { protocol, hostname, port } = new URL(connectionUrl);
+    const host = hostname.toLowerCase().replace(/\.$/, '');
+    return (protocol === 'postgres:' || protocol === 'postgresql:')
+      && host.endsWith('.pooler.supabase.com')
+      && port === '6543';
+  } catch {
+    // Leave URL validation and fallback for an absent URL to Postgres.js.
+    return false;
+  }
+}
+
 // Pool tuning (08-D1, 2026-07-30): disesuaikan dengan kapasitas nyata Supabase
 // (max_connections=60, penggunaan app terukur ≤ 10, mayoritas koneksi server adalah internal Supabase).
 // D4 rencana trustProxy (keputusan 2 Nov 2026): 10 → 20, prasyarat tahap 3
@@ -26,6 +35,9 @@ const client = postgres(connectionString, {
   idle_timeout: 20,           // tutup koneksi idle >20 detik — lepas slot kembali ke pooler
   max_lifetime: 60 * 30,      // recycle koneksi tiap 30 menit — cegah koneksi stale lewat Supavisor
   connect_timeout: 10,        // gagal cepat bila pooler tidak reachable (default 30 detik terlalu lama bagi request handler)
+  // GW-13: shared Supavisor transaction mode does not support named prepared
+  // statements. Preserve Postgres.js defaults and URL options for other hosts/modes.
+  ...(usesSupavisorTransactionPooler(connectionString) ? { prepare: false } : {}),
 });
 
 export const db = drizzle(client, { schema });

@@ -1,36 +1,5 @@
 {
   "_caraPakai": "Daftar kerentanan yang sudah dikenal dan diterima. Gerbang CI gagal hanya bila muncul id yang BELUM ada di sini. Perbarui dengan: node scripts/audit-baseline.mjs --update",
-  "updatedAt": "2026-11-02T19:55:51.657Z",
-  "advisories": {
-    "GHSA-3g3m-2fjr-6pw4": {
-      "module": "glob",
-      "severity": "moderate",
-      "url": "https://github.com/advisories/GHSA-3g3m-2fjr-6pw4",
-      "patched": ">=14.0.2"
-    },
-    "GHSA-67mh-4wv8-2f99": {
-      "module": "esbuild",
-      "severity": "moderate",
-      "url": "https://github.com/advisories/GHSA-67mh-4wv8-2f99",
-      "patched": ">=0.25.0"
-    },
-    "GHSA-g3hv-75wg-m249": {
-      "module": "minimatch",
-      "severity": "moderate",
-      "url": "https://github.com/advisories/GHSA-g3hv-75wg-m249",
-      "patched": ">=11.0.1"
-    },
-    "GHSA-gcqx-w48m-w2h4": {
-      "module": "deepmerge",
-      "severity": "low",
-      "url": "https://github.com/advisories/GHSA-gcqx-w48m-w2h4",
-      "patched": "<0.0.0"
-    },
-    "GHSA-w5hq-g745-h8pq": {
-      "module": "uuid",
-      "severity": "moderate",
-      "url": "https://github.com/advisories/GHSA-w5hq-g745-h8pq",
-      "patched": ">=11.1.1"
-    }
-  }
+  "updatedAt": "2026-12-04T12:45:21.000Z",
+  "advisories": {}
 }

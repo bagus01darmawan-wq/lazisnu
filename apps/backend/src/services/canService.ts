@@ -1,19 +1,35 @@
 import { db } from '../config/database';
 import * as schema from '../database/schema';
-import { eq, and, inArray, desc, or, ilike, sql } from 'drizzle-orm';
+import { eq, and, inArray, desc, ne, or, ilike, sql, type SQL } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
 import { AppError } from '../utils/AppError';
 import { Errors } from '../utils/errorCatalog';
 import { getRoleScope } from '../utils/role-scope';
 import { JWTPayload } from '../middleware/auth';
-import { isTransitionAllowed, isTrackedForCondition, ASSIGNABLE_CONDITIONS } from './conditionRules';
+import { isTransitionAllowed } from './conditionRules';
 import type { CanConditionValue } from './conditionRules';
 import { buildDraftLockError, type DraftLockInfo } from './canDraftLock';
+import { syncActiveAssignmentsForCan } from './assignmentLifecycleService';
+import { currentOperationalPeriod } from '../utils/operationalTimeZone';
+import {
+  CAN_STATE_SOURCE,
+  deleteCanStateHistory,
+  insertCanCreatedEvent,
+  lockCanRow,
+  recordCanStateChange,
+} from './canStateHistory';
+import {
+  applyStatusChange,
+  deriveIsActive,
+  deriveLegacyCondition,
+  resolveStateInput,
+  type CanState,
+} from './canState';
 
 export interface CreateCanInput {
   branch_id?: string | null;
   owner_name: string;
   owner_whatsapp?: string | null;
-  owner_phone?: string | null;
   owner_address?: string | null;
   dukuh_id?: string | null;
   rt?: string | null;
@@ -27,7 +43,6 @@ export interface UpdateCanInput {
   branch_id?: string | null;
   owner_name?: string | null;
   owner_whatsapp?: string | null;
-  owner_phone?: string | null;
   owner_address?: string | null;
   dukuh_id?: string | null;
   rt?: string | null;
@@ -40,8 +55,15 @@ export interface UpdateCanInput {
    * sehingga tidak mungkin terbentuk `is_active = false` dengan kondisi selain DIKEMBALIKAN.
    */
   condition?: CanConditionValue | null;
+  /** Dimensi status lifecycle baru (2026-11-13). */
+  lifecycle_status?: 'AKTIF' | 'NON_AKTIF' | 'DIKEMBALIKAN' | null;
+  /** Dimensi kondisi fisik baru (2026-11-13). */
+  physical_condition?: 'BAIK' | 'RUSAK' | 'HILANG' | null;
   /** Kode alasan baku untuk transisi kondisi (lihat conditionRules). */
   condition_reason_code?: string | null;
+  /** Periode tugas eksplisit untuk rekap perubahan (bukan bulan tindakan). */
+  period_year?: number | null;
+  period_month?: number | null;
   /** @deprecated Alias lama. `false` dipetakan ke DIKEMBALIKAN, `true` dipetakan ke AKTIF. */
   is_active?: boolean | null;
 }
@@ -77,7 +99,7 @@ export async function assertCanAccess(
 }
 
 export async function getCans(
-  params: { page: number; limit: number; offset: number; search?: string; status?: string; branch_id?: string; dukuh_id?: string },
+  params: { page: number; limit: number; offset: number; search?: string; status?: string; branch_id?: string; dukuh_id?: string; period?: { year: number; month: number } },
   ctx: AccessContext
 ) {
   const searchCondition = params.search ? or(
@@ -96,9 +118,9 @@ export async function getCans(
     searchCondition,
   ];
 
-  const now = new Date();
-  const currentYear = now.getFullYear();
-  const currentMonth = now.getMonth() + 1;
+  const currentPeriod = params.period ?? currentOperationalPeriod();
+  const currentYear = currentPeriod.year;
+  const currentMonth = currentPeriod.month;
 
   // Filter kondisi bisnis — memakai `condition`, bukan `is_active`.
   // Alias lama dipertahankan agar UI lama tidak putus:
@@ -114,9 +136,9 @@ export async function getCans(
   ) {
     conditions.push(eq(schema.cans.condition, params.status as CanConditionValue));
   } else if (params.status === 'ASSIGNED') {
-    // Masih dilacak + menerima tugas periode berjalan.
-    conditions.push(inArray(schema.cans.condition, ASSIGNABLE_CONDITIONS as CanConditionValue[]));
+    // Masih dilacak (Aktif/Masa jeda) + menerima tugas periode berjalan.
     conditions.push(eq(schema.cans.isActive, true));
+    conditions.push(ne(schema.cans.condition, 'DIKEMBALIKAN'));
 
     const assignedSubquery = db
       .select({ id: schema.assignments.canId })
@@ -131,8 +153,8 @@ export async function getCans(
 
     conditions.push(inArray(schema.cans.id, assignedSubquery));
   } else if (params.status === 'COMPLETED') {
-    conditions.push(inArray(schema.cans.condition, ASSIGNABLE_CONDITIONS as CanConditionValue[]));
     conditions.push(eq(schema.cans.isActive, true));
+    conditions.push(ne(schema.cans.condition, 'DIKEMBALIKAN'));
 
     const completedSubquery = db
       .select({ id: schema.assignments.canId })
@@ -147,8 +169,8 @@ export async function getCans(
 
     conditions.push(inArray(schema.cans.id, completedSubquery));
   } else if (params.status === 'ACTIVE') {
-    conditions.push(inArray(schema.cans.condition, ASSIGNABLE_CONDITIONS as CanConditionValue[]));
     conditions.push(eq(schema.cans.isActive, true));
+    conditions.push(ne(schema.cans.condition, 'DIKEMBALIKAN'));
 
     const assignedSubquery = db
       .select({ id: schema.assignments.canId })
@@ -225,25 +247,42 @@ export async function createCan(body: CreateCanInput, ctx: AccessContext) {
     if (dukuhRecord) dukuhName = dukuhRecord.name;
   }
 
-  const inserted = await db.insert(schema.cans).values({
-    branchId: branchId,
-    dukuhId: (body.dukuh_id && body.dukuh_id !== '') ? body.dukuh_id : null,
-    qrCode: qrCode.substring(0, 50),
-    ownerName: body.owner_name.substring(0, 100),
-    ownerPhone: (body.owner_whatsapp || body.owner_phone || '').substring(0, 20),
-    ownerWhatsapp: (body.owner_whatsapp || body.owner_phone || '0000000000').substring(0, 20),
-    ownerAddress: body.owner_address,
-    rt: (body.rt || '').substring(0, 10),
-    rw: (body.rw || '').substring(0, 10),
-    dukuh: dukuhName || null,
-    latitude: (body.latitude !== undefined && body.latitude !== null) ? body.latitude.toString() : null,
-    longitude: (body.longitude !== undefined && body.longitude !== null) ? body.longitude.toString() : null,
-    // Kaleng baru selalu mulai sebagai AKTIF (tidak ada input yang boleh mengubahnya).
-    condition: 'AKTIF',
-    isActive: true,
-  }).returning();
+  const ownerNumber = body.owner_whatsapp || '0000000000';
+  const inserted = await db.transaction(async (tx) => {
+    const [row] = await tx.insert(schema.cans).values({
+      branchId: branchId,
+      dukuhId: (body.dukuh_id && body.dukuh_id !== '') ? body.dukuh_id : null,
+      qrCode: qrCode.substring(0, 50),
+      ownerName: body.owner_name.substring(0, 100),
+      ownerWhatsapp: ownerNumber.substring(0, 20),
+      ownerAddress: body.owner_address,
+      rt: (body.rt || '').substring(0, 10),
+      rw: (body.rw || '').substring(0, 10),
+      dukuh: dukuhName || null,
+      latitude: (body.latitude !== undefined && body.latitude !== null) ? body.latitude.toString() : null,
+      longitude: (body.longitude !== undefined && body.longitude !== null) ? body.longitude.toString() : null,
+      // Kaleng baru selalu mulai sebagai AKTIF + BAIK (tidak ada input yang boleh mengubahnya).
+      condition: 'AKTIF',
+      isActive: true,
+      lifecycleStatus: 'AKTIF',
+      physicalCondition: 'BAIK',
+      physicalConditionSource: 'OBSERVED',
+    }).returning();
 
-  return inserted[0];
+    await insertCanCreatedEvent(tx, {
+      id: row.id,
+      branchId: row.branchId,
+      createdAt: row.createdAt,
+      lifecycleStatus: row.lifecycleStatus,
+      physicalCondition: row.physicalCondition,
+      physicalConditionSource: row.physicalConditionSource ?? 'OBSERVED',
+      canVersion: row.canVersion,
+    }, ctx.userId ?? null);
+
+    return row;
+  });
+
+  return inserted;
 }
 
 export async function getCanDetail(canId: string, ctx: AccessContext) {
@@ -279,87 +318,133 @@ export async function getCanDetail(canId: string, ctx: AccessContext) {
 }
 
 export async function updateCan(canId: string, body: UpdateCanInput, ctx: AccessContext) {
-  const existing = await db.query.cans.findFirst({ where: eq(schema.cans.id, canId) });
-  if (!existing) throw Errors.COLLECTION_NOT_FOUND('Kaleng tidak ditemukan');
-
-  await checkAccess(ctx, existing, 'Kaleng bukan milik ranting/kecamatan Anda');
-
-  // Branch move: hanya ADMIN_KECAMATAN yang boleh pindah ranting dalam satu kecamatan.
-  // Nilai '' dari preprocess zod sudah menjadi undefined, null/undefined berarti tidak pindah.
-  const requestedBranchId = (typeof body.branch_id === 'string' && body.branch_id !== '')
-    ? body.branch_id
-    : undefined;
-  let newBranchId = existing.branchId;
-  const isBranchMove = requestedBranchId !== undefined && requestedBranchId !== existing.branchId;
-  if (isBranchMove) {
-    if (ctx.role === 'ADMIN_RANTING') {
-      throw Errors.FORBIDDEN('Ranting tidak dapat memindahkan kaleng ke ranting lain');
+  const hasPeriodYear = body.period_year !== undefined && body.period_year !== null;
+  const hasPeriodMonth = body.period_month !== undefined && body.period_month !== null;
+  if (hasPeriodYear !== hasPeriodMonth) {
+    throw Errors.VALIDATION_ERROR('period_year dan period_month harus diisi bersamaan');
+  }
+  if (hasPeriodYear && hasPeriodMonth) {
+    if (!Number.isInteger(body.period_year) || !Number.isInteger(body.period_month)
+      || (body.period_year as number) < 2020 || (body.period_year as number) > 2100
+      || (body.period_month as number) < 1 || (body.period_month as number) > 12) {
+      throw Errors.VALIDATION_ERROR('Periode tugas tidak valid');
     }
-    const targetBranch = await db.query.branches.findFirst({ where: eq(schema.branches.id, requestedBranchId as string) });
-    if (!targetBranch) throw new AppError('NOT_FOUND', 'Ranting tujuan tidak ditemukan', 404);
-    if (ctx.role === 'ADMIN_KECAMATAN' && targetBranch.districtId !== ctx.districtId) {
-      throw Errors.FORBIDDEN('Ranting tujuan bukan dalam kecamatan Anda');
-    }
-    newBranchId = targetBranch.id;
   }
 
-  let newDukuhName = existing.dukuh;
-  let newDukuhId = existing.dukuhId;
-  if (body.dukuh_id !== undefined) {
-    if (body.dukuh_id === '' || body.dukuh_id === null) {
-      newDukuhId = null;
-      newDukuhName = null;
-    } else {
-      const dukuhRecord = await db.query.dukuhs.findFirst({ where: eq(schema.dukuhs.id, body.dukuh_id as string) });
-      if (!dukuhRecord) throw Errors.VALIDATION_ERROR('Dukuh tidak ditemukan');
-      if (dukuhRecord.branchId !== newBranchId) throw Errors.VALIDATION_ERROR('Dukuh bukan milik ranting tujuan');
-      newDukuhId = dukuhRecord.id;
-      newDukuhName = dukuhRecord.name;
+  return db.transaction(async (tx) => {
+    const existing = await lockCanRow(tx, canId);
+    await checkAccess(ctx, existing, 'Kaleng bukan milik ranting/kecamatan Anda');
+
+    // Ranting ditetapkan saat pembuatan. Klien lama boleh mengirim branch_id
+    // yang sama, tetapi tidak ada role yang boleh memindahkan kaleng lewat edit.
+    const requestedBranchId = (typeof body.branch_id === 'string' && body.branch_id !== '')
+      ? body.branch_id
+      : undefined;
+    if (requestedBranchId !== undefined && requestedBranchId !== existing.branchId) {
+      throw Errors.FORBIDDEN('Ranting kaleng tidak dapat diubah setelah dibuat');
     }
-  } else if (isBranchMove) {
-    // Pindah ranting tanpa dukuh baru: jangan gantung ke dukuh ranting lama.
-    newDukuhId = null;
-    newDukuhName = null;
-  }
+    const newBranchId = existing.branchId;
 
-  // --- Transisi kondisi (menggantikan aksi bisnis berbasis is_active) ---
-  // Alias lama dipetakan, bukan dihapus: `is_active = false` → DIKEMBALIKAN,
-  // `is_active = true` → AKTIF. Tidak ada jalur yang bisa menghasilkan
-  // `is_active = false` dengan kondisi selain DIKEMBALIKAN.
-  const legacyCondition: CanConditionValue | null =
-    body.is_active === undefined || body.is_active === null
-      ? null
-      : (body.is_active ? 'AKTIF' : 'DIKEMBALIKAN');
-  const requestedCondition = (body.condition ?? legacyCondition) as CanConditionValue | null;
+    let newDukuhName = existing.dukuh;
+    let newDukuhId = existing.dukuhId;
+    if (body.dukuh_id !== undefined) {
+      if (body.dukuh_id === '' || body.dukuh_id === null) {
+        newDukuhId = null;
+        newDukuhName = null;
+      } else {
+        const dukuhRecord = await tx.query.dukuhs.findFirst({
+          where: eq(schema.dukuhs.id, body.dukuh_id as string),
+        });
+        if (!dukuhRecord) throw Errors.VALIDATION_ERROR('Dukuh tidak ditemukan');
+        if (dukuhRecord.branchId !== newBranchId) throw Errors.VALIDATION_ERROR('Dukuh bukan milik ranting tujuan');
+        newDukuhId = dukuhRecord.id;
+        newDukuhName = dukuhRecord.name;
+      }
+    }
 
-  let newCondition = existing.condition as CanConditionValue;
-  if (requestedCondition && requestedCondition !== newCondition) {
-    if (!isTransitionAllowed(newCondition, requestedCondition)) {
+    // --- Transisi dua dimensi (status lifecycle + kondisi fisik) ---
+    // Alias lama dipetakan, bukan dihapus: `is_active = false` → DIKEMBALIKAN,
+    // `is_active = true` → AKTIF. Request campuran yang bertentangan ditolak.
+    const legacyCondition: CanConditionValue | null =
+      body.is_active === undefined || body.is_active === null
+        ? null
+        : (body.is_active ? 'AKTIF' : 'DIKEMBALIKAN');
+
+    const currentState: CanState = {
+      lifecycleStatus: existing.lifecycleStatus,
+      physicalCondition: existing.physicalCondition,
+      physicalConditionSource: existing.physicalConditionSource ?? 'OBSERVED',
+    };
+    const resolution = resolveStateInput(
+      {
+        condition: body.condition ?? legacyCondition,
+        lifecycleStatus: body.lifecycle_status,
+        physicalCondition: body.physical_condition,
+      },
+      currentState,
+    );
+    if (!resolution.ok) throw Errors.VALIDATION_ERROR(resolution.message);
+
+    const nextState = resolution.state;
+    const currentLegacy = deriveLegacyCondition(currentState.lifecycleStatus, currentState.physicalCondition);
+    const nextLegacy = deriveLegacyCondition(nextState.lifecycleStatus, nextState.physicalCondition);
+
+    // State machine lama tetap mengikat status/legacy projection. Perubahan
+    // kondisi fisik yang tidak mengubah proyeksi legacy (mis. NON_AKTIF
+    // BAIK→RUSAK) tetap diizinkan karena dua dimensi memang independen.
+    if (nextLegacy !== currentLegacy && !isTransitionAllowed(currentLegacy, nextLegacy)) {
       throw Errors.VALIDATION_ERROR(
-        `Transisi kondisi ${newCondition} → ${requestedCondition} tidak diizinkan`
+        `Transisi kondisi ${currentLegacy} → ${nextLegacy} tidak diizinkan`,
       );
     }
-    newCondition = requestedCondition;
-  }
 
-  const updated = await db.update(schema.cans).set({
-    branchId: newBranchId,
-    ownerName: body.owner_name ?? existing.ownerName,
-    ownerPhone: body.owner_whatsapp || body.owner_phone || existing.ownerPhone,
-    ownerAddress: body.owner_address !== undefined ? body.owner_address : existing.ownerAddress,
-    ownerWhatsapp: body.owner_whatsapp ?? existing.ownerWhatsapp,
-    dukuhId: newDukuhId,
-    dukuh: newDukuhName,
-    rt: body.rt !== undefined ? body.rt : existing.rt,
-    rw: body.rw !== undefined ? body.rw : existing.rw,
-    latitude: body.latitude !== undefined ? (body.latitude ? String(body.latitude) : null) : existing.latitude,
-    longitude: body.longitude !== undefined ? (body.longitude ? String(body.longitude) : null) : existing.longitude,
-    locationNotes: body.location_notes !== undefined ? body.location_notes : existing.locationNotes,
-    condition: newCondition,
-    isActive: isTrackedForCondition(newCondition),
-  }).where(eq(schema.cans.id, canId)).returning();
+    const ownerNumber = body.owner_whatsapp || undefined;
+    const now = new Date();
+    const [updated] = await tx.update(schema.cans).set({
+      branchId: newBranchId,
+      ownerName: body.owner_name ?? existing.ownerName,
+      ownerAddress: body.owner_address !== undefined ? body.owner_address : existing.ownerAddress,
+      ownerWhatsapp: ownerNumber ?? existing.ownerWhatsapp,
+      dukuhId: newDukuhId,
+      dukuh: newDukuhName,
+      rt: body.rt !== undefined ? body.rt : existing.rt,
+      rw: body.rw !== undefined ? body.rw : existing.rw,
+      latitude: body.latitude !== undefined ? (body.latitude ? String(body.latitude) : null) : existing.latitude,
+      longitude: body.longitude !== undefined ? (body.longitude ? String(body.longitude) : null) : existing.longitude,
+      locationNotes: body.location_notes !== undefined ? body.location_notes : existing.locationNotes,
+      lifecycleStatus: nextState.lifecycleStatus,
+      physicalCondition: nextState.physicalCondition,
+      physicalConditionSource: nextState.physicalConditionSource,
+      condition: nextLegacy,
+      isActive: deriveIsActive(nextState.lifecycleStatus),
+      updatedAt: now,
+    }).where(eq(schema.cans.id, canId)).returning();
 
-  return { can: updated[0], oldData: existing };
+    const stateSourceId = randomUUID();
+    await recordCanStateChange(tx, {
+      canId,
+      before: { ...currentState, branchId: existing.branchId },
+      after: { ...nextState, branchId: newBranchId },
+      effectiveAt: now,
+      sourceType: CAN_STATE_SOURCE.ADMIN_UPDATE,
+      sourceId: stateSourceId,
+      actorId: ctx.userId ?? null,
+      reasonCode: body.condition_reason_code ?? null,
+      periodYear: hasPeriodYear ? body.period_year : null,
+      periodMonth: hasPeriodMonth ? body.period_month : null,
+    });
+
+    if (nextLegacy !== currentLegacy) {
+      await syncActiveAssignmentsForCan(tx, canId, nextLegacy, now, {
+        outcome: 'DIKEMBALIKAN_ADMIN',
+        sourceId: stateSourceId,
+        closedBy: ctx.userId ?? null,
+        reasonCode: body.condition_reason_code ?? null,
+      });
+    }
+
+    return { can: updated, oldData: existing };
+  });
 }
 
 /**
@@ -386,44 +471,114 @@ async function findDraftLocks(canIds: string[]): Promise<DraftLockInfo[]> {
   return rows;
 }
 
-export async function deleteCan(canId: string, permanent: boolean, ctx: AccessContext) {
-  const existing = await db.query.cans.findFirst({ where: eq(schema.cans.id, canId) });
-  if (!existing) throw Errors.COLLECTION_NOT_FOUND('Kaleng tidak ditemukan');
+export interface TaskPeriodAttribution {
+  periodYear: number | null;
+  periodMonth: number | null;
+}
 
-  await checkAccess(ctx, existing, 'Kaleng bukan milik ranting/kecamatan Anda');
-
-  if (permanent) {
-    // Sumber kebenaran = baris `collections`, BUKAN kolom cache
-    // `cans.collection_count`. Cache itu hanya bertambah di jalur submit
-    // tertentu, jadi bisa meleset; salah hitung di sini berarti menghapus
-    // riwayat uang yang sebenarnya ada.
-    const hasCollectionHistory = await db
-      .select({ id: schema.collections.id })
-      .from(schema.collections)
-      .where(eq(schema.collections.canId, canId))
-      .limit(1);
-    if (hasCollectionHistory.length > 0) {
-      throw new AppError('HAS_COLLECTION_HISTORY', 'Kaleng dengan riwayat penjemputan tidak dapat dihapus permanen. Gunakan penandaan dikembalikan.', 409);
-    }
-    // Guard draft: tanpa ini Postgres tetap menolak (FK `period_draft_items`),
-    // tetapi pesannya tidak bisa menyebut periode maupun membedakan draft yang
-    // masih boleh diedit dari yang sudah disetujui.
-    const draftError = buildDraftLockError(await findDraftLocks([canId]));
-    if (draftError) throw draftError;
-    await db.delete(schema.cans).where(eq(schema.cans.id, canId));
-    return { deleted: true, oldData: existing };
+/**
+ * Normalisasi atribusi periode tugas dari input HTTP. Tidak ada periode yang
+ * disimpulkan dari tanggal tindakan — kosong berarti tidak teratribusi.
+ */
+export function normalizeTaskPeriodAttribution(
+  yearRaw: unknown,
+  monthRaw: unknown,
+): TaskPeriodAttribution | null {
+  const empty = (v: unknown) => v === undefined || v === null || v === '';
+  if (empty(yearRaw) && empty(monthRaw)) return null;
+  if (empty(yearRaw) || empty(monthRaw)) {
+    throw Errors.VALIDATION_ERROR('period_year dan period_month harus diisi bersamaan');
   }
+  const year = Number(yearRaw);
+  const month = Number(monthRaw);
+  if (!Number.isInteger(year) || year < 2020 || year > 2100
+    || !Number.isInteger(month) || month < 1 || month > 12) {
+    throw Errors.VALIDATION_ERROR('Periode tugas tidak valid');
+  }
+  return { periodYear: year, periodMonth: month };
+}
 
-  // Soft delete = penarikan kaleng. Harus menjadi transisi eksplisit menuju
-  // DIKEMBALIKAN, bukan sekadar `is_active = false` tanpa kondisi.
-  await db.update(schema.cans)
-    .set({ isActive: false, condition: 'DIKEMBALIKAN', updatedAt: new Date() })
-    .where(eq(schema.cans.id, canId));
-  return {
-    deleted: false,
-    oldData: existing,
-    newData: { ...existing, isActive: false, condition: 'DIKEMBALIKAN' as CanConditionValue },
-  };
+export async function deleteCan(
+  canId: string,
+  permanent: boolean,
+  ctx: AccessContext,
+  attribution: TaskPeriodAttribution | null = null,
+) {
+  return db.transaction(async (tx) => {
+    const existing = await lockCanRow(tx, canId);
+    await checkAccess(ctx, existing, 'Kaleng bukan milik ranting/kecamatan Anda');
+
+    if (permanent) {
+      // Sumber kebenaran = baris `collections`, BUKAN kolom cache
+      // `cans.collection_count`. Cache itu hanya bertambah di jalur submit
+      // tertentu, jadi bisa meleset; salah hitung di sini berarti menghapus
+      // riwayat uang yang sebenarnya ada.
+      const hasCollectionHistory = await tx
+        .select({ id: schema.collections.id })
+        .from(schema.collections)
+        .where(eq(schema.collections.canId, canId))
+        .limit(1);
+      if (hasCollectionHistory.length > 0) {
+        throw new AppError('HAS_COLLECTION_HISTORY', 'Kaleng dengan riwayat penjemputan tidak dapat dihapus permanen. Gunakan penandaan dikembalikan.', 409);
+      }
+      // Guard draft: tanpa ini Postgres tetap menolak (FK `period_draft_items`),
+      // tetapi pesannya tidak bisa menyebut periode maupun membedakan draft yang
+      // masih boleh diedit dari yang sudah disetujui.
+      const draftError = buildDraftLockError(await findDraftLocks([canId]));
+      if (draftError) throw draftError;
+      // Keputusan eksplisit: ledger ikut dihapus hanya untuk penghapusan
+      // permanen yang sudah lolos guard (FK RESTRICT mencegah orphan diam-diam).
+      await deleteCanStateHistory(tx, [canId]);
+      await tx.delete(schema.cans).where(eq(schema.cans.id, canId));
+      return { deleted: true, oldData: existing };
+    }
+
+    // Soft delete = penarikan kaleng. Status menjadi DIKEMBALIKAN; kondisi fisik
+    // terakhir dipertahankan sebagai dimensi independen.
+    const now = new Date();
+    const currentState: CanState = {
+      lifecycleStatus: existing.lifecycleStatus,
+      physicalCondition: existing.physicalCondition,
+      physicalConditionSource: existing.physicalConditionSource ?? 'OBSERVED',
+    };
+    const nextState = applyStatusChange(currentState, 'DIKEMBALIKAN');
+
+    await tx.update(schema.cans)
+      .set({
+        isActive: false,
+        condition: 'DIKEMBALIKAN',
+        lifecycleStatus: nextState.lifecycleStatus,
+        physicalCondition: nextState.physicalCondition,
+        physicalConditionSource: nextState.physicalConditionSource,
+        updatedAt: now,
+      })
+      .where(eq(schema.cans.id, canId));
+
+    const stateSourceId = randomUUID();
+    await recordCanStateChange(tx, {
+      canId,
+      before: { ...currentState, branchId: existing.branchId },
+      after: { ...nextState, branchId: existing.branchId },
+      effectiveAt: now,
+      sourceType: CAN_STATE_SOURCE.ADMIN_DELETE,
+      sourceId: stateSourceId,
+      actorId: ctx.userId ?? null,
+      periodYear: attribution?.periodYear ?? null,
+      periodMonth: attribution?.periodMonth ?? null,
+    });
+
+    await syncActiveAssignmentsForCan(tx, canId, 'DIKEMBALIKAN', now, {
+      outcome: 'DIKEMBALIKAN_ADMIN',
+      sourceId: stateSourceId,
+      closedBy: ctx.userId ?? null,
+      reasonCode: 'ADMIN_RETURN',
+    });
+    return {
+      deleted: false,
+      oldData: existing,
+      newData: { ...existing, isActive: false, condition: 'DIKEMBALIKAN' as CanConditionValue },
+    };
+  });
 }
 
 export async function createBulkCans(branch_id: string, items: any[], ctx: AccessContext) {
@@ -456,7 +611,6 @@ export async function createBulkCans(branch_id: string, items: any[], ctx: Acces
       qrCode: qrCode.substring(0, 50),
       ownerName: (item.owner_name || 'Tanpa Nama').substring(0, 100),
       ownerWhatsapp: (item.owner_whatsapp || '0000000000').toString().substring(0, 20),
-      ownerPhone: (item.owner_whatsapp || '').toString().substring(0, 20),
       rt: (item.rt || '').toString().substring(0, 10),
       rw: (item.rw || '').toString().substring(0, 10),
       ownerAddress: '',
@@ -466,11 +620,30 @@ export async function createBulkCans(branch_id: string, items: any[], ctx: Acces
     };
   });
 
-  const inserted = await db.insert(schema.cans).values(toInsert).returning();
+  const inserted = await db.transaction(async (tx) => {
+    const rows = await tx.insert(schema.cans).values(toInsert).returning();
+    for (const row of rows) {
+      await insertCanCreatedEvent(tx, {
+        id: row.id,
+        branchId: row.branchId,
+        createdAt: row.createdAt,
+        lifecycleStatus: row.lifecycleStatus,
+        physicalCondition: row.physicalCondition,
+        physicalConditionSource: row.physicalConditionSource ?? 'OBSERVED',
+        canVersion: row.canVersion,
+      }, ctx.userId ?? null);
+    }
+    return rows;
+  });
   return inserted;
 }
 
-export async function deleteBulkCans(ids: string[], permanent: boolean, ctx: AccessContext) {
+export async function deleteBulkCans(
+  ids: string[],
+  permanent: boolean,
+  ctx: AccessContext,
+  attribution: TaskPeriodAttribution | null = null,
+) {
   if (permanent) {
     // Sama seperti hapus tunggal: hitung baris `collections` yang benar-benar
     // ada, jangan percaya kolom cache `collection_count`.
@@ -491,42 +664,79 @@ export async function deleteBulkCans(ids: string[], permanent: boolean, ctx: Acc
     if (draftError) throw draftError;
   }
 
-  if (ctx.role === 'ADMIN_RANTING' && ctx.branchId) {
-    if (permanent) {
-      await db.delete(schema.cans)
-        .where(and(inArray(schema.cans.id, ids), eq(schema.cans.branchId, ctx.branchId)));
-    } else {
-      await db.update(schema.cans)
-        .set({ isActive: false, condition: 'DIKEMBALIKAN', updatedAt: new Date() })
-        .where(and(inArray(schema.cans.id, ids), eq(schema.cans.branchId, ctx.branchId)));
-    }
-  } else if (ctx.role === 'ADMIN_KECAMATAN' && ctx.districtId) {
-    const branchIds = (await db.select({ id: schema.branches.id })
-      .from(schema.branches)
-      .where(eq(schema.branches.districtId, ctx.districtId)))
-      .map(b => b.id);
+  return db.transaction(async (tx) => {
+    let scope: SQL | undefined;
 
-    if (branchIds.length > 0) {
-      if (permanent) {
-        await db.delete(schema.cans)
-          .where(and(inArray(schema.cans.id, ids), inArray(schema.cans.branchId, branchIds)));
-      } else {
-        await db.update(schema.cans)
-          .set({ isActive: false, condition: 'DIKEMBALIKAN', updatedAt: new Date() })
-          .where(and(inArray(schema.cans.id, ids), inArray(schema.cans.branchId, branchIds)));
-      }
+    if (ctx.role === 'ADMIN_RANTING' && ctx.branchId) {
+      scope = eq(schema.cans.branchId, ctx.branchId);
+    } else if (ctx.role === 'ADMIN_KECAMATAN' && ctx.districtId) {
+      const branchIds = (await tx.select({ id: schema.branches.id })
+        .from(schema.branches)
+        .where(eq(schema.branches.districtId, ctx.districtId)))
+        .map((b) => b.id);
+      if (branchIds.length === 0) return { deleted: ids.length };
+      scope = inArray(schema.cans.branchId, branchIds);
+    } else if (ctx.role === 'ADMIN_KECAMATAN' || ctx.role === 'ADMIN_RANTING') {
+      throw Errors.FORBIDDEN('Tidak memiliki akses untuk menghapus data ini');
     }
-  } else if (ctx.role === 'ADMIN_KECAMATAN' || ctx.role === 'ADMIN_RANTING') {
-    throw Errors.FORBIDDEN('Tidak memiliki akses untuk menghapus data ini');
-  } else {
-    if (permanent) {
-      await db.delete(schema.cans).where(inArray(schema.cans.id, ids));
-    } else {
-      await db.update(schema.cans)
-        .set({ isActive: false, condition: 'DIKEMBALIKAN', updatedAt: new Date() })
-        .where(inArray(schema.cans.id, ids));
-    }
-  }
 
-  return { deleted: ids.length };
+    const rows = await tx.select()
+      .from(schema.cans)
+      .where(and(inArray(schema.cans.id, ids), scope))
+      .for('update');
+    if (rows.length === 0) return { deleted: ids.length };
+
+    const allowedIds = rows.map((row) => row.id);
+
+    if (permanent) {
+      // Ledger ikut dihapus eksplisit setelah guard lolos (FK CASCADE juga
+      // menjamin tidak ada baris orphan).
+      await deleteCanStateHistory(tx, allowedIds);
+      await tx.delete(schema.cans).where(inArray(schema.cans.id, allowedIds));
+      return { deleted: ids.length };
+    }
+
+    const now = new Date();
+    for (const row of rows) {
+      const currentState: CanState = {
+        lifecycleStatus: row.lifecycleStatus,
+        physicalCondition: row.physicalCondition,
+        physicalConditionSource: row.physicalConditionSource ?? 'OBSERVED',
+      };
+      const nextState = applyStatusChange(currentState, 'DIKEMBALIKAN');
+
+      await tx.update(schema.cans)
+        .set({
+          isActive: false,
+          condition: 'DIKEMBALIKAN',
+          lifecycleStatus: nextState.lifecycleStatus,
+          physicalCondition: nextState.physicalCondition,
+          physicalConditionSource: nextState.physicalConditionSource,
+          updatedAt: now,
+        })
+        .where(eq(schema.cans.id, row.id));
+
+      const stateSourceId = randomUUID();
+      await recordCanStateChange(tx, {
+        canId: row.id,
+        before: { ...currentState, branchId: row.branchId },
+        after: { ...nextState, branchId: row.branchId },
+        effectiveAt: now,
+        sourceType: CAN_STATE_SOURCE.ADMIN_DELETE,
+        sourceId: stateSourceId,
+        actorId: ctx.userId ?? null,
+        periodYear: attribution?.periodYear ?? null,
+        periodMonth: attribution?.periodMonth ?? null,
+      });
+
+      await syncActiveAssignmentsForCan(tx, row.id, 'DIKEMBALIKAN', now, {
+        outcome: 'DIKEMBALIKAN_ADMIN',
+        sourceId: stateSourceId,
+        closedBy: ctx.userId ?? null,
+        reasonCode: 'ADMIN_RETURN',
+      });
+    }
+
+    return { deleted: ids.length };
+  });
 }

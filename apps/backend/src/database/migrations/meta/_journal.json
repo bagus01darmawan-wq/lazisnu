@@ -127,6 +127,125 @@
       "when": 1793120276632,
       "tag": "0017_period_draft_items_can_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1794200000000,
+      "tag": "0018_assignment_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1794410242168,
+      "tag": "0019_can_visit_task_period",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1794500000000,
+      "tag": "0020_can_state_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1794700800000,
+      "tag": "0021_can_state_history_task_period",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1794900000000,
+      "tag": "0022_correction_operation_id",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1795000000000,
+      "tag": "0023_can_visit_operation_id",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795100000000,
+      "tag": "0024_collection_offline_payload_hash",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796263000000,
+      "tag": "0025_whatsapp_gateway_receipts",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796678803495,
+      "tag": "0026_gw05_corrected_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796732975855,
+      "tag": "0027_gw06_recipient_snapshot",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796795000000,
+      "tag": "0028_gw11_delivery_context",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796923865423,
+      "tag": "0030_gw19_drop_owner_phone",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796927231000,
+      "tag": "0031_gw18_unique_fcm_token",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796927232000,
+      "tag": "0032_unify_period_tasks",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796927233000,
+      "tag": "0033_result_provenance_and_admin_closure",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796927234000,
+      "tag": "0034_source_visit_versioning",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796927235000,
+      "tag": "0035_collection_needs_review",
+      "breakpoints": true
     }
   ]
 }

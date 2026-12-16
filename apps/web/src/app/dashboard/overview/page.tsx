@@ -221,7 +221,7 @@ export default function OverviewPage() {
 
       <PerolehanHero
         nominal={data.summary.collectionNominal}
-        collected={data.summary.successfulCollections}
+        filled={data.productivity.filled}
       />
 
       <BranchComparisonList
@@ -248,11 +248,7 @@ export default function OverviewPage() {
           branchId={branchId || undefined}
           scopeLabel={data.scope.branchName ? `Ranting ${data.scope.branchName}` : 'Seluruh ranting kecamatan'}
         />
-        <ConditionBreakdown
-          breakdown={data.conditionBreakdown}
-          newCans={data.summary.newCans}
-          withdrawn={data.summary.withdrawn}
-        />
+        <ConditionBreakdown changes={data.canStateChangesByTaskPeriod} />
       </div>
     </div>
   );

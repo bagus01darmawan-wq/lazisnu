@@ -123,6 +123,7 @@ describe('C1-T12 akseptansi tutup (§2.2 + celah §12)', () => {
     oktAsg = oa.id;
     await db.transaction(async (tx) => submitCollection(tx as never, {
       assignmentId: septAsg, canId: can1, officerId: off1, nominal: 50000, collectedAt: new Date(2026, 9, 5, 10, 0, 0),
+      recordObservation: false,
     }, new Date(2026, 9, 5, 10, 0, 0)));
     const [canB] = await db.insert(schema.cans).values({ branchId: bR1, ownerName: 'Owner T12-B', ownerWhatsapp: '084000000900', qrCode: 'TEST-QR-T12-C2' }).returning();
     can2 = canB.id;

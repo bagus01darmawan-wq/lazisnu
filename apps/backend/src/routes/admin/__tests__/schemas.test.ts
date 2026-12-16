@@ -1,4 +1,4 @@
-import { createCanSchema, createAssignmentSchema } from '../schemas';
+import { createCanSchema, updateCanSchema, createAssignmentSchema, createOfficerSchema } from '../schemas';
 
 describe('createCanSchema', () => {
   const validBody = {
@@ -24,6 +24,15 @@ describe('createCanSchema', () => {
       location_notes: 'Dekat masjid',
     });
     expect(result.success).toBe(true);
+  });
+
+  it('menolak nama field nomor lama saat membuat atau mengubah profil', () => {
+    expect(() => createCanSchema.parse({ ...validBody, owner_phone: '081234567890' }))
+      .toThrow('Gunakan owner_whatsapp');
+    expect(() => updateCanSchema.parse({ owner_phone: '081234567890' }))
+      .toThrow('Gunakan owner_whatsapp');
+    expect(updateCanSchema.parse({ owner_whatsapp: '081234567890' }))
+      .toMatchObject({ owner_whatsapp: '081234567890' });
   });
 
   it('menormalisasi owner_address kosong menjadi string kosong', () => {
@@ -91,6 +100,56 @@ describe('createCanSchema', () => {
     const result = createCanSchema.safeParse({
       ...validBody,
       branch_id: 'not-uuid',
+    });
+    expect(result.success).toBe(false);
+  });
+});
+
+describe('createOfficerSchema', () => {
+  const validBody = {
+    full_name: 'Petugas Baru',
+    phone: '081234567890',
+  };
+
+  it('menerima body minimal tanpa dukuh_id', () => {
+    const result = createOfficerSchema.safeParse(validBody);
+    expect(result.success).toBe(true);
+  });
+
+  it('menerima dukuh_id UUID', () => {
+    const result = createOfficerSchema.safeParse({
+      ...validBody,
+      dukuh_id: '00000000-0000-4000-8000-000000000002',
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('menerima dukuh_id kosong (di-preprocess jadi undefined)', () => {
+    const result = createOfficerSchema.safeParse({
+      ...validBody,
+      dukuh_id: '',
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.dukuh_id).toBeUndefined();
+    }
+  });
+
+  it('menerima dukuh_id null untuk melepas pemetaan', () => {
+    const result = createOfficerSchema.safeParse({
+      ...validBody,
+      dukuh_id: null,
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.dukuh_id).toBeNull();
+    }
+  });
+
+  it('menolak dukuh_id bukan UUID', () => {
+    const result = createOfficerSchema.safeParse({
+      ...validBody,
+      dukuh_id: 'not-uuid',
     });
     expect(result.success).toBe(false);
   });

@@ -16,6 +16,7 @@ import {
   evaluateEmptyStreakForScope,
   rejectConditionProposal,
 } from '../../services/conditionProposalService';
+import { normalizeTaskPeriodAttribution } from '../../services/canService';
 
 const rantingOrKec = { preHandler: [authorize('ADMIN_RANTING', 'ADMIN_KECAMATAN')] };
 
@@ -148,14 +149,31 @@ export async function canProposalsRoutes(fastify: FastifyInstance) {
     try {
       const user = request.currentUser!;
       const { id } = request.params as { id: string };
-      const body = z.object({ reason_note: z.string().max(500).optional().nullable() })
-        .parse(request.body ?? {});
+      const body = z.object({
+        reason_note: z.string().max(500).optional().nullable(),
+        /** Periode tugas eksplisit; tanpa ini perubahan tidak ikut rekap. */
+        period_year: z.number().int().min(2020).max(2100).optional().nullable(),
+        period_month: z.number().int().min(1).max(12).optional().nullable(),
+        /** Wajib true bila usulan mengubah status menjadi Nonaktif. */
+        physical_returned: z.boolean().optional(),
+      }).parse(request.body ?? {});
 
-      const result = await approveConditionProposal(id, user, body.reason_note ?? null);
+      const attribution = normalizeTaskPeriodAttribution(body.period_year, body.period_month);
+      const result = await approveConditionProposal(
+        id,
+        user,
+        body.reason_note ?? null,
+        attribution,
+        body.physical_returned === true,
+      );
 
       request.auditContext = {
         oldData: { proposal_id: id, condition: result.from_condition },
-        newData: { proposal_id: id, condition: result.to_condition },
+        newData: {
+          proposal_id: id,
+          condition: result.to_condition,
+          physical_returned: body.physical_returned === true,
+        },
       };
       return sendSuccess(reply, { ...result, condition_label: CONDITION_LABELS[result.to_condition] });
     } catch (error: unknown) {

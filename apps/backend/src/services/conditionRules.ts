@@ -30,7 +30,14 @@ import type { SkipReasonCode, CanVisitPurpose } from '@lazisnu/shared-types';
 /** Kondisi yang masuk cakupan penempatan. HILANG punya cakupan sendiri. */
 export const PLACEMENT_CONDITIONS: CanConditionValue[] = ['AKTIF', 'NON_AKTIF', 'RUSAK'];
 
-/** Kondisi yang boleh menerima tugas penjemputan bulanan. */
+/**
+ * Kondisi yang masih masuk target tugas bulanan. Aktif dan Masa jeda
+ * (NON_AKTIF) sama-sama dijemput; hanya kaleng Nonaktif/DIKEMBALIKAN yang
+ * keluar dari penugasan rutin.
+ */
+export const TASK_ELIGIBLE_CONDITIONS: CanConditionValue[] = ['AKTIF', 'NON_AKTIF', 'RUSAK', 'HILANG'];
+
+/** @deprecated Gunakan TASK_ELIGIBLE_CONDITIONS untuk penugasan. */
 export const ASSIGNABLE_CONDITIONS: CanConditionValue[] = ['AKTIF', 'RUSAK', 'HILANG'];
 
 /** Kondisi yang menunggu keputusan admin ("perlu tindakan"). */
@@ -42,16 +49,16 @@ export const EMPTY_STREAK_THRESHOLD = 6;
 /** Label kondisi untuk UI (bahasa Indonesia, bukan nilai bisnis). */
 export const CONDITION_LABELS: Record<CanConditionValue, string> = {
   AKTIF: 'Aktif',
-  NON_AKTIF: 'Nonaktif',
+  NON_AKTIF: 'Masa jeda',
   RUSAK: 'Rusak',
   HILANG: 'Hilang',
-  DIKEMBALIKAN: 'Dikembalikan',
+  DIKEMBALIKAN: 'Nonaktif',
 };
 
 /** Tindakan yang harus dilakukan admin per kondisi yang perlu tindakan. */
 export const ACTION_LABELS: Record<CanConditionValue, string> = {
   AKTIF: '',
-  NON_AKTIF: 'Kunjungi untuk verifikasi',
+  NON_AKTIF: 'Masih dijemput selama masa jeda',
   RUSAK: 'Ganti unit kaleng',
   HILANG: 'Beri kaleng baru',
   DIKEMBALIKAN: '',
@@ -96,7 +103,11 @@ export function isPlacementCondition(condition: CanConditionValue): boolean {
 }
 
 export function isAssignableCondition(condition: CanConditionValue): boolean {
-  return ASSIGNABLE_CONDITIONS.includes(condition);
+  return TASK_ELIGIBLE_CONDITIONS.includes(condition);
+}
+
+export function isTaskEligibleCondition(condition: CanConditionValue): boolean {
+  return TASK_ELIGIBLE_CONDITIONS.includes(condition);
 }
 
 export function requiresAction(condition: CanConditionValue): boolean {
@@ -135,24 +146,46 @@ export function skipReasonLabel(code: string): string {
  * @param nominalsNewestFirst nominal penjemputan terbaru → terlama
  */
 export function countTrailingEmptyCollections(nominalsNewestFirst: number[]): number {
+  return countTrailingEmptyResults(nominalsNewestFirst.map((nominal) => ({ nominal })));
+}
+
+/**
+ * Seperti countTrailingEmptyCollections, tetapi hasil kosong yang tidak
+ * memenuhi aturan streak (mis. Kosong saat Masa jeda) dilewati — tidak
+ * menambah dan tidak mereset rangkaian enam kosong.
+ */
+export function countTrailingEmptyResults(
+  resultsNewestFirst: Array<{ nominal: number; emptyStreakEligible?: boolean }>,
+): number {
+  return evaluateTrailingEmptyResults(resultsNewestFirst).streak;
+}
+
+export function evaluateTrailingEmptyResults(
+  resultsNewestFirst: Array<{ nominal: number; emptyStreakEligible?: boolean; needsReview?: boolean }>,
+): { streak: number; blockedByReview: boolean } {
   let streak = 0;
-  for (const nominal of nominalsNewestFirst) {
-    if (Number(nominal) > 0) break;
+  for (const result of resultsNewestFirst) {
+    if (result.needsReview) return { streak, blockedByReview: streak < EMPTY_STREAK_THRESHOLD };
+    if (Number(result.nominal) > 0) break;
+    if (result.emptyStreakEligible === false) continue;
     streak += 1;
   }
-  return streak;
+  return { streak, blockedByReview: false };
 }
 
 /**
  * Apakah kondisi ini perlu diusulkan menjadi NON_AKTIF?
- * Hanya berlaku untuk kondisi yang masih dijemput (AKTIF, RUSAK, HILANG).
+ *
+ * Hanya untuk AKTIF. RUSAK/HILANG adalah label kondisi fisik dan tetap
+ * dijemput; mengubahnya menjadi NON_AKTIF akan menghapus tindakan
+ * "ganti unit/beri unit baru" (keputusan produk 2026-11-08).
  */
 export function shouldProposeInactive(
   condition: CanConditionValue,
   emptyStreak: number,
   threshold: number = EMPTY_STREAK_THRESHOLD,
 ): boolean {
-  if (!isAssignableCondition(condition)) return false;
+  if (condition !== 'AKTIF') return false;
   return emptyStreak >= threshold;
 }
 

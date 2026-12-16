@@ -5,7 +5,15 @@ import {correctionQueue} from '../services/offline/corrections';
 import {syncService} from '../services/offline/sync';
 import NetInfo from '@react-native-community/netinfo';
 import {getDeviceInfo} from '../utils/device';
-import {Collection, CanCondition, HistoryItem, SyncStatus} from '@lazisnu/shared-types';
+import {
+  Collection,
+  CanCondition,
+  CanPhysicalConditionValue,
+  HistoryItem,
+  SyncStatus,
+  MAX_OFFICER_CORRECTION_NOMINAL,
+  OFFICER_CORRECTION_NOMINAL_MESSAGE,
+} from '@lazisnu/shared-types';
 import {useTasksStore} from './useTasksStore';
 import {refreshSyncCounts} from './useSyncStore';
 import {useDashboardStore} from './useDashboardStore';
@@ -16,8 +24,8 @@ import {periodKeyOf} from '../utils/format';
 
 let latestCollectionsRequestId = 0;
 
-// Batas nominal per penjemputan kotak infaq
-export const MAX_COLLECTION_NOMINAL = 10_000_000;
+// Batas nominal per penjemputan kotak infaq (konstanta bersama backend/mobile).
+export const MAX_COLLECTION_NOMINAL = MAX_OFFICER_CORRECTION_NOMINAL;
 
 // Tipe jujur untuk data yang disimpan setelah submit (sebelum sync ke server).
 interface SubmittedCollectionDraft {
@@ -28,6 +36,8 @@ interface SubmittedCollectionDraft {
   latitude?: number;
   longitude?: number;
   condition: CanCondition.AKTIF | CanCondition.RUSAK | CanCondition.HILANG;
+  physical_condition: CanPhysicalConditionValue;
+  result_outcome?: 'BERISI' | 'KOSONG';
   offline_id: string;
 }
 
@@ -44,7 +54,10 @@ interface CollectionState {
     latitude?: number;
     longitude?: number;
     condition: CanCondition.AKTIF | CanCondition.RUSAK | CanCondition.HILANG;
+    /** Kondisi fisik eksplisit (kontrak 2026-11-13); default dipetakan dari condition. */
+    physical_condition?: CanPhysicalConditionValue;
     visit_outcome?: 'ISI';
+    result_outcome?: 'BERISI' | 'KOSONG';
     offline_id?: string;
   }) => Promise<{success: boolean; synced: boolean; error?: string}>;
 
@@ -70,6 +83,17 @@ export const useCollectionStore = create<CollectionState>(set => ({
       set({error, isSubmitting: false});
       return {success: false, synced: false, error};
     }
+    const resultOutcome = data.result_outcome ?? (data.nominal > 0 ? 'BERISI' : 'KOSONG');
+    if (resultOutcome === 'BERISI' && data.nominal <= 0) {
+      const error = 'Penjemputan berisi wajib bernominal lebih dari Rp0.';
+      set({error, isSubmitting: false});
+      return {success: false, synced: false, error};
+    }
+    if (resultOutcome === 'KOSONG' && data.nominal > 0) {
+      const error = 'Hasil Kosong tidak boleh membawa nominal.';
+      set({error, isSubmitting: false});
+      return {success: false, synced: false, error};
+    }
     if (data.nominal > MAX_COLLECTION_NOMINAL) {
       const error =
         'Maksimal nominal per penjemputan adalah Rp10.000.000. Hubungi admin untuk penjemputan khusus.';
@@ -78,8 +102,17 @@ export const useCollectionStore = create<CollectionState>(set => ({
     }
 
     const offlineId = data.offline_id || generateOfflineId();
+    const physicalCondition: CanPhysicalConditionValue =
+      data.physical_condition ??
+      (data.condition === CanCondition.RUSAK
+        ? 'RUSAK'
+        : data.condition === CanCondition.HILANG
+          ? 'HILANG'
+          : 'BAIK');
     const preparedData: SubmittedCollectionDraft = {
       ...data,
+      physical_condition: physicalCondition,
+      result_outcome: resultOutcome,
       offline_id: offlineId,
     };
 
@@ -131,7 +164,10 @@ export const useCollectionStore = create<CollectionState>(set => ({
         can: {
           qr_code: task?.qr_code || 'Offline',
           owner_name: task?.owner_name || 'Kaleng Masukan QR',
-          owner_address: task?.owner_address || '-',
+          owner_address: task?.owner_address || '',
+          dukuh_name: task?.dukuh_name,
+          rt: task?.rt,
+          rw: task?.rw,
         },
       };
       useCollectionsStore.getState().addOptimisticCollection(newCollection);
@@ -193,10 +229,22 @@ interface CollectionsHistoryState {
   loadMore: () => Promise<void>;
   hydrateFromCache: () => void;
   addOptimisticCollection: (collection: Collection) => void;
-  updatePendingNominal: (offlineId: string, newNominal: number) => boolean;
+  requestPendingCorrection: (
+    offlineId: string,
+    newNominal: number,
+    reason: string,
+  ) => 'queued' | 'updated' | 'invalid' | 'not-found';
+  updatePendingNominal: (
+    offlineId: string,
+    newNominal: number,
+  ) => 'updated' | 'needs-review' | 'not-found' | 'invalid';
   resubmitCollection: (
     id: string,
     payload: {nominal: number; alasan_resubmit: string; nominal_lama?: number},
+  ) => Promise<{success: boolean; queued?: boolean; error?: string}>;
+  submitVisitCorrection: (
+    visitId: string,
+    payload: {nominal: number; alasan_resubmit: string},
   ) => Promise<{success: boolean; queued?: boolean; error?: string}>;
   retryFailedCollection: (offlineId: string) => Promise<boolean>;
 }
@@ -217,12 +265,18 @@ function mapHistoryToCollection(item: HistoryItem): Collection {
     period: item.period,
     sync_status: item.sync_status,
     condition: item.condition,
+    result_outcome: item.result_outcome,
+    physical_condition: item.physical_condition,
     offline_id: item.offline_id || undefined,
     submit_sequence: item.submit_sequence,
     can: {
       qr_code: item.qr_code,
       owner_name: item.owner_name,
+      owner_whatsapp: item.owner_whatsapp,
       owner_address: item.owner_address,
+      dukuh_name: item.dukuh_name,
+      rt: item.rt,
+      rw: item.rw,
     },
   };
 }
@@ -253,7 +307,11 @@ export function mergeCollectionsWithQueues(
       can: {
         qr_code: task?.qr_code || 'Offline',
         owner_name: task?.owner_name || 'Kaleng Masukan QR',
-        owner_address: task?.owner_address || '-',
+        owner_whatsapp: task?.owner_whatsapp,
+        owner_address: task?.owner_address || '',
+        dukuh_name: task?.dukuh_name,
+        rt: task?.rt,
+        rw: task?.rw,
       },
     };
   };
@@ -474,23 +532,58 @@ export const useCollectionsStore = create<CollectionsHistoryState>((set, get) =>
     set({collections: updated, total: total + 1});
   },
 
-  updatePendingNominal: (offlineId: string, newNominal: number): boolean => {
+  /**
+   * Koreksi untuk item yang payload-nya sudah (mungkin) dikirim: simpan niat
+   * koreksi persisten terikat offline_id; tidak mengubah payload yang terkirim.
+   */
+  requestPendingCorrection: (
+    offlineId: string,
+    newNominal: number,
+    reason: string,
+  ): 'queued' | 'updated' | 'invalid' | 'not-found' => {
     if (
       typeof newNominal !== 'number' ||
       isNaN(newNominal) ||
       newNominal < 0 ||
       newNominal > MAX_COLLECTION_NOMINAL
     ) {
-      return false;
+      return 'invalid' as const;
     }
-    const updated = offlineQueue.updateNominal(offlineId, newNominal);
-    if (updated) {
+    const ok = offlineQueue.requestCorrectionAfterAck(
+      offlineId,
+      newNominal,
+      (reason ?? '').trim() || 'Koreksi petugas',
+    );
+    if (ok) {
+      refreshSyncCounts();
+      return 'queued' as const;
+    }
+    // Tidak ada penanda kirim: coba jalur koreksi lokal sebelum kirim.
+    const localStatus = offlineQueue.updateNominalBeforeSend(offlineId, newNominal);
+    if (localStatus === 'updated') {
+      refreshSyncCounts();
+      return 'updated' as const;
+    }
+    return 'not-found' as const;
+  },
+
+  updatePendingNominal: (offlineId: string, newNominal: number) => {
+    if (
+      typeof newNominal !== 'number' ||
+      isNaN(newNominal) ||
+      newNominal < 0 ||
+      newNominal > MAX_COLLECTION_NOMINAL
+    ) {
+      return 'invalid' as const;
+    }
+    const status = offlineQueue.updateNominalBeforeSend(offlineId, newNominal);
+    if (status === 'updated') {
       const cached = collectionsCache.get();
       const merged = mergeCollectionsWithQueues(cached);
       set({collections: merged, total: merged.length});
       refreshSyncCounts();
     }
-    return updated;
+    return status;
   },
 
   resubmitCollection: async (
@@ -505,31 +598,47 @@ export const useCollectionsStore = create<CollectionsHistoryState>((set, get) =>
     ) {
       return {
         success: false,
-        error: 'Nominal tidak valid atau melebihi batas maksimal Rp10.000.000.',
+        error: OFFICER_CORRECTION_NOMINAL_MESSAGE,
       };
     }
     if (!payload.alasan_resubmit || payload.alasan_resubmit.trim().length < 5) {
       return {success: false, error: 'Jelaskan alasan koreksi minimal 5 karakter.'};
     }
 
+    const operationId = generateOfflineId();
+    // GW-05: satu waktu koreksi per panggilan — dipakai payload online
+    // maupun antrean offline, agar penilaian 24 jam berpangkal pada
+    // saat koreksi benar-benar dicatat petugas.
+    const correctedAt = new Date().toISOString();
+
     // Offline (atau koneksi putus di tengah request): simpan niat koreksi di
     // antrean MMKV — UI sudah menampilkan nominal optimistis via merge overlay,
     // server menerima saat flush online. Collapse otomatis di correctionQueue
     // menjaga satu koreksi terbaru per collection_id.
-    const queueOffline = (): {success: boolean; queued: boolean} => {
+    const queueOffline = (
+      deliveryStarted = false,
+    ): {success: boolean; queued: boolean; error?: string} => {
       const existing = correctionQueue.getLatestByCollectionId(id);
       const nominalLama = existing ? existing.nominal_lama : payload.nominal_lama;
       if (typeof nominalLama !== 'number' || isNaN(nominalLama) || nominalLama < 0) {
         return {success: false, queued: false};
       }
       const result = correctionQueue.enqueue({
+        correction_id: operationId,
+        created_at: correctedAt,
+        delivery_started: deliveryStarted,
         collection_id: id,
         nominal_lama: nominalLama,
         nominal_baru: payload.nominal,
         alasan_resubmit: payload.alasan_resubmit.trim(),
       });
       if (!result.queued) {
-        return {success: false, queued: false};
+        return {
+          success: false,
+          queued: false,
+          error:
+            'Koreksi sebelumnya sedang diproses. Tunggu sinkronisasi selesai sebelum mengoreksi lagi.',
+        };
       }
       const cached = collectionsCache.get();
       const merged = mergeCollectionsWithQueues(cached);
@@ -537,6 +646,10 @@ export const useCollectionsStore = create<CollectionsHistoryState>((set, get) =>
       refreshSyncCounts();
       return {success: true, queued: true};
     };
+
+    if (correctionQueue.getLatestByCollectionId(id)) {
+      return queueOffline();
+    }
 
     const netInfo = await NetInfo.fetch();
     if (!(netInfo.isConnected && netInfo.isInternetReachable)) {
@@ -547,6 +660,8 @@ export const useCollectionsStore = create<CollectionsHistoryState>((set, get) =>
       const response = await collectionService.resubmitCollection(id, {
         nominal: payload.nominal,
         alasan_resubmit: payload.alasan_resubmit.trim(),
+        operation_id: operationId,
+        corrected_at: correctedAt,
       });
 
       if (response.success) {
@@ -554,7 +669,7 @@ export const useCollectionsStore = create<CollectionsHistoryState>((set, get) =>
         return {success: true};
       }
       if (response.error?.code === 'NETWORK_ERROR') {
-        return queueOffline();
+        return queueOffline(true);
       }
       return {success: false, error: response.error?.message || 'Data belum dapat dikoreksi.'};
     } catch (error) {
@@ -562,6 +677,85 @@ export const useCollectionsStore = create<CollectionsHistoryState>((set, get) =>
         error instanceof Error ? error.message : 'Terjadi kesalahan saat mengirim koreksi.';
       return {success: false, error: message};
     }
+  },
+
+  // Koreksi hasil Kosong historis (can_visits) menjadi Berisi. Niat selalu
+  // disimpan dulu sebagai entri target_kind 'visit' di correctionQueue —
+  // restart/ACK hilang tidak boleh menghilangkan niat koreksi (temuan 10).
+  submitVisitCorrection: async (
+    visitId: string,
+    payload: {nominal: number; alasan_resubmit: string},
+  ) => {
+    if (
+      typeof payload.nominal !== 'number' ||
+      !Number.isSafeInteger(payload.nominal) ||
+      payload.nominal < 1 ||
+      payload.nominal > MAX_OFFICER_CORRECTION_NOMINAL
+    ) {
+      return {success: false, error: OFFICER_CORRECTION_NOMINAL_MESSAGE};
+    }
+    if (!payload.alasan_resubmit || payload.alasan_resubmit.trim().length < 5) {
+      return {success: false, error: 'Jelaskan alasan koreksi minimal 5 karakter.'};
+    }
+
+    const operationId = generateOfflineId();
+    const isSessionOnline = async () => {
+      try {
+        const netInfo = await NetInfo.fetch();
+        return Boolean(netInfo.isConnected && netInfo.isInternetReachable);
+      } catch {
+        return false;
+      }
+    };
+    // Koreksi (target sama) sudah ada di antrean — kirim bila online, bukan
+    // mengganti niat yang ada.
+    const existingCorrection = correctionQueue.getLatestByVisitId(visitId);
+    if (existingCorrection) {
+      if (await isSessionOnline()) {
+        await syncService.flushCorrections();
+        refreshSyncCounts();
+        const delivered = !correctionQueue.getLatestByVisitId(visitId);
+        if (delivered) {
+          await get().fetchCollections();
+          return {success: true};
+        }
+        return {success: true, queued: true};
+      }
+      return {success: true, queued: true};
+    }
+    // Selalu persist niat terlebih dahulu — bukan bergantung pada respons.
+    const enqueued = correctionQueue.enqueue({
+      correction_id: operationId,
+      target_kind: 'visit',
+      visit_id: visitId,
+      // Pengisi kompatibilitas untuk pembaca lama: jalur kirim memakai target_kind.
+      collection_id: visitId,
+      nominal_lama: 0,
+      nominal_baru: payload.nominal,
+      alasan_resubmit: payload.alasan_resubmit.trim(),
+    });
+    if (!enqueued.queued) {
+      return {
+        success: false,
+        error:
+          'Koreksi sebelumnya sedang diproses. Tunggu sinkronisasi selesai sebelum mengoreksi lagi.',
+      };
+    }
+
+    const online = await isSessionOnline();
+    if (online) {
+      await syncService.flushCorrections();
+      // Entry yang hilang berarti server mengonfirmasi identitas hasil.
+      const stillQueued = correctionQueue.getLatestByVisitId(visitId);
+      refreshSyncCounts();
+      if (stillQueued) {
+        return {success: true, queued: true};
+      }
+      await get().fetchCollections();
+      return {success: true};
+    }
+    refreshSyncCounts();
+    return {success: true, queued: true};
   },
 
   retryFailedCollection: async (offlineId: string): Promise<boolean> => {

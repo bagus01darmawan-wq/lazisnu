@@ -106,7 +106,7 @@ export function AssignmentCoverage({ summary, loading }: AssignmentCoverageProps
 
       {summary.nonAssignableCans > 0 && (
         <p className="mt-3 text-[10px] font-medium text-[#F4F1EA]/40">
-          {summary.nonAssignableCans} kaleng non-aktif/dikembalikan tidak ikut penugasan.
+          {summary.nonAssignableCans} kaleng Nonaktif (fisik sudah dikembalikan) tidak ikut penugasan.
         </p>
       )}
     </section>

@@ -8,13 +8,12 @@ import {
   Text,
   View,
 } from 'react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {c1Service, type PeriodDraftDto, type StafSummaryDto} from '../services/api';
 import {AppButton} from '../components/ui/AppButton';
 import {AppCard} from '../components/ui/AppCard';
 import {AppHeader} from '../components/ui/AppHeader';
 import {StatusBadge} from '../components/ui/StatusBadge';
-import {Colors, Spacing, Typography} from '../theme';
+import {Colors, ComponentSizes, Spacing, Typography} from '../theme';
 import {getErrorMessage} from '../utils/error';
 import {reminderFor} from '../roles/roleMap';
 import {formatPeriod, periodKeyOf} from '../utils/format';
@@ -26,7 +25,6 @@ import {usePeriodStore} from '../stores';
  * Staf tak bisa FINAL/kunci/ubah nominal — hanya setuju (server menegakkan).
  */
 export const PersetujuanScreen: React.FC = () => {
-  const insets = useSafeAreaInsets();
   const [summary, setSummary] = useState<StafSummaryDto | null>(null);
   const [drafts, setDrafts] = useState<PeriodDraftDto[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -93,7 +91,7 @@ export const PersetujuanScreen: React.FC = () => {
       : null;
 
   return (
-    <View style={[styles.container, {paddingTop: insets.top}]}>
+    <View style={styles.container}>
       <AppHeader title="Persetujuan Tugas" variant="main" />
       <ScrollView
         contentContainerStyle={styles.body}
@@ -157,7 +155,11 @@ export const PersetujuanScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   container: {flex: 1, backgroundColor: Colors.surface.page},
-  body: {padding: Spacing.lg, gap: Spacing.md},
+  body: {
+    padding: Spacing.lg,
+    paddingBottom: ComponentSizes.bottomTabHeight + Spacing.xxl,
+    gap: Spacing.md,
+  },
   rowBetween: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
   period: {...Typography.heading3, fontWeight: '700'},
   branch: {...Typography.heading3, fontWeight: '700', flex: 1},

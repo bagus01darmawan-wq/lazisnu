@@ -17,7 +17,9 @@ import {
   BatchSyncResponse,
   BatchCollectionRequestItem,
   CanCondition,
+  CanPhysicalConditionValue,
   CanVisitOutcome,
+  CollectionResultOutcome,
   RangeStatsResponse,
   ProposalStatusResponse,
   CanVisitHistoryItem,
@@ -54,8 +56,8 @@ export function getAuthStorage(): MMKV {
 }
 
 const getApiOrigin = (): string => {
-  // API_URL di-inline saat bundling via
-  // babel-plugin-transform-inline-environment-variables (set di .env).
+  // API_URL di-inline saat bundling via babel-plugin-transform-inline-environment-variables.
+  // Gunakan `pnpm start:mobile:staging` agar Metro memakai API staging.
   // development: http://10.0.2.2:3001 (backend lokal, dari emulator AVD)
   // production:  https://api.lazisnu.site
   if (process.env.API_URL) {
@@ -577,6 +579,7 @@ export const dashboardService = {
 export const tasksService = {
   getTasks: async (params?: {
     status?: string;
+    kind?: 'PICKUP' | 'VISIT';
     page?: number;
     limit?: number;
     /** Scope paksa ke periode operasional berjalan (tab/hitungan Riwayat). */
@@ -588,6 +591,9 @@ export const tasksService = {
     const queryParams = new URLSearchParams();
     if (params?.status) {
       queryParams.append('status', params.status);
+    }
+    if (params?.kind) {
+      queryParams.append('kind', params.kind);
     }
     if (params?.page) {
       queryParams.append('page', params.page.toString());
@@ -655,7 +661,11 @@ export const collectionService = {
     longitude?: number;
     /** Kondisi fisik wajib; untuk NON_AKTIF, visit_outcome menandai jalur khusus. */
     condition: CanCondition.AKTIF | CanCondition.RUSAK | CanCondition.HILANG;
+    /** Dimensi fisik eksplisit (kontrak 2026-11-13); alias `condition` tetap dikirim. */
+    physical_condition?: CanPhysicalConditionValue;
     visit_outcome?: 'ISI';
+    /** Kontrak baru: Berisi/Kosong. Kosong selalu bernominal 0. */
+    result_outcome?: CollectionResultOutcome;
     device_info?: {
       model: string;
       os_version: string;
@@ -708,7 +718,7 @@ export const collectionService = {
 
   resubmitCollection: async (
     id: string,
-    data: {nominal: number; alasan_resubmit: string},
+    data: {nominal: number; alasan_resubmit: string; operation_id?: string; corrected_at?: string},
   ): Promise<
     ApiResponse<{id: string; submit_sequence: number; whatsapp_status: string; message: string}>
   > => {
@@ -758,18 +768,42 @@ export const collectionService = {
     canId: string,
     outcome: CanVisitOutcome,
     notes?: string,
+    assignmentId?: string,
+    operation?: {offline_id: string; visited_at: string},
+    reasonCode?: string,
   ): Promise<
     ApiResponse<{
       id: string;
       can_id: string;
       outcome: CanVisitOutcome;
       condition: string;
+      offline_id?: string | null;
       message: string;
     }>
   > => {
     return apiRequest(`/mobile/cans/${canId}/visits`, {
       method: 'POST',
-      body: JSON.stringify(notes ? {outcome, notes} : {outcome}),
+      body: JSON.stringify({
+        outcome,
+        ...(notes ? {notes} : {}),
+        ...(reasonCode ? {reason_code: reasonCode} : {}),
+        ...(assignmentId ? {assignment_id: assignmentId} : {}),
+        ...(operation ? {offline_id: operation.offline_id, visited_at: operation.visited_at} : {}),
+      }),
+    });
+  },
+
+  /**
+   * Koreksi nominal untuk hasil Kosong historis yang hanya tersimpan sebagai
+   * kunjungan (can_visits), memakai mesin koreksi koleksi yang sama.
+   */
+  correctVisitKosong: async (
+    visitId: string,
+    data: {nominal: number; alasan_resubmit: string; operation_id?: string},
+  ): Promise<ApiResponse<{id: string; submit_sequence: number; message: string}>> => {
+    return apiRequest(`/mobile/visits/${visitId}/correct`, {
+      method: 'POST',
+      body: JSON.stringify(data),
     });
   },
 
@@ -818,8 +852,26 @@ export const collectionService = {
    * Riwayat kunjungan non-penjemputan milik petugas (terbaru dulu).
    * Proyeksi ringan untuk layar Riwayat — bukan angka penjemputan.
    */
-  getVisits: async (limit = 10): Promise<ApiResponse<{items: CanVisitHistoryItem[]}>> => {
-    return apiRequest<{items: CanVisitHistoryItem[]}>(`/mobile/visits?limit=${limit}`);
+  getVisits: async (params?: {
+    limit?: number;
+    year?: number;
+    month?: number;
+    excludeCollected?: boolean;
+  }): Promise<
+    ApiResponse<{
+      items: CanVisitHistoryItem[];
+      pagination: {limit: number; total: number; total_pages: number};
+    }>
+  > => {
+    const queryParams = new URLSearchParams();
+    if (params?.limit) queryParams.append('limit', params.limit.toString());
+    if (params?.year !== undefined) queryParams.append('year', params.year.toString());
+    if (params?.month !== undefined) queryParams.append('month', params.month.toString());
+    if (params?.excludeCollected) queryParams.append('exclude_collected', 'true');
+    return apiRequest<{
+      items: CanVisitHistoryItem[];
+      pagination: {limit: number; total: number; total_pages: number};
+    }>(`/mobile/visits?${queryParams.toString()}`);
   },
 };
 
@@ -862,15 +914,9 @@ export interface PeriodInfoDto {
 }
 
 // Periode berbasis aksi — GET /mobile/period-context.
-export type PeriodPendingReasonDto =
-  | 'PPK_DRAFT'
-  | 'PPK_WAITING_BENDAHARA'
-  | 'BRANCH_DRAFT'
-  | 'BRANCH_WAITING_MWC'
-  | 'DISTRICT_UNSETTLED';
+export type PeriodPendingReasonDto = 'PPK_DRAFT' | 'PPK_WAITING_BENDAHARA' | 'DISTRICT_UNSETTLED';
 
-export type PeriodWaitingForDto = 'PPK' | 'BENDAHARA_RANTING' | 'BENDAHARA_MWC' | 'ADMIN';
-
+export type PeriodWaitingForDto = 'PPK' | 'BENDAHARA_RANTING' | 'ADMIN';
 export interface PeriodProgressDto {
   year: number;
   month: number;
@@ -884,6 +930,8 @@ export interface PeriodContextDto {
   display_period: {year: number; month: number};
   display_reason: PeriodPendingReasonDto | null;
   unsettled: PeriodProgressDto[];
+  /** Periode yang pekerjaannya selesai tetapi tanda tangan belum FINAL. */
+  awaiting_signature?: PeriodProgressDto[];
 }
 
 export interface PpkSubmissionDto {
@@ -931,6 +979,15 @@ export interface BaVersionDto {
   verify_url: string;
   archived_at: string | null;
   is_current: boolean;
+}
+
+export interface SignedPpkBaHistoryDto {
+  id: string;
+  period: string;
+  period_year: number;
+  period_month: number;
+  ba_number: string | null;
+  finalized_at: string | null;
 }
 
 /**
@@ -988,13 +1045,8 @@ export interface StafSummaryDto {
 }
 
 export interface KeuanganInboxItemDto {
-  /**
-   * - `ppk` — setoran PPK menunggu counter-sign Bendahara Ranting.
-   * - `branch_sign` — BA ranting menunggu **tanda tangan Bendahara Ranting**
-   *   (tahap 1, serah terima ke MWC). Koreksi Pion 23 Sep 2026.
-   * - `branch` — BA ranting menunggu counter-sign Bendahara MWC.
-   */
-  kind: 'ppk' | 'branch_sign' | 'branch';
+  /** BA PPK menunggu counter-sign Bendahara Ranting. */
+  kind: 'ppk';
   submission_id: string;
   branch_id: string;
   branch_name: string;
@@ -1003,14 +1055,15 @@ export interface KeuanganInboxItemDto {
   status: string;
   version: number;
   needs_force: boolean;
-  /** Hanya berarti untuk `branch_sign`: setoran PPK yang belum FINAL. */
-  ppk_belum_final: number;
-  /** Hanya berarti untuk `branch_sign`: jumlah setoran PPK periode ini. */
-  ppk_total: number;
-  /** Hanya berarti untuk `branch_sign`: total bisyaroh PPK. */
-  bisyaroh_total: number;
-  /** Hanya berarti untuk `branch_sign`: 30% × (total − bisyaroh), dari server. */
-  expected_share: number;
+}
+
+export interface KeuanganHistoryItemDto {
+  id: string;
+  period: string;
+  period_year: number;
+  period_month: number;
+  /** Nama PPK pemilik BA — null bila akun petugas dihapus. */
+  officer_name: string | null;
 }
 
 export interface MwcRecapDto {
@@ -1055,6 +1108,29 @@ const periodQuery = (year?: number, month?: number): string => {
   return s ? `?${s}` : '';
 };
 
+// Do not refresh or retry a device-token write as a different account
+// if login changes while a previous request is in flight.
+async function writeDeviceToken(
+  method: 'POST' | 'DELETE',
+  fcmToken: string,
+  accessToken: string,
+): Promise<boolean> {
+  try {
+    const response = await fetchWithTimeout(
+      `${API_BASE_URL}/mobile/device-token`,
+      {
+        method,
+        headers: {'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}`},
+        body: JSON.stringify({fcm_token: fcmToken}),
+      },
+      2_500,
+    );
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 export const c1Service = {
   getPeriodInfo: async (year?: number, month?: number): Promise<ApiResponse<PeriodInfoDto>> => {
     return apiRequest<PeriodInfoDto>(`/mobile/period-info${periodQuery(year, month)}`);
@@ -1068,12 +1144,11 @@ export const c1Service = {
     return apiRequest<PeriodContextDto>('/mobile/period-context');
   },
 
-  saveDeviceToken: async (fcmToken: string): Promise<ApiResponse<{saved: boolean}>> => {
-    return apiRequest('/mobile/device-token', {
-      method: 'POST',
-      body: JSON.stringify({fcm_token: fcmToken}),
-    });
-  },
+  saveDeviceToken: (fcmToken: string, accessToken: string) =>
+    writeDeviceToken('POST', fcmToken, accessToken),
+
+  removeDeviceToken: (fcmToken: string, accessToken: string) =>
+    writeDeviceToken('DELETE', fcmToken, accessToken),
 
   // PPK — setoran & TTD (tanda tangan interaktif = T10; status/BA/unduh = T9).
   getMySubmission: async (
@@ -1081,6 +1156,9 @@ export const c1Service = {
     month?: number,
   ): Promise<ApiResponse<PpkSubmissionDto>> => {
     return apiRequest<PpkSubmissionDto>(`/mobile/submissions${periodQuery(year, month)}`);
+  },
+  getSignedBaHistory: async (): Promise<ApiResponse<SignedPpkBaHistoryDto[]>> => {
+    return apiRequest<SignedPpkBaHistoryDto[]>('/mobile/submissions/signed-history');
   },
   signSubmission: async (
     id: string,
@@ -1124,50 +1202,22 @@ export const c1Service = {
     return apiRequest<StafSummaryDto>(`/mobile/staf/ringkasan${periodQuery(year, month)}`);
   },
 
-  // Keuangan — antrean TTD kedua + unduh BA.
+  // Laporan — antrean BA PPK yang menunggu tanda tangan Bendahara Ranting.
   getKeuanganInbox: async (
     year?: number,
     month?: number,
   ): Promise<ApiResponse<{period: string; items: KeuanganInboxItemDto[]}>> => {
     return apiRequest(`/mobile/keuangan/inbox${periodQuery(year, month)}`);
   },
-  countersignBranch: async (
-    id: string,
-    data: {signature_png: string; consent: boolean; expected_version?: number},
-  ): Promise<ApiResponse<unknown>> => {
-    return apiRequest(`/mobile/branch-submissions/${id}/countersign`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  },
   /**
-   * Tahap 1 BA ranting — **Bendahara Ranting** menandatangani (koreksi Pion
-   * 23 Sep 2026). Status tetap DRAFT sampai Bendahara MWC meng-counter-sign.
-   * Server menolak bila masih ada setoran PPK periode itu yang belum FINAL.
+   * Arsip BA PPK berstatus FINAL ranting untuk satu periode — satu baris per
+   * PPK. Dipakai kartu "Riwayat Berita Acara" di Laporan (Staf Keuangan).
    */
-  signBranch: async (
-    id: string,
-    data: {
-      signature_png: string;
-      consent: boolean;
-      expected_version?: number;
-      share_mwc: number;
-      variance_reason?: string;
-      linked_periods?: string[];
-      as_nol?: boolean;
-    },
-  ): Promise<ApiResponse<unknown>> => {
-    return apiRequest(`/admin/branch-submissions/${id}/sign`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  },
-  /** Teks BA ranting (baca-saja) — dipakai untuk menampilkan isi sebelum TTD. */
-  getBranchBeritaAcara: async (id: string): Promise<ApiResponse<BaTextDto>> => {
-    return apiRequest<BaTextDto>(`/admin/branch-submissions/${id}/berita-acara`);
-  },
-  getBranchPdfVersions: async (id: string): Promise<ApiResponse<BaVersionDto[]>> => {
-    return apiRequest<BaVersionDto[]>(`/admin/branch-submissions/${id}/pdf-versions`);
+  getKeuanganHistory: async (
+    year?: number,
+    month?: number,
+  ): Promise<ApiResponse<{period: string; items: KeuanganHistoryItemDto[]}>> => {
+    return apiRequest(`/mobile/keuangan/history${periodQuery(year, month)}`);
   },
   /**
    * Daftar setoran ranting dalam cakupan akun (halaman Profil → Berita Acara).

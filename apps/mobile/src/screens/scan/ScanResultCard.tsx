@@ -1,7 +1,7 @@
 import React from 'react';
 import {StyleSheet, Text, View} from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
-import {CanCondition, type CanVisitOutcome, type Task} from '@lazisnu/shared-types';
+import {CanCondition, type Task} from '@lazisnu/shared-types';
 import {AppButton} from '../../components/ui';
 import {Colors, Radius, Spacing, Typography} from '../../theme';
 
@@ -11,8 +11,11 @@ export interface ScanResultCardProps {
   task: Task;
   /** Tandai kaleng tidak dijemput untuk periode berjalan. */
   onSkip: (task: Task) => void;
-  onContinue: (task: Task) => void;
-  onVisitOutcome: (outcome: Exclude<CanVisitOutcome, 'ISI'>) => void;
+  onContinue: (task: Task, initialOutcome?: 'BERISI' | 'KOSONG') => void;
+  /** Konfirmasi pengembalian fisik kaleng. */
+  onReturned: (task: Task) => void;
+  /** Tidak Dikunjungi dengan alasan. */
+  onVisitSkip: (task: Task) => void;
   visiting: boolean;
 }
 
@@ -20,7 +23,8 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
   task,
   onSkip,
   onContinue,
-  onVisitOutcome,
+  onReturned,
+  onVisitSkip,
   visiting,
 }) => {
   return (
@@ -33,7 +37,7 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
 
       <KalengInfoCard task={task} />
 
-      {task.condition === CanCondition.NON_AKTIF ? (
+      {task.kind === 'VISIT' || task.condition === CanCondition.NON_AKTIF ? (
         <View style={styles.actionButtons}>
           <AppButton
             label="Kaleng Isi"
@@ -45,7 +49,7 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
             label="Kaleng Kosong"
             icon="bottle-soda-outline"
             variant="outline"
-            onPress={() => onVisitOutcome('KOSONG')}
+            onPress={() => onContinue(task, 'KOSONG')}
             fullWidth
             disabled={visiting}
           />
@@ -53,7 +57,7 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
             label="Kaleng Dikembalikan"
             icon="package-down"
             variant="outline"
-            onPress={() => onVisitOutcome('DIKEMBALIKAN')}
+            onPress={() => onReturned(task)}
             fullWidth
             disabled={visiting}
           />
@@ -61,7 +65,7 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
             label="Tidak Dikunjungi"
             icon="map-marker-off-outline"
             variant="outline"
-            onPress={() => onVisitOutcome('TIDAK_DIKUNJUNGI')}
+            onPress={() => onVisitSkip(task)}
             fullWidth
             disabled={visiting}
           />

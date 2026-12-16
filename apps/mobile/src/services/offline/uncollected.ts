@@ -2,8 +2,17 @@ import {Task} from '@lazisnu/shared-types';
 import {QueuedAction} from './actionQueue';
 import {taskCache} from './tasks';
 
-function isSkipAction(action: QueuedAction): action is Extract<QueuedAction, {kind: 'SKIP'}> {
-  return action.kind === 'SKIP';
+type QueuedVisitAction = Extract<QueuedAction, {kind: 'VISIT'}>;
+type UncollectedAction = Extract<QueuedAction, {kind: 'SKIP'}> | QueuedVisitAction;
+
+function isUncollectedAction(action: QueuedAction): action is UncollectedAction {
+  return (
+    action.kind === 'SKIP' || (action.kind === 'VISIT' && action.outcome === 'TIDAK_DIKUNJUNGI')
+  );
+}
+
+function assignmentIdOf(action: UncollectedAction): string | undefined {
+  return action.assignment_id;
 }
 
 /**
@@ -17,8 +26,8 @@ export function composeUncollectedOffline(
   queue: QueuedAction[],
   options?: {displayPeriod?: string; lookupTask?: (assignmentId: string) => Task | null},
 ): Task[] {
-  const pendingSkips = queue.filter(isSkipAction);
-  if (pendingSkips.length === 0) {
+  const pendingActions = queue.filter(isUncollectedAction);
+  if (pendingActions.length === 0) {
     return prev;
   }
   const lookupTask =
@@ -36,17 +45,24 @@ export function composeUncollectedOffline(
       }
     });
   const known = new Set(prev.map(task => task.id));
-  const additions: Task[] = pendingSkips
-    .filter(action => !known.has(action.assignment_id))
-    .map(action => {
-      const cached = lookupTask(action.assignment_id);
+  const additions: Task[] = pendingActions
+    .map(action => ({action, assignmentId: assignmentIdOf(action)}))
+    .filter(
+      (entry): entry is {action: UncollectedAction; assignmentId: string} =>
+        !!entry.assignmentId && !known.has(entry.assignmentId),
+    )
+    .map(({action, assignmentId}) => {
+      const cached = lookupTask(assignmentId);
       return {
-        id: action.assignment_id,
+        id: assignmentId,
         can_id: action.can_id ?? '',
         qr_code: action.qr_code ?? '',
         owner_name: action.owner_name || action.qr_code || 'Kaleng (offline)',
-        owner_phone: '',
-        owner_address: 'Alamat belum tersedia',
+        owner_whatsapp: '',
+        owner_address: '',
+        dukuh_name: cached?.dukuh_name,
+        rt: cached?.rt,
+        rw: cached?.rw,
         status: 'UNCOLLECTED' as Task['status'],
         assigned_at: action.created_at,
         // Periode assignment, bukan bulan aksi di perangkat.

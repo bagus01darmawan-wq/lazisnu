@@ -10,8 +10,8 @@ name: CI
 #    melewati fail-closed R2 dan menggandakan deploy.
 #  - Deploy production otomatis pada push ke `main` (merge dari staging) DAN
 #    manual via workflow_dispatch pada ref `refs/tags/v*` (jalur rilis lama).
-#  - Deploy staging otomatis pada push ke branch `staging` (dapur/develop).
-#    Model dua jalur: `staging` = dapur (kerja harian, deploy ke env staging),
+#  - Deploy staging hanya manual via workflow_dispatch pada ref `staging`.
+#    Model dua jalur: `staging` = dapur (CI otomatis, deploy ke VM manual),
 #    `main` = produksi (hanya menerima merge PR dari staging yang sudah dicek).
 #  - Secrets yang dipakai: VM_HOST, VM_USER, VM_SSH_KEY (GITHUB_TOKEN bawaan).
 #  - Deploy bergantung pada scripts/deploy-blue-green.sh di dalam repo.
@@ -84,6 +84,7 @@ jobs:
       backend: ${{ steps.decide.outputs.backend }}
       web: ${{ steps.decide.outputs.web }}
       mobile: ${{ steps.decide.outputs.mobile }}
+      mobile_code: ${{ steps.decide.outputs.mobile_code }}
       infra: ${{ steps.decide.outputs.infra }}
       # Apakah ada berkas kode yang benar-benar berubah? Dipakai job
       # `ci-status` supaya ia menolak melaporkan hijau ketika seluruh job
@@ -122,7 +123,12 @@ jobs:
           echo "value=$b" >> "$GITHUB_OUTPUT"
 
       - id: filter
-        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/staging'
+        if: >-
+          github.event_name != 'workflow_dispatch' &&
+          (github.event_name == 'pull_request' ||
+           github.ref == 'refs/heads/main' ||
+           github.ref == 'refs/heads/master' ||
+           github.ref == 'refs/heads/staging')
         uses: dorny/paths-filter@v4
         with:
           filters: |
@@ -139,6 +145,12 @@ jobs:
               - 'apps/mobile/**'
               - 'packages/shared-types/**'
               - 'pnpm-lock.yaml'
+            # Hanya berkas yang ikut terbundel ke APK. `pnpm-lock.yaml` sengaja
+            # TIDAK masuk: perubahan dependensi tetap mengetes JS mobile lewat
+            # `mobile`, tetapi tidak boleh menyalakan dua build APK penuh.
+            mobile_code:
+              - 'apps/mobile/**'
+              - 'packages/shared-types/**'
             infra:
               - 'docker-compose*.yml'
               - 'nginx/**'
@@ -158,12 +170,13 @@ jobs:
           F_BACKEND: ${{ steps.filter.outputs.backend }}
           F_WEB: ${{ steps.filter.outputs.web }}
           F_MOBILE: ${{ steps.filter.outputs.mobile }}
+          F_MOBILE_CODE: ${{ steps.filter.outputs.mobile_code }}
           F_INFRA: ${{ steps.filter.outputs.infra }}
         run: |
           set -euo pipefail
           emit() { echo "$1=$2" >> "$GITHUB_OUTPUT"; }
           semua_berubah() {
-            emit backend true; emit web true; emit mobile true; emit infra true; emit code true
+            emit backend true; emit web true; emit mobile true; emit mobile_code true; emit infra true; emit code true
           }
 
           # Filter tidak dijalankan (workflow_dispatch / ref tag dari
@@ -210,6 +223,7 @@ jobs:
           emit backend "$F_BACKEND"
           emit web     "$F_WEB"
           emit mobile  "$F_MOBILE"
+          emit mobile_code "$F_MOBILE_CODE"
           emit infra   "$F_INFRA"
           emit code    "$code"
 
@@ -251,6 +265,15 @@ jobs:
           else
             pnpm install --frozen-lockfile
           fi
+
+      - name: Test kompatibilitas WebSocket Firebase
+        run: node --test scripts/security-websocket-compat.test.mjs
+
+      - name: Test kompatibilitas esbuild dan uuid
+        run: node --test scripts/security-baseline-compat.test.mjs
+
+      - name: Test mode aman retensi WhatsApp
+        run: node --test scripts/test-retensi-whatsapp.mjs
 
       - name: Build shared types
         run: pnpm build:shared
@@ -444,7 +467,7 @@ jobs:
       always() && !cancelled() &&
       needs.verify.result == 'success' &&
       needs.test-mobile.result != 'failure' &&
-      (needs.changes.outputs.mobile == 'true' ||
+      (needs.changes.outputs.mobile_code == 'true' ||
        github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -506,7 +529,7 @@ jobs:
       always() && !cancelled() &&
       needs.verify.result == 'success' &&
       needs.test-mobile.result != 'failure' &&
-      (needs.changes.outputs.mobile == 'true' ||
+      (needs.changes.outputs.mobile_code == 'true' ||
        github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -605,7 +628,7 @@ jobs:
             # dan trailing path = IMAGE_NAME_*; hasilnya identik dengan versi
             # sekuensial. Jangan ganti REGISTRY tanpa ubah sini.
             tags: |
-              ghcr.io/${{ github.repository }}/backend:latest
+              ${{ github.ref == 'refs/heads/staging' && format('ghcr.io/{0}/backend:staging', github.repository) || format('ghcr.io/{0}/backend:latest', github.repository) }}
               ghcr.io/${{ github.repository }}/backend:${{ github.sha }}
           - name: web-prod
             file: apps/web/Dockerfile
@@ -613,7 +636,7 @@ jobs:
             build_args: |
               NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL || 'https://api.lazisnu.site' }}
             tags: |
-              ghcr.io/${{ github.repository }}/web:latest
+              ${{ github.ref == 'refs/heads/staging' && format('ghcr.io/{0}/web:{1}', github.repository, github.sha) || format('ghcr.io/{0}/web:latest', github.repository) }}
               ghcr.io/${{ github.repository }}/web:${{ github.sha }}
           - name: web-staging
             file: apps/web/Dockerfile
@@ -789,7 +812,7 @@ jobs:
             docker image prune -af >/dev/null 2>&1 || true
             docker builder prune -f >/dev/null 2>&1 || true
 
-  # ─── Deploy STAGING (dapur) — push ke branch `staging` ───────────────────
+  # ─── Deploy STAGING (dapur) — manual pada branch `staging` ───────────────
   deploy-staging:
     name: Deploy staging
     needs: [changes, verify, test-backend, test-mobile, test-web, build-image]
@@ -797,10 +820,7 @@ jobs:
       always() && !cancelled() &&
       needs.build-image.result == 'success' &&
       github.ref == 'refs/heads/staging' &&
-      (github.event_name == 'workflow_dispatch' ||
-       needs.changes.outputs.backend == 'true' ||
-       needs.changes.outputs.web    == 'true' ||
-       needs.changes.outputs.infra  == 'true')
+      github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: staging
@@ -812,8 +832,8 @@ jobs:
       GHCR_USER: ${{ github.actor }}
       GHCR_REPO: ${{ github.repository }}
       GIT_REF: ${{ github.ref_name }}
-      # Escape hatch dari input workflow_dispatch — di push biasa keduanya
-      # selalu 'false'. Lihat rencana §A.2/§B.2 di docs/ci/.
+      # Escape hatch opsional untuk dispatch manual, default 'false'.
+      # Lihat rencana §A.2/§B.2 di docs/ci/.
       SKIP_DB_MIGRATE: ${{ inputs.skip_db_migrate || 'false' }}
       SKIP_AUTH_PROBE: ${{ inputs.skip_auth_probe || 'false' }}
       VM_HOST: ${{ secrets.VM_HOST }}
@@ -834,33 +854,62 @@ jobs:
             set -e
             cd /opt/lazisnu
 
-            # Backup .env files — amankan kalau ada sisa conflict merge
-            if [ -f apps/backend/.env.staging ]; then
-              cp apps/backend/.env.staging /tmp/.env.staging.deploy.bak
+            # Preflight: jangan diam-diam menimpa perubahan tracked di VM.
+            if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+              echo "❌ Ada perubahan tracked di VM; deploy dihentikan sebelum sinkronisasi"
+              git status --short --untracked-files=no
+              exit 1
             fi
-            if [ -f apps/backend/.env ]; then
-              cp apps/backend/.env /tmp/.env.deploy.bak
-            fi
+            docker compose version >/dev/null
 
-            # Sinkronkan repo ke ref yang di-deploy (branch staging) —
-            # reset --hard tidak sentuh untracked files
+            # Repo VM juga dipakai produksi, sehingga riwayatnya bisa divergen.
+            # Pindah ke commit staging tanpa memindahkan ref branch atau menimpa file
+            # tracked, untracked, maupun ignored. Jangan hapus data repo VM.
             git fetch origin
-            git reset --hard "origin/$GIT_REF"
+            if ! git switch --detach --no-overwrite-ignore "origin/$GIT_REF"; then
+              echo "❌ Sinkronisasi tidak aman; deploy dihentikan"
+              exit 1
+            fi
             echo "✓ Repository synchronized ke origin/$GIT_REF"
 
-            # Restore .env dari backup (safety net)
-            if [ -f /tmp/.env.staging.deploy.bak ]; then
-              mv /tmp/.env.staging.deploy.bak apps/backend/.env.staging
+            # Preflight overlay: secret harus ada dan terbaca, tanpa mencetak nilainya.
+            for f in .secrets/wa-gateway-backend.staging.env .secrets/wa-gateway.staging.env; do
+              if ! test -r "$f"; then echo "❌ $f tidak terbaca oleh user deploy"; exit 1; fi
+            done
+            if ! test -d gateway-staging-data/sessions || ! test -d gateway-staging-data/accounts; then
+              echo "❌ Direktori sesi/akun gateway belum siap"; exit 1
             fi
-            if [ -f /tmp/.env.deploy.bak ]; then
-              mv /tmp/.env.deploy.bak apps/backend/.env
+            # JSON Compose berisi secret: kirim langsung ke validator, jangan
+            # dicetak atau disimpan. Pipeline gagal bila Compose/validator gagal.
+            if ! bash -o pipefail -c 'docker compose -f docker-compose.staging.yml -f docker-compose.gateway-staging.yml config --format json 2>/dev/null | python3 scripts/staging_gateway_config.py'; then
+              echo "❌ Konfigurasi overlay gateway tidak valid"
+              exit 1
             fi
+
+            # Simpan image yang benar-benar dipakai container saat ini sebelum
+            # pull/build mengganti tag. Tidak menghapus image atau data.
+            tag_previous_image() {
+              previous_image=$(docker inspect --format '{{.Image}}' "$1" 2>/dev/null || true)
+              if [ -n "$previous_image" ]; then
+                docker image tag "$previous_image" "$2"
+              else
+                echo "⚠️ Image rollback sebelumnya untuk $1 tidak tersedia"
+              fi
+            }
+            tag_previous_image lazisnu-backend-staging-1 lazisnu-staging-backend:rollback
+            tag_previous_image lazisnu-web-staging-1 lazisnu-staging-web:rollback
+            tag_previous_image lazisnu-whatsapp-gateway-staging-1 lazisnu-staging-gateway:rollback
 
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 
-            docker pull ghcr.io/$GHCR_REPO/backend:latest
-            docker pull ghcr.io/$GHCR_REPO/web:latest
+            docker pull ghcr.io/$GHCR_REPO/backend:staging
             docker pull ghcr.io/$GHCR_REPO/web:staging
+
+            # Build image gateway dari revisi yang akan dideploy. CI hanya
+            # membangun/menguji image untuk PR dan belum mempublikasikannya.
+            echo "▶ Build image gateway staging dari revisi $GIT_REF ..."
+            docker compose -f docker-compose.staging.yml -f docker-compose.gateway-staging.yml \
+              build whatsapp-gateway-staging
 
             # ─── Migrasi DB staging: skema dulu, kode baru kemudian ─────────
             # Menirukan run_migrations() di scripts/deploy-blue-green.sh
@@ -870,22 +919,20 @@ jobs:
             # di versi lama. Posisi sebelum `compose up` menjamin container
             # baru menemukan skema yang ia harap.
             if [ "${SKIP_DB_MIGRATE:-0}" != "1" ]; then
-              echo "▶ Migrasi DB staging dari image backend:latest ..."
+              echo "▶ Migrasi DB staging dari image backend:staging ..."
               docker run --rm \
                 --env-file apps/backend/.env.staging \
                 -e NODE_ENV=production \
-                ghcr.io/$GHCR_REPO/backend:latest \
+                ghcr.io/$GHCR_REPO/backend:staging \
                 node apps/backend/dist/database/migrate-cli.js
               echo "✅ Migrasi DB staging selesai"
             else
               echo "⏭️ SKIP_DB_MIGRATE=1 — migrasi dilewati (escape hatch)"
             fi
 
-            docker compose -f docker-compose.staging.yml down
-            docker compose -f docker-compose.staging.yml up -d
-
-            # Reload nginx: container staging baru = IP baru (nginx cache DNS)
-            docker exec lazisnu-nginx-1 nginx -s reload || true
+            # Gunakan kedua Compose, tunggu health, reload nginx, lalu uji
+            # autentikasi gateway dari backend dan worker.
+            bash scripts/activate-staging-gateway.sh
 
             # Smoke test via URL publik + retry (cold start Next.js bisa >10s)
             ok=0
@@ -926,8 +973,7 @@ jobs:
                 || { echo "❌ Probe auth GAGAL — fitur autentikasi tidak sehat"; exit 1; }
             fi
 
-            docker image prune -af >/dev/null 2>&1 || true
-            docker builder prune -f >/dev/null 2>&1 || true
+            # Image rollback dan cache build tidak dibersihkan otomatis.
 
   # ─── Ringkasan status (memudahkan baca hasil di tab Actions) ─────────────
   # Job ini adalah SATU-SATUNYA status yang diwajibkan branch protection

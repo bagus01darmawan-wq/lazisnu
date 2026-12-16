@@ -33,6 +33,8 @@ export interface ManualCollectionInput {
   nominal: number;
   collectedAt: Date;
   reason: string;
+  resultOutcome?: 'BERISI' | 'KOSONG';
+  physicalCondition?: 'BAIK' | 'RUSAK' | 'HILANG' | null;
 }
 
 export interface ManualCollectionResult {
@@ -51,6 +53,14 @@ export async function recordManualCollection(
   }
   if (!Number.isInteger(input.nominal) || input.nominal < 0) {
     throw Errors.VALIDATION_ERROR('Nominal harus bilangan bulat >= 0.');
+  }
+  const resultOutcome =
+    input.resultOutcome ?? (input.nominal > 0 ? 'BERISI' : 'KOSONG');
+  if (resultOutcome === 'BERISI' && input.nominal <= 0) {
+    throw Errors.VALIDATION_ERROR('Salinan manual Berisi wajib bernominal lebih dari Rp0.');
+  }
+  if (resultOutcome === 'KOSONG' && input.nominal !== 0) {
+    throw Errors.VALIDATION_ERROR('Salinan manual Kosong tidak boleh membawa nominal.');
   }
 
   const can = await db.query.cans.findFirst({
@@ -84,11 +94,10 @@ export async function recordManualCollection(
     throw Errors.FORBIDDEN('Hanya Admin Ranting / MWC yang menyalin manual');
   }
 
-  // J3 (backlog T8): provenance ditulis DALAM transaksi yang sama dengan
-  // submit — satu paket atomik: gagal satu = batal dua-duanya. Sengaja tanpa
-  // try/catch di sini agar kegagalan audit me-rollback baris collection juga
-  // (bukan "sukses tanpa jejak"). Evaluasi empty-streak tetap best-effort di
-  // luar tx (paritas B2: bukan bagian paket).
+  // J3 (backlog T8): provenance dan evaluasi streak ditulis DALAM transaksi
+  // yang sama dengan submit — satu paket atomik: gagal satu = batal semua.
+  // Sengaja tanpa try/catch agar kegagalan audit/evaluasi me-rollback baris
+  // collection juga (bukan "sukses tanpa jejak").
   const result = await db.transaction(async (tx) => {
     const assignment = await validateAssignmentForSubmit(tx, input.assignmentId, input.canId, input.officerId, now);
     assertCollectedAtInWindow(input.collectedAt, assignment.periodYear, assignment.periodMonth);
@@ -98,11 +107,16 @@ export async function recordManualCollection(
         assignmentId: input.assignmentId,
         canId: input.canId,
         officerId: input.officerId,
+        actorUserId: actor.userId,
         nominal: input.nominal,
         collectedAt: input.collectedAt,
+        resultOutcome,
+        physicalCondition: input.physicalCondition ?? null,
+        recordObservation: input.physicalCondition !== undefined && input.physicalCondition !== null,
       },
       now,
     );
+    await evaluateEmptyStreakForCan(input.canId, tx);
     await tx.insert(schema.activityLogs).values({
       userId: actor.userId,
       officerId: input.officerId,
@@ -115,6 +129,10 @@ export async function recordManualCollection(
         assignment_id: input.assignmentId,
         can_id: input.canId,
         nominal: input.nominal,
+        result_outcome: resultOutcome,
+        physical_condition: input.physicalCondition ?? null,
+        observation_recorded:
+          input.physicalCondition !== undefined && input.physicalCondition !== null,
         collected_at: input.collectedAt.toISOString(),
         reason,
       }),
@@ -123,12 +141,6 @@ export async function recordManualCollection(
     });
     return res;
   });
-
-  try {
-    await evaluateEmptyStreakForCan(input.canId);
-  } catch {
-    // Paritas B2: kegagalan evaluasi tak menggagalkan catat yang sah.
-  }
 
   return { id: result.id, sync_status: 'COMPLETED' };
 }

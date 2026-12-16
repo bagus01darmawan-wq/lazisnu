@@ -15,11 +15,11 @@ export const MONTH_NAMES_ID = [
 
 /** Label kondisi dalam bahasa Indonesia (bukan nilai bisnis). */
 export const CONDITION_LABEL: Record<CanCondition, string> = {
-  AKTIF: 'Aktif',
-  NON_AKTIF: 'Nonaktif',
+  AKTIF: 'Baik',
+  NON_AKTIF: 'Masa jeda',
   RUSAK: 'Rusak',
   HILANG: 'Hilang',
-  DIKEMBALIKAN: 'Dikembalikan',
+  DIKEMBALIKAN: 'Nonaktif',
 };
 
 /**
@@ -63,10 +63,18 @@ export function formatPeriodRange(year: number, months: number[]): string {
   return `${clean.length} bulan pilihan ${year}`;
 }
 
-/** Rata-rata isi per kaleng (tampilan): nominal / jumlah dijemput, Rp0 bila nol. */
-export function formatAveragePerCan(nominal: number, collected: number): string {
-  if (!collected) return 'Rp 0';
-  return formatRupiah(Math.round(Number(nominal || 0) / collected));
+export function filledCollectionCount(collected: number, empty: number): number {
+  return Math.max(0, Number(collected || 0) - Number(empty || 0));
+}
+
+export function averagePerFilledCan(nominal: number, filled: number): number {
+  if (filled <= 0) return 0;
+  return Math.round(Number(nominal || 0) / filled);
+}
+
+/** Rata-rata nominal per kaleng berisi, Rp0 bila tidak ada kaleng berisi. */
+export function formatAveragePerFilledCan(nominal: number, filled: number): string {
+  return formatRupiah(averagePerFilledCan(nominal, filled));
 }
 
 /** '2026-05' → 'Mei 2026' */
@@ -105,6 +113,9 @@ export function taskSupportLabel(summary: OverviewSummaryView): string {
   const parts: string[] = [];
   if (summary.taskActive > 0) parts.push(`${summary.taskActive} tugas belum ditutup`);
   if (summary.taskUncollected > 0) parts.push(`${summary.taskUncollected} ditutup tanpa penjemputan`);
+  if ((summary.taskReturnedAdmin ?? 0) > 0) {
+    parts.push(`${summary.taskReturnedAdmin} dikembalikan admin`);
+  }
   return parts.length > 0 ? parts.join(' • ') : 'Tidak ada tugas pada periode ini';
 }
 
@@ -114,15 +125,15 @@ export function taskClosedRate(summary: OverviewSummaryView): number {
   return Math.round((summary.taskClosed / summary.taskTotal) * 100);
 }
 
-/** Total penjemputan pada tren (isi + kosong) untuk label seri. */
+/** Jumlah hasil tren yang tidak tumpang-tindih: berisi, kosong, dan tak terjemput. */
 export function trendTotals(trend: OverviewMonthlyTrendItemView[]) {
   return trend.reduce(
     (acc, item) => ({
-      collected: acc.collected + item.collected,
+      filled: acc.filled + filledCollectionCount(item.collected, item.empty),
       empty: acc.empty + item.empty,
       uncollected: acc.uncollected + item.uncollected,
       nominal: acc.nominal + item.nominal,
     }),
-    { collected: 0, empty: 0, uncollected: 0, nominal: 0 },
+    { filled: 0, empty: 0, uncollected: 0, nominal: 0 },
   );
 }

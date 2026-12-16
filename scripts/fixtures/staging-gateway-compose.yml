@@ -1,0 +1,43 @@
+services:
+  backend-staging:
+    image: node:24-alpine
+    network_mode: none
+    environment:
+      WA_GATEWAY_QUEUE_URL: http://127.0.0.1:3100
+      WA_GATEWAY_QUEUE_TOKEN: qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq
+      WA_GATEWAY_DIRECTORY_TOKEN: ddddddddddddddddddddddddddddddddddddddddddd
+    volumes:
+      - ./staging-gateway-backend.cjs:/fixture/backend.cjs:ro
+    command: ['node', '/fixture/backend.cjs']
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:4001/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 1s
+      timeout: 3s
+      retries: 20
+  worker-staging:
+    image: node:24-alpine
+    network_mode: service:backend-staging
+    depends_on:
+      backend-staging:
+        condition: service_healthy
+    environment:
+      WA_GATEWAY_QUEUE_URL: http://127.0.0.1:3100
+      WA_GATEWAY_QUEUE_TOKEN: qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq
+    command: ['node', '-e', 'setInterval(() => {}, 60000)']
+  whatsapp-gateway-staging:
+    image: node:24-alpine
+    network_mode: service:backend-staging
+    depends_on:
+      backend-staging:
+        condition: service_healthy
+    environment:
+      WA_GATEWAY_TOKEN: qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq
+      WA_GATEWAY_DIRECTORY_TOKEN: ddddddddddddddddddddddddddddddddddddddddddd
+    volumes:
+      - ./staging-gateway-service.cjs:/fixture/gateway.cjs:ro
+    command: ['node', '/fixture/gateway.cjs']
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:3100/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 1s
+      timeout: 3s
+      retries: 20

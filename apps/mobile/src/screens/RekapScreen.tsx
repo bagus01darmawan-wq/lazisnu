@@ -1,11 +1,10 @@
 import React, {useCallback, useEffect, useState} from 'react';
 import {ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View} from 'react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {c1Service, type MwcRecapDto} from '../services/api';
 import {AppCard} from '../components/ui/AppCard';
 import {AppHeader} from '../components/ui/AppHeader';
 import {StatusBadge} from '../components/ui/StatusBadge';
-import {Colors, Spacing, Typography} from '../theme';
+import {Colors, ComponentSizes, Spacing, Typography} from '../theme';
 import {formatCurrency, formatPeriod, periodKeyOf} from '../utils/format';
 import {getErrorMessage} from '../utils/error';
 import {useAuthStore, usePeriodStore} from '../stores';
@@ -16,7 +15,6 @@ import {useAuthStore, usePeriodStore} from '../stores';
  * setoran rantingnya (semua status — beda dengan rekap MWC yang FINAL saja).
  */
 export const RekapScreen: React.FC = () => {
-  const insets = useSafeAreaInsets();
   const role = useAuthStore(state => state.user?.role);
   const [recap, setRecap] = useState<MwcRecapDto | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -51,7 +49,7 @@ export const RekapScreen: React.FC = () => {
   }, [load, refreshPeriod]);
 
   return (
-    <View style={[styles.container, {paddingTop: insets.top}]}>
+    <View style={styles.container}>
       <AppHeader title="Rekap" variant="main" />
       <ScrollView
         contentContainerStyle={styles.body}
@@ -119,7 +117,11 @@ export const RekapScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   container: {flex: 1, backgroundColor: Colors.surface.page},
-  body: {padding: Spacing.lg, gap: Spacing.md},
+  body: {
+    padding: Spacing.lg,
+    paddingBottom: ComponentSizes.bottomTabHeight + Spacing.xxl,
+    gap: Spacing.md,
+  },
   rowBetween: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
   cardTitle: {...Typography.heading3, fontWeight: '700', marginBottom: Spacing.xs},
   branch: {...Typography.heading3, fontWeight: '700', flex: 1},

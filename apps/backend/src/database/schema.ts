@@ -1,5 +1,6 @@
-import { pgTable, uuid, varchar, text, timestamp, boolean, decimal, integer, json, pgEnum, uniqueIndex, index, bigint } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, text, timestamp, boolean, decimal, integer, json, jsonb, pgEnum, uniqueIndex, index, bigint } from 'drizzle-orm/pg-core';
 import { relations, sql } from 'drizzle-orm';
+import type { GatewayAttempt } from '../services/gatewayDeliveryStatus';
 
 // Enums
 // C1-T0: tambah STAF_PENGUMPULAN (siapkan jadwal, pantau — tanpa FINAL/kunci/ubah nominal)
@@ -38,6 +39,24 @@ export const collectionStatusEnum = pgEnum('collection_status', ['PENDING', 'COM
 export const assignmentStatusEnum = pgEnum('assignment_status', ['ACTIVE', 'COMPLETED', 'REASSIGNED', 'UNCOLLECTED']);
 
 /**
+ * Jenis tugas bulanan:
+ * - PICKUP : penjemputan kaleng AKTIF/RUSAK/HILANG.
+ * - VISIT  : kunjungan verifikasi kaleng NON_AKTIF.
+ *
+ * Dipisahkan dari `condition` karena satu kaleng bisa berganti kondisi di
+ * tengah periode, sedangkan jenis tugas yang disetujui admin tidak boleh
+ * berubah diam-diam.
+ */
+export const assignmentKindEnum = pgEnum('assignment_kind', ['PICKUP', 'VISIT']);
+
+/**
+ * Hasil penjemputan yang disimpan pada koleksi. `BERISI` selalu bernominal
+ * positif; `KOSONG` secara internal bernominal 0 dan tidak boleh dikirim
+ * sebagai input nominal oleh petugas.
+ */
+export const collectionResultOutcomeEnum = pgEnum('collection_result_outcome', ['BERISI', 'KOSONG']);
+
+/**
  * Kondisi kaleng — sumber kebenaran perilaku bisnis (menggantikan makna ganda `is_active`).
  * - AKTIF        : dijemput, dihitung pada cakupan penempatan
  * - NON_AKTIF    : tidak dijemput, cukup dikunjungi untuk verifikasi
@@ -51,6 +70,35 @@ export const canConditionEnum = pgEnum('can_condition', [
   'RUSAK',
   'HILANG',
   'DIKEMBALIKAN',
+]);
+
+/**
+ * Status operasional (lifecycle) kaleng — dipisahkan dari kondisi fisik.
+ * Satu kaleng dapat berstatus NON_AKTIF dengan kondisi fisik BAIK/RUSAK/HILANG.
+ */
+export const canLifecycleStatusEnum = pgEnum('can_lifecycle_status', [
+  'AKTIF',
+  'NON_AKTIF',
+  'DIKEMBALIKAN',
+]);
+
+/** Kondisi fisik kaleng — independen dari status lifecycle. */
+export const canPhysicalConditionEnum = pgEnum('can_physical_condition', [
+  'BAIK',
+  'RUSAK',
+  'HILANG',
+]);
+
+/**
+ * Provenance kondisi fisik:
+ * - OBSERVED              : tercatat langsung dari aksi/riwayat;
+ * - LEGACY_ASSUMPTION_BAIK: backfill tanpa bukti, diisi BAIK agar dapat ditinjau;
+ * - CUTOVER_BASELINE      : nilai baseline saat cutover ledger.
+ */
+export const canPhysicalConditionSourceEnum = pgEnum('can_physical_condition_source', [
+  'OBSERVED',
+  'LEGACY_ASSUMPTION_BAIK',
+  'CUTOVER_BASELINE',
 ]);
 
 // Districts
@@ -94,7 +142,9 @@ export const users = pgTable('users', {
   fcmToken: varchar('fcm_token', { length: 255 }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (t) => ({
+  uniqueFcmToken: uniqueIndex('users_fcm_token_unique').on(t.fcmToken).where(sql`${t.fcmToken} IS NOT NULL`),
+}));
 
 // Officers
 export const officers = pgTable('officers', {
@@ -140,7 +190,6 @@ export const cans = pgTable('cans', {
   branchId: uuid('branch_id').references(() => branches.id).notNull(),
   dukuhId: uuid('dukuh_id').references(() => dukuhs.id),
   ownerName: varchar('owner_name', { length: 100 }).notNull(),
-  ownerPhone: varchar('owner_phone', { length: 20 }),
   ownerAddress: text('owner_address'),
   dukuh: varchar('dukuh', { length: 100 }),
   rt: varchar('rt', { length: 10 }),
@@ -157,6 +206,16 @@ export const cans = pgTable('cans', {
    */
   isActive: boolean('is_active').default(true).notNull(),
   condition: canConditionEnum('condition').default('AKTIF').notNull(),
+  /**
+   * Dua dimensi sumber kebenaran baru (2026-11-13). `condition` legacy tetap
+   * dipertahankan sebagai proyeksi kompatibilitas sampai seluruh klien lama
+   * dipensiunkan.
+   */
+  lifecycleStatus: canLifecycleStatusEnum('lifecycle_status').default('AKTIF').notNull(),
+  physicalCondition: canPhysicalConditionEnum('physical_condition').default('BAIK').notNull(),
+  physicalConditionSource: canPhysicalConditionSourceEnum('physical_condition_source'),
+  /** Versi monotonik per kaleng; tie-break urutan event pada effective_at sama. */
+  canVersion: integer('can_version').default(1).notNull(),
   lastCollectedAt: timestamp('last_collected_at'),
   totalCollected: bigint('total_collected', { mode: 'bigint' }).default(sql`0`).notNull(),
   collectionCount: integer('collection_count').default(0).notNull(),
@@ -164,14 +223,43 @@ export const cans = pgTable('cans', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+// Logical task per can per period. Assignment rows remain the historical
+// officer segments (including transfers); this row is the stable task
+// identity shared by collection, visit, correction, and reporting.
+export const periodCanTasks = pgTable('period_can_tasks', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  canId: uuid('can_id').references(() => cans.id, { onDelete: 'cascade' }).notNull(),
+  periodYear: integer('period_year').notNull(),
+  periodMonth: integer('period_month').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, (t) => ({
+  periodCanTaskUnq: uniqueIndex('period_can_tasks_can_period_unq')
+    .on(t.canId, t.periodYear, t.periodMonth),
+}));
+
 // Assignments
 export const assignments = pgTable('assignments', {
   id: uuid('id').primaryKey().defaultRandom(),
   canId: uuid('can_id').references(() => cans.id, { onDelete: 'cascade' }).notNull(),
+  /** Tugas logis yang sama untuk seluruh segmen petugas/transfer. */
+  taskId: uuid('task_id').references(() => periodCanTasks.id, { onDelete: 'set null' }),
   officerId: uuid('officer_id').references(() => officers.id).notNull(),
   backupOfficerId: uuid('backup_officer_id').references(() => officers.id),
   periodYear: integer('period_year').notNull(),
   periodMonth: integer('period_month').notNull(),
+  /** Proyek historis/provenance; bukan lagi cabang perilaku bisnis. */
+  kind: assignmentKindEnum('kind').default('PICKUP').notNull(),
+  /**
+   * Hasil penutupan oleh admin (mis. DIKEMBALIKAN_ADMIN). NULL = ditutup
+   * oleh alur petugas/normal. Dipakai laporan agar tidak diklaim sebagai
+   * keberhasilan petugas.
+   */
+  closureOutcome: varchar('closure_outcome', { length: 40 }),
+  closureSourceId: uuid('closure_source_id'),
+  closedBy: uuid('closed_by').references(() => users.id),
+  closureReason: varchar('closure_reason', { length: 40 }),
+  closedAt: timestamp('closed_at'),
   status: assignmentStatusEnum('status').default('ACTIVE').notNull(),
   assignedAt: timestamp('assigned_at').defaultNow().notNull(),
   completedAt: timestamp('completed_at'),
@@ -183,6 +271,15 @@ export const assignments = pgTable('assignments', {
 }, (t) => ({
   unq: uniqueIndex('can_officer_period_unq').on(t.canId, t.officerId, t.periodYear, t.periodMonth),
   assignmentsStatusPeriodIdx: index('assignments_status_period_idx').on(t.status, t.periodYear, t.periodMonth),
+  // Satu tugas aktif per kaleng/periode. Ini yang menjadi penjaga nyata
+  // "satu tugas logis"; baris REASSIGNED tetap menjadi jejak transfer.
+  assignmentsActiveOnePerCanPeriodUnq: uniqueIndex('assignments_active_one_per_can_period_unq')
+    .on(t.canId, t.periodYear, t.periodMonth)
+    .where(sql`${t.status} = 'ACTIVE'`),
+  // Paling banyak satu segmen aktif per tugas logis.
+  assignmentsTaskActiveUnq: uniqueIndex('assignments_task_active_unq')
+    .on(t.taskId)
+    .where(sql`${t.status} = 'ACTIVE' AND ${t.taskId} IS NOT NULL`),
 }));
 
 // Collections
@@ -192,6 +289,21 @@ export const collections = pgTable('collections', {
   canId: uuid('can_id').references(() => cans.id).notNull(),
   officerId: uuid('officer_id').references(() => officers.id).notNull(),
   nominal: bigint('nominal', { mode: 'bigint' }).notNull(),
+  /** Hasil eksplisit; `KOSONG` selalu bernominal 0 dan bukan input Rp0 petugas. */
+  resultOutcome: collectionResultOutcomeEnum('result_outcome').default('BERISI').notNull(),
+  /** Baris dasar hasil Kosong lama yang berasal dari can_visits. */
+  sourceVisitId: uuid('source_visit_id'),
+  /** Kondisi fisik yang diamati saat hasil dicatat (null untuk data lama). */
+  physicalCondition: varchar('physical_condition', { length: 20 }),
+  /** Lifecycle kaleng saat hasil dicatat, untuk provenance aturan streak. */
+  lifecycleStatusAtCollection: varchar('lifecycle_status_at_collection', { length: 20 }),
+  /**
+   * Apakah hasil kosong ini ikut menambah rangkaian enam kosong. Kosong yang
+   * terjadi saat kaleng Masa jeda bernilai false; tetap tersimpan sebagai hasil.
+   */
+  emptyStreakEligible: boolean('empty_streak_eligible').default(true).notNull(),
+  /** True bila bukti lifecycle saat tindakan tidak cukup — payload perlu direkonsiliasi. */
+  needsReview: boolean('needs_review').notNull().default(false),
   collectedAt: timestamp('collected_at').notNull(),
   submittedAt: timestamp('submitted_at'),
   syncedAt: timestamp('synced_at'),
@@ -204,10 +316,19 @@ export const collections = pgTable('collections', {
   // specific logic from GEMINI.md
   submitSequence: integer('submit_sequence').default(1).notNull(),
   alasanResubmit: text('alasan_resubmit'),
+  correctionOperationId: varchar('correction_operation_id', { length: 100 }),
+  correctionSourceId: uuid('correction_source_id'),
+  correctedAt: timestamp('corrected_at'),
+  // GW-06: penerima pesan dibekukan dari profil kaleng dalam transaksi
+  // pencatatan ini; null pada baris lama berarti belum ter-backfill.
+  recipientPhoneSnapshot: varchar('recipient_phone_snapshot', { length: 20 }),
+  recipientNameSnapshot: varchar('recipient_name_snapshot', { length: 100 }),
+  offlinePayloadHash: varchar('offline_payload_hash', { length: 64 }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (t) => ({
   collectionVersionUnq: uniqueIndex('collection_assignment_can_sequence_unq').on(t.assignmentId, t.canId, t.submitSequence),
+  correctionOperationUnq: uniqueIndex('collections_correction_operation_unq').on(t.correctionOperationId),
   collectionsOfficerStatusCollectedIdx: index('collections_officer_status_collected_idx').on(t.officerId, t.syncStatus, t.collectedAt),
 }));
 
@@ -248,6 +369,13 @@ export const canVisits = pgTable('can_visits', {
   id: uuid('id').primaryKey().defaultRandom(),
   canId: uuid('can_id').references(() => cans.id, { onDelete: 'cascade' }).notNull(),
   officerId: uuid('officer_id').references(() => officers.id).notNull(),
+  assignmentId: uuid('assignment_id').references(() => assignments.id, { onDelete: 'set null' }),
+  /** Identitas operasi offline untuk ACK idempoten; NULL untuk APK lama. */
+  offlineId: varchar('offline_id', { length: 100 }),
+  // Periode tugas, bukan bulan kalender saat kunjungan disinkronkan.
+  // Diisi dari periode assignment, atau display period untuk kunjungan tanpa tugas.
+  periodYear: integer('period_year').notNull(),
+  periodMonth: integer('period_month').notNull(),
   /** 'VERIFIKASI' | 'PENGGANTIAN' */
   purpose: varchar('purpose', { length: 20 }).notNull(),
   visitedAt: timestamp('visited_at').notNull(),
@@ -257,10 +385,67 @@ export const canVisits = pgTable('can_visits', {
   condition: varchar('condition', { length: 20 }),
   receivedAt: timestamp('received_at'),
   receivedBy: uuid('received_by').references(() => users.id),
+  /** Kode alasan baku untuk Tidak Dikunjungi/Dikembalikan. */
+  reasonCode: varchar('reason_code', { length: 40 }),
   notes: text('notes'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (t) => ({
   visitsCanVisitedIdx: index('can_visits_can_visited_idx').on(t.canId, t.visitedAt),
+  visitsOfficerPeriodIdx: index('can_visits_officer_period_idx').on(t.officerId, t.periodYear, t.periodMonth),
+  visitsOfflineIdUnq: uniqueIndex('can_visits_offline_id_unq').on(t.offlineId),
+}));
+
+// ============================================================================
+// Ledger keadaan kaleng — append-only, patch per dimensi.
+//
+// Setiap baris hanya mengisi dimensi yang BERUBAH. `effective_at` adalah waktu
+// kejadian (collected_at/visited_at, atau waktu transisi admin), sedangkan
+// `recorded_at` adalah waktu server mencatat. Urutan deterministik:
+// (effective_at, can_version). Baris baseline cutover (source_type
+// CUTOVER_BASELINE) menjadi jangkar replay; event sebelum baseline tidak
+// menimpa state terverifikasi saat cutover.
+//
+// FK ON DELETE CASCADE: ledger adalah bagian dari entitas kaleng. Penghapusan
+// permanen kaleng sudah dijaga guard riwayat/draft di canService; setelah lolos,
+// ledger tidak boleh menjadi orphan. Penghapusan baris ledger secara eksplisit
+// juga dilakukan di jalur hapus permanen agar maksudnya terbaca.
+export const canStateHistory = pgTable('can_state_history', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  canId: uuid('can_id').references(() => cans.id, { onDelete: 'cascade' }).notNull(),
+  lifecycleStatus: canLifecycleStatusEnum('lifecycle_status'),
+  physicalCondition: canPhysicalConditionEnum('physical_condition'),
+  physicalConditionSource: canPhysicalConditionSourceEnum('physical_condition_source'),
+  branchId: uuid('branch_id').references(() => branches.id, { onDelete: 'restrict' }),
+  effectiveAt: timestamp('effective_at').notNull(),
+  recordedAt: timestamp('recorded_at').defaultNow().notNull(),
+  canVersion: integer('can_version').notNull(),
+  /** CAN_CREATED | ADMIN_UPDATE | CONDITION_PROPOSAL | AUTO_EMPTY_STREAK | ... */
+  sourceType: varchar('source_type', { length: 40 }).notNull(),
+  /** ID stabil untuk idempotensi (collection id, proposal id, can id baseline, ...). */
+  sourceId: varchar('source_id', { length: 120 }).notNull(),
+  actorId: uuid('actor_id').references(() => users.id),
+  reasonCode: varchar('reason_code', { length: 40 }),
+  /**
+   * Atribusi periode tugas untuk rekap perubahan. Diisi eksplisit oleh setiap
+   * jalur penulis; periode bukan bulan kalender tindakan. NULL = tidak
+   * teratribusi dan tidak boleh ditebak dari `effective_at`.
+   */
+  periodYear: integer('period_year'),
+  periodMonth: integer('period_month'),
+  /** Relasi stabil ke koleksi/assignment pemicu (otomatisasi & task). */
+  triggerCollectionId: uuid('trigger_collection_id')
+    .references(() => collections.id, { onDelete: 'set null' }),
+  triggerAssignmentId: uuid('trigger_assignment_id')
+    .references(() => assignments.id, { onDelete: 'set null' }),
+}, (t) => ({
+  canStateHistoryCanOrderIdx: index('can_state_history_can_order_idx')
+    .on(t.canId, t.effectiveAt, t.canVersion),
+  canStateHistorySourceUnq: uniqueIndex('can_state_history_source_unq')
+    .on(t.sourceType, t.sourceId, t.canId),
+  canStateHistoryBranchEffectiveIdx: index('can_state_history_branch_effective_idx')
+    .on(t.branchId, t.effectiveAt),
+  canStateHistoryPeriodIdx: index('can_state_history_period_idx')
+    .on(t.periodYear, t.periodMonth, t.canId),
 }));
 
 // Notifications
@@ -275,9 +460,26 @@ export const notifications = pgTable('notifications', {
   sentAt: timestamp('sent_at'),
   errorMessage: text('error_message'),
   waMessageId: varchar('wa_message_id', { length: 100 }),
+  gatewayRequestId: uuid('gateway_request_id').unique(),
+  gatewayBranchId: uuid('gateway_branch_id'),
+  gatewayPayloadHash: varchar('gateway_payload_hash', { length: 64 }),
+  gatewayDeliveryStatus: varchar('gateway_delivery_status', { length: 32 }),
+  gatewayCheckedAt: timestamp('gateway_checked_at'),
+  gatewayTerminalStatus: varchar('gateway_terminal_status', { length: 16 }),
+  gatewayHadUnknown: boolean('gateway_had_unknown').default(false).notNull(),
+  gatewayLateSubmitted: boolean('gateway_late_submitted').default(false).notNull(),
+  gatewayAttempts: jsonb('gateway_attempts').$type<GatewayAttempt[]>().default(sql`'[]'::jsonb`).notNull(),
+  gatewayPollAttemptedAt: timestamp('gateway_poll_attempted_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (t) => ({
+  waRetentionIdx: index('notifications_wa_retention_idx')
+    .on(t.collectionId, t.createdAt)
+    .where(sql`${t.messageTemplate} = 'collection_receipt' and ${t.collectionId} is not null`),
+  waPollIdx: index('notifications_wa_monitor_poll_idx')
+    .on(t.gatewayPollAttemptedAt, t.createdAt)
+    .where(sql`${t.gatewayRequestId} is not null and ${t.gatewayBranchId} is not null`),
+}));
 
 // Activity Logs
 export const activityLogs = pgTable('activity_logs', {
@@ -526,6 +728,7 @@ export const periodDraftItems = pgTable('period_draft_items', {
   canId: uuid('can_id').references(() => cans.id).notNull(),
   officerId: uuid('officer_id').references(() => officers.id).notNull(),
   backupOfficerId: uuid('backup_officer_id').references(() => officers.id),
+  kind: assignmentKindEnum('kind').default('PICKUP').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (t) => ({
   draftCanUnq: uniqueIndex('period_draft_item_draft_can_unq').on(t.draftId, t.canId),
@@ -589,6 +792,13 @@ export const cansRelations = relations(cans, ({ one, many }) => ({
   collections: many(collections),
   conditionProposals: many(canConditionProposals),
   visits: many(canVisits),
+  stateHistory: many(canStateHistory),
+}));
+
+export const canStateHistoryRelations = relations(canStateHistory, ({ one }) => ({
+  can: one(cans, { fields: [canStateHistory.canId], references: [cans.id] }),
+  branch: one(branches, { fields: [canStateHistory.branchId], references: [branches.id] }),
+  actor: one(users, { fields: [canStateHistory.actorId], references: [users.id] }),
 }));
 
 export const canConditionProposalsRelations = relations(canConditionProposals, ({ one }) => ({

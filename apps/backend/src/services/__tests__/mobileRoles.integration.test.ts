@@ -5,21 +5,24 @@
  */
 import { db, closeDbConnection } from '../../config/database';
 import * as schema from '../../database/schema';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { ErrorCode } from '../../utils/errorCatalog';
 import {
+  getKeuanganHistory,
   getKeuanganInbox,
   getPeriodInfo,
   getStafSummary,
   saveDeviceToken,
+  removeDeviceToken,
 } from '../mobileRoles';
 import { listBranchBaVersions, listPpkBaVersions } from '../baPdfService';
-import { ensurePpkSubmission, ensureBranchSubmission } from '../ppkSubmissions';
+import { ensurePpkSubmission, ensureBranchSubmission, listSignedPpkSubmissions } from '../ppkSubmissions';
 import { submitCollection } from '../collectionSubmission';
 import {
   countersignPpkSubmission,
   getBaDownload,
-  signBranchSubmission,
   signPpkSubmission,
 } from '../cosign';
 import { reopenPpkSubmission } from '../reopen';
@@ -128,7 +131,6 @@ describe('C1-T9 peran mobile server (DB, R2 mock)', () => {
   let keuMwcActor: { userId: string; role: string; branchId: null; districtId: string };
   let ppkSubId: string;
   let branchSubId: string;
-  let branchSubId2: string;
   let uAdmR1: string;
 
   async function mkUser(email: string, phone: string, role: 'PETUGAS' | 'STAF_KEUANGAN' | 'STAF_PENGUMPULAN' | 'ADMIN_RANTING' | 'ADMIN_KECAMATAN', branchId: string | null, districtId: string | null) {
@@ -172,14 +174,14 @@ describe('C1-T9 peran mobile server (DB, R2 mock)', () => {
     const [asg1] = await db.insert(schema.assignments).values({ officerId: off.id, canId: can1.id, periodYear: 2026, periodMonth: 9, status: 'ACTIVE' }).returning();
     await db.transaction(async (tx) => submitCollection(tx as never, {
       assignmentId: asg1.id, canId: can1.id, officerId: off.id, nominal: 50000, collectedAt: new Date(2026, 8, 25, 10, 0, 0),
+      recordObservation: false,
     }, T0));
     const sPpk = await ensurePpkSubmission(off.id, bR1, 2026, 9);
     ppkSubId = sPpk.id;
     const ppkActor = { userId: uPpk, role: 'PETUGAS', branchId: bR1, districtId: dt9, officerId: off.id };
     await signPpkSubmission(ppkActor, { submissionId: ppkSubId, signaturePng: TINY_PNG_B64, consent: true }, CTX, T0);
 
-    // Branch R1: DRAFT polos (reopen di test riwayat tak menular ke mana-mana).
-    // Inbox MWC diuji lewat R2 (PPK FINAL + branch sign) di bawah.
+    // Legacy branch report remains only for its read-only PDF history test.
     const sBr = await ensureBranchSubmission(bR1, 2026, 9);
     branchSubId = sBr.id;
 
@@ -189,33 +191,50 @@ describe('C1-T9 peran mobile server (DB, R2 mock)', () => {
       preparedAt: new Date(T0.getTime() - 25 * 3_600_000),
     });
 
-    // R2: PPK FINAL + branch sign (DRAFT bertanda → inbox MWC).
-    // 40000 → bis 4000 → sisa 36000 → ekspektasi 10800 → setor pas.
+    // R2: PPK FINAL; no follow-up BA ranting-to-MWC step.
     const [can2] = await db.insert(schema.cans).values({ branchId: bR2, ownerName: 'Owner T9-2', ownerWhatsapp: '084000000900', qrCode: 'TEST-QR-T9-C2' }).returning();
     const [asg2] = await db.insert(schema.assignments).values({ officerId: off2.id, canId: can2.id, periodYear: 2026, periodMonth: 9, status: 'ACTIVE' }).returning();
     await db.transaction(async (tx) => submitCollection(tx as never, {
       assignmentId: asg2.id, canId: can2.id, officerId: off2.id, nominal: 40000, collectedAt: new Date(2026, 8, 25, 10, 0, 0),
+      recordObservation: false,
     }, T0));
     const sPpk2 = await ensurePpkSubmission(off2.id, bR2, 2026, 9);
     const uKeu2 = await mkUser('keu2-t9@test.com', '084000000908', 'STAF_KEUANGAN', bR2, null);
-    const uAdm2 = await mkUser('adminr2-t9@test.com', '084000000909', 'ADMIN_RANTING', bR2, null);
     const ppkActor2 = { userId: uPpk2, role: 'PETUGAS', branchId: bR2, districtId: dt9, officerId: off2.id };
     const keuActor2 = { userId: uKeu2, role: 'STAF_KEUANGAN', branchId: bR2, districtId: dt9 };
-    const admActor2 = { userId: uAdm2, role: 'ADMIN_RANTING', branchId: bR2, districtId: dt9 };
-    // Admin Ranting tak lagi menandatangani BA ranting (koreksi Pion 23 Sep
-    // 2026) — penandatangannya Bendahara Ranting, yaitu `keuActor2` di atas.
-    void admActor2;
     await signPpkSubmission(ppkActor2, { submissionId: sPpk2.id, signaturePng: TINY_PNG_B64, consent: true }, CTX, T0);
     await countersignPpkSubmission(keuActor2, { submissionId: sPpk2.id, signaturePng: TINY_PNG_B64, consent: true }, CTX, T0);
-    const sBr2 = await ensureBranchSubmission(bR2, 2026, 9);
-    branchSubId2 = sBr2.id;
-    await signBranchSubmission(keuActor2, { submissionId: sBr2.id, signaturePng: TINY_PNG_B64, consent: true, shareMwc: 10800 }, CTX, T0);
   });
 
   afterAll(async () => {
     await deleteMyAuditTrails();
     await withImmutableRulesDisabled(cleanupFixtures);
     await closeDbConnection();
+  });
+
+  test('riwayat BA PPK hanya FINAL milik petugas dan urut periode terbaru', async () => {
+    const ppk2 = await db.query.officers.findFirst({ where: eq(schema.officers.employeeCode, 'EMP-T9-2') });
+    const ppk1 = await db.query.officers.findFirst({ where: eq(schema.officers.employeeCode, 'EMP-T9-1') });
+    expect(ppk2).toBeDefined();
+    expect(ppk1).toBeDefined();
+
+    const october = await ensurePpkSubmission(ppk2!.id, bR2, 2026, 10);
+    const ppk2User = await db.query.users.findFirst({ where: eq(schema.users.email, 'ppk2-t9@test.com') });
+    const keu2User = await db.query.users.findFirst({ where: eq(schema.users.email, 'keu2-t9@test.com') });
+    expect(ppk2User).toBeDefined();
+    expect(keu2User).toBeDefined();
+    const ppk2Actor = { userId: ppk2User!.id, role: 'PETUGAS', branchId: bR2, districtId: dt9, officerId: ppk2!.id };
+    const keu2Actor = { userId: keu2User!.id, role: 'STAF_KEUANGAN', branchId: bR2, districtId: dt9 };
+    await signPpkSubmission(ppk2Actor, {
+      submissionId: october.id, signaturePng: TINY_PNG_B64, consent: true,
+    }, CTX, T0);
+    await countersignPpkSubmission(keu2Actor, {
+      submissionId: october.id, signaturePng: TINY_PNG_B64, consent: true,
+    }, CTX, T0);
+
+    const history = await listSignedPpkSubmissions(ppk2!.id);
+    expect(history.map((item) => item.period)).toEqual(['2026-10', '2026-09']);
+    expect(await listSignedPpkSubmissions(ppk1!.id)).toEqual([]);
   });
 
   test('period-info: batas + countdown deterministik; invalid ditolak', () => {
@@ -246,6 +265,50 @@ describe('C1-T9 peran mobile server (DB, R2 mock)', () => {
     });
   });
 
+  test('device-token migration clears ambiguous bindings and keeps unambiguous tokens', async () => {
+    const statements = readFileSync(path.resolve(__dirname, '../../database/migrations/0031_gw18_unique_fcm_token.sql'), 'utf8')
+      .split('--> statement-breakpoint');
+    await db.transaction(async (tx) => {
+      // Exercise the real migration on a connection-local fixture, never the users table.
+      await tx.execute(sql`CREATE TEMP TABLE users (id integer PRIMARY KEY, fcm_token varchar(255)) ON COMMIT DROP`);
+      await tx.execute(sql`SET LOCAL search_path TO pg_temp`);
+      await tx.execute(sql`INSERT INTO users VALUES (1, 'shared'), (2, 'shared'), (3, 'unique'), (4, NULL)`);
+      for (const statement of statements) await tx.execute(sql.raw(statement));
+      const rows = await tx.execute<{ fcm_token: string | null }>(sql`SELECT fcm_token FROM users ORDER BY id`);
+      expect(rows.map((row) => row.fcm_token)).toEqual([null, null, 'unique', null]);
+      await expect(tx.transaction(async (savepoint) => {
+        await savepoint.execute(sql`UPDATE users SET fcm_token = 'unique' WHERE id = 1`);
+      })).rejects.toThrow();
+    });
+  });
+
+  test('device-token: handoff and logout only detach the matching account and installation', async () => {
+    const [a, b] = [stafActor.userId, keuActor.userId];
+    const token = 'fcm-t9-shared-installation';
+    await saveDeviceToken(a, token);
+    await expect(removeDeviceToken(b, token)).resolves.toEqual({ removed: false });
+    await saveDeviceToken(b, token);
+    const owners = () => db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.fcmToken, token));
+    expect(await owners()).toEqual([{ id: b }]);
+    await expect(removeDeviceToken(a, token)).resolves.toEqual({ removed: false });
+    await expect(saveDeviceToken('00000000-0000-4000-8000-000000000000', token)).rejects.toMatchObject({
+      code: ErrorCode.VALIDATION_ERROR,
+    });
+    await expect(removeDeviceToken(b, 'fcm-t9-older-token')).resolves.toEqual({ removed: false });
+    expect(await owners()).toEqual([{ id: b }]);
+    await expect(removeDeviceToken(b, token)).resolves.toEqual({ removed: true });
+    expect(await owners()).toEqual([]);
+  });
+
+  test('device-token: concurrent claims for one installation leave one owner', async () => {
+    const token = 'fcm-t9-concurrent-installation';
+    const ids = [stafActor.userId, keuActor.userId];
+    await Promise.all(ids.map((id) => saveDeviceToken(id, token)));
+    const rows = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.fcmToken, token));
+    expect(rows).toHaveLength(1);
+    expect(ids).toContain(rows[0]?.id);
+  });
+
   test('staf ringkasan: scope ranting + eskalasi + progres + countdown K1; peran salah 403', async () => {
     const res = await getStafSummary(stafActor, 2026, 9, T0);
     expect(res.period).toBe('2026-09');
@@ -264,33 +327,15 @@ describe('C1-T9 peran mobile server (DB, R2 mock)', () => {
     });
   });
 
-  test('keuangan inbox: PPK_SIGNED + tahap-1 BA ranting seranting; branch-signed sedistrik', async () => {
+  test('keuangan inbox hanya memuat BA PPK yang menunggu tanda tangan Bendahara', async () => {
     const ranting = await getKeuanganInbox(keuActor, 2026, 9);
-    // Dua antrean untuk Bendahara Ranting: counter-sign BA PPK, lalu tanda
-    // tangan tahap 1 BA ranting (koreksi Pion 23 Sep 2026 — dulu yang
-    // dianggap menandatangani adalah Admin Ranting).
-    expect(ranting.items.length).toBe(2);
-    expect(ranting.items.find((i) => i.kind === 'ppk')).toMatchObject({
+    expect(ranting.items).toHaveLength(1);
+    expect(ranting.items[0]).toMatchObject({
       kind: 'ppk', submission_id: ppkSubId, needs_force: false,
-    });
-    // Angka tahap 1 diambil dari setoran PPK: 50000 → bisyaroh 5000 →
-    // ekspektasi 30% × 45000 = 13500. ppkSubId masih PPK_SIGNED, jadi
-    // prasyarat "semua PPK FINAL" belum terpenuhi dan UI harus menjelaskan.
-    expect(ranting.items.find((i) => i.kind === 'branch_sign')).toMatchObject({
-      kind: 'branch_sign',
-      submission_id: branchSubId,
-      branch_name: 'Ranting T9-1',
-      total: 50000,
-      bisyaroh_total: 5000,
-      expected_share: 13500,
-      ppk_total: 1,
-      ppk_belum_final: 1,
     });
 
     const mwc = await getKeuanganInbox(keuMwcActor, 2026, 9);
-    const branchItem = mwc.items.find((i) => i.submission_id === branchSubId2);
-    expect(branchItem).toMatchObject({ kind: 'branch' });
-
+    expect(mwc.items).toEqual([]);
     await expect(getKeuanganInbox(stafActor, 2026, 9)).rejects.toMatchObject({ code: ErrorCode.FORBIDDEN });
   });
 
@@ -321,23 +366,56 @@ describe('C1-T9 peran mobile server (DB, R2 mock)', () => {
     expect(branchVersions[branchVersions.length - 1].is_current).toBe(true);
   });
 
-  // Ditaruh paling akhir: ia menghapus baris ranting R1 sehingga `branchSubId`
-  // lama tidak berlaku lagi (tidak dipakai tes lain setelah ini).
-  test('keuangan inbox menghidupkan sendiri baris ranting (tanpa kunjungan web admin)', async () => {
-    // Regresi 23 Sep 2026: baris `branch_submissions` DRAFT hanya lahir dari
-    // `ensureBranchSubmission` di GET /admin/branch-submissions, yang bergerbang
-    // `rantingOnly` (Admin Ranting / Admin Kecamatan). Bendahara Ranting — justru
-    // pihak yang harus menandatangani — tidak bisa membuka halaman itu, sehingga
-    // antrean tanda tangan tahap 1-nya kosong sampai ada admin kebetulan lewat.
+  test('inbox keuangan tidak membuat atau menampilkan BA ranting-ke-MWC', async () => {
     await db.delete(schema.branchSubmissions).where(eq(schema.branchSubmissions.id, branchSubId));
     expect(
       await db.query.branchSubmissions.findFirst({ where: eq(schema.branchSubmissions.id, branchSubId) }),
     ).toBeUndefined();
 
     const inbox = await getKeuanganInbox(keuActor, 2026, 9);
-    const stage1 = inbox.items.find((i) => i.kind === 'branch_sign');
-    expect(stage1).toBeDefined();
-    // Baris lama sudah hilang → id yang muncul pasti hasil materialisasi inbox.
-    expect(stage1!.submission_id).not.toBe(branchSubId);
+    expect(inbox.items).toEqual([]);
+    expect(
+      await db.query.branchSubmissions.findFirst({
+        where: and(
+          eq(schema.branchSubmissions.branchId, bR1),
+          eq(schema.branchSubmissions.periodYear, 2026),
+          eq(schema.branchSubmissions.periodMonth, 9),
+        ),
+      }),
+    ).toBeUndefined();
+  });
+
+  test('keuangan history: hanya FINAL ranting periode tsb; gerbang peran & scope', async () => {
+    const keu2 = await db.query.users.findFirst({
+      where: eq(schema.users.email, 'keu2-t9@test.com'),
+    });
+    expect(keu2).toBeDefined();
+    const keu2Actor = {
+      userId: keu2!.id,
+      role: 'STAF_KEUANGAN',
+      branchId: bR2,
+      districtId: dt9,
+    };
+
+    const september = await getKeuanganHistory(keu2Actor, 2026, 9);
+    expect(september.period).toBe('2026-09');
+    expect(september.items.map(item => item.period)).toEqual(['2026-09']);
+    expect(september.items).toHaveLength(1);
+    expect(september.items[0]).toMatchObject({officer_name: 'Petugas T9-2'});
+
+    const october = await getKeuanganHistory(keu2Actor, 2026, 10);
+    expect(october.items).toHaveLength(1);
+
+    // R1 saat ini DRAFT (di-reopen di test riwayat versi) → arsip R1 kosong.
+    const rantingR1 = await getKeuanganHistory(keuActor, 2026, 9);
+    expect(rantingR1.items).toEqual([]);
+
+    // Peran salah / akun tanpa scope ranting.
+    await expect(getKeuanganHistory(stafActor, 2026, 9)).rejects.toMatchObject({
+      code: ErrorCode.FORBIDDEN,
+    });
+    await expect(getKeuanganHistory(keuMwcActor, 2026, 9)).rejects.toMatchObject({
+      code: ErrorCode.FORBIDDEN_SCOPE,
+    });
   });
 });

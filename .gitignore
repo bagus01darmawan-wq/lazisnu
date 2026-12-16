@@ -5,6 +5,8 @@ node_modules/
 
 # Environment Variables - JANGAN PERNAH DI-COMMIT!
 .env
+.secrets/
+gateway-staging-data/
 .env.local
 .env.*.local
 *.env
@@ -70,3 +72,10 @@ redis-data/
 # Build native C++ (CMake/ninja) — artefak lokap, jangan pernah di-commit
 apps/mobile/android/app/.cxx/
 apps/mobile/android/**/.cxx/
+
+# Local taste notes; do not commit.
+.commandcode/taste/taste.md
+.commandcode/taste/taste/taste.md
+
+# MCP local config berisi token 21st — jangan di-commit
+.mcp.json

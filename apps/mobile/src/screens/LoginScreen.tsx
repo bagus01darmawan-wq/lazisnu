@@ -22,6 +22,7 @@ import {useAuthStore} from '../stores';
 import {AppButton, AppCard, AppTextInput, SegmentedControl} from '../components/ui';
 import {Colors, Layout, Radius, Spacing, Typography} from '../theme';
 import type {AuthNavigationProp} from '../navigation/types';
+import {useLoginKeyboard} from '../hooks/useLoginKeyboard';
 
 const LoginScreen: React.FC = () => {
   const navigation = useNavigation<AuthNavigationProp>();
@@ -44,6 +45,10 @@ const LoginScreen: React.FC = () => {
   // Auto-prompt biometrik sekali saja saat panel pemulihan tampil —
   // menghindari prompt berulang setiap re-render.
   const autoBiometricAttempted = useRef(false);
+  const {viewportRef, scrollRef, bottomInset, reveal, blur, onViewportLayout, onScrollLayout} =
+    useLoginKeyboard();
+  const phoneFieldRef = useRef<React.ComponentRef<typeof View>>(null);
+  const passwordFieldRef = useRef<React.ComponentRef<typeof View>>(null);
 
   const validatePhone = () => {
     if (!phone.trim()) {
@@ -106,12 +111,18 @@ const LoginScreen: React.FC = () => {
   }, [showRecoveryPanel, isLoading, handleBiometricLogin]);
 
   return (
-    <View style={styles.container}>
+    <View
+      ref={viewportRef}
+      collapsable={false}
+      style={styles.container}
+      onLayout={onViewportLayout}>
       <StatusBar barStyle={'light-content'} />
       <KeyboardAvoidingView
-        style={styles.keyboardView}
+        style={[styles.keyboardView, {paddingBottom: bottomInset}]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
+          ref={scrollRef}
+          onLayout={onScrollLayout}
           keyboardShouldPersistTaps={'handled'}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}>
@@ -169,35 +180,43 @@ const LoginScreen: React.FC = () => {
             />
 
             <View style={styles.formStart}>
-              <AppTextInput
-                label={'Nomor handphone'}
-                placeholder={'Contoh: 081234567890'}
-                value={phone}
-                onChangeText={value => {
-                  setPhone(value);
-                  if (error) {
-                    clearError();
-                  }
-                }}
-                keyboardType={'phone-pad'}
-                autoComplete={'tel'}
-                icon={'phone-outline'}
-              />
+              <View ref={phoneFieldRef} collapsable={false}>
+                <AppTextInput
+                  label={'Nomor handphone'}
+                  placeholder={'Contoh: 081234567890'}
+                  value={phone}
+                  onChangeText={value => {
+                    setPhone(value);
+                    if (error) {
+                      clearError();
+                    }
+                  }}
+                  keyboardType={'phone-pad'}
+                  autoComplete={'tel'}
+                  icon={'phone-outline'}
+                  onFocus={() => reveal(phoneFieldRef)}
+                  onBlur={() => blur(phoneFieldRef)}
+                />
+              </View>
 
               {method === 'password' && (
-                <AppTextInput
-                  label={'Kata sandi'}
-                  placeholder={'Masukkan kata sandi'}
-                  value={password}
-                  onChangeText={setPassword}
-                  secureTextEntry={!showPassword}
-                  autoComplete={'password'}
-                  icon={showPassword ? 'eye-off-outline' : 'eye-outline'}
-                  onIconPress={() => setShowPassword(current => !current)}
-                  iconAccessibilityLabel={
-                    showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'
-                  }
-                />
+                <View ref={passwordFieldRef} collapsable={false}>
+                  <AppTextInput
+                    label={'Kata sandi'}
+                    placeholder={'Masukkan kata sandi'}
+                    value={password}
+                    onChangeText={setPassword}
+                    secureTextEntry={!showPassword}
+                    autoComplete={'password'}
+                    icon={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                    onIconPress={() => setShowPassword(current => !current)}
+                    iconAccessibilityLabel={
+                      showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'
+                    }
+                    onFocus={() => reveal(passwordFieldRef)}
+                    onBlur={() => blur(passwordFieldRef)}
+                  />
+                </View>
               )}
             </View>
 

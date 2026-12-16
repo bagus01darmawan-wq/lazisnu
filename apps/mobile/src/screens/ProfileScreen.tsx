@@ -27,7 +27,7 @@ import {APP_VERSION} from '../config/appConfig';
 import {AppButton, AppCard, StatusBadge} from '../components/ui';
 import {PeriodChip} from '../components/PeriodChip';
 import {PasswordSheet} from '../components/PasswordSheet';
-import {Colors, Layout, Radius, Shadows, Spacing, Typography} from '../theme';
+import {Colors, ComponentSizes, Layout, Radius, Shadows, Spacing, Typography} from '../theme';
 import {formatCurrency, formatPeriod, periodKeyOf} from '../utils/format';
 import {getErrorMessage} from '../utils/error';
 import {getInitials} from '../utils';
@@ -35,7 +35,7 @@ import {getInitials} from '../utils';
 const roleLabels: Record<string, string> = {
   PETUGAS: 'Petugas Penjemputan',
   STAF_PENGUMPULAN: 'Staf Pengumpulan',
-  STAF_KEUANGAN: 'Bendahara (Keuangan)',
+  STAF_KEUANGAN: 'Staf Keuangan (Bendahara)',
   ADMIN_RANTING: 'Admin Ranting',
   ADMIN_KECAMATAN: 'Admin Kecamatan',
 };
@@ -324,6 +324,11 @@ const ProfileScreen: React.FC = () => {
           label={'Nomor handphone'}
           value={user?.phone || 'Belum tersedia'}
         />
+        <InfoRow
+          icon={'map-marker-outline'}
+          label={'Nama ranting'}
+          value={user?.branch_name || 'Belum tersedia'}
+        />
         <InfoRow icon={'badge-account-outline'} label={'Peran akun'} value={role} last />
       </AppCard>
 
@@ -553,7 +558,7 @@ const InfoRow = ({
 
 const styles = StyleSheet.create({
   container: {flex: 1, backgroundColor: Colors.surface.page},
-  content: {paddingBottom: Spacing.xl},
+  content: {paddingBottom: ComponentSizes.bottomTabHeight + Spacing.xxl},
   header: {
     alignItems: 'center',
     paddingHorizontal: Layout.screenPadding,

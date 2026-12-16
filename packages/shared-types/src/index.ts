@@ -64,6 +64,16 @@ export enum AssignmentStatus {
   UNCOLLECTED = "UNCOLLECTED",
 }
 
+/**
+ * @deprecated Proyek historis/kompatibilitas APK lama. Semua tugas baru
+ * adalah penjemputan yang sama; jangan membuat cabang perilaku berdasarkan
+ * nilai ini.
+ */
+export enum AssignmentKind {
+  PICKUP = "PICKUP",
+  VISIT = "VISIT",
+}
+
 export enum SyncStatus {
   PENDING = "PENDING",
   COMPLETED = "COMPLETED",
@@ -83,6 +93,31 @@ export enum CanCondition {
   DIKEMBALIKAN = "DIKEMBALIKAN",
 }
 
+/**
+ * Status operasional kaleng (lifecycle) — dimensi terpisah dari kondisi fisik.
+ * Satu kaleng dapat berstatus NON_AKTIF dengan kondisi fisik BAIK/RUSAK/HILANG.
+ */
+export enum CanLifecycleStatus {
+  AKTIF = "AKTIF",
+  NON_AKTIF = "NON_AKTIF",
+  DIKEMBALIKAN = "DIKEMBALIKAN",
+}
+
+/** Kondisi fisik kaleng — independen dari status lifecycle. */
+export enum CanPhysicalCondition {
+  BAIK = "BAIK",
+  RUSAK = "RUSAK",
+  HILANG = "HILANG",
+}
+
+export type CanPhysicalConditionSource =
+  | "OBSERVED"
+  | "LEGACY_ASSUMPTION_BAIK"
+  | "CUTOVER_BASELINE";
+
+/** Kondisi fisik tiga nilai — kontrak batch/kunjungan (bukan lifecycle). */
+export type CanPhysicalConditionValue = "BAIK" | "RUSAK" | "HILANG";
+
 /** Kondisi yang masuk cakupan penempatan (HILANG punya cakupan sendiri). */
 export const PLACEMENT_CONDITIONS: CanCondition[] = [
   CanCondition.AKTIF,
@@ -90,7 +125,18 @@ export const PLACEMENT_CONDITIONS: CanCondition[] = [
   CanCondition.RUSAK,
 ];
 
-/** Kondisi yang boleh menerima tugas penjemputan bulanan. */
+/**
+ * Kondisi yang masuk target tugas bulanan: Aktif dan Masa jeda, termasuk
+ * seluruh kondisi fisik. Hanya Nonaktif/DIKEMBALIKAN yang dikeluarkan.
+ */
+export const TASK_ELIGIBLE_CONDITIONS: CanCondition[] = [
+  CanCondition.AKTIF,
+  CanCondition.NON_AKTIF,
+  CanCondition.RUSAK,
+  CanCondition.HILANG,
+];
+
+/** @deprecated Gunakan TASK_ELIGIBLE_CONDITIONS untuk penugasan. */
 export const ASSIGNABLE_CONDITIONS: CanCondition[] = [
   CanCondition.AKTIF,
   CanCondition.RUSAK,
@@ -122,6 +168,9 @@ export type ReturnedReasonCode = "OWNER_REQUEST" | "CAN_INACTIVE";
 
 /** Hasil tindakan petugas terhadap kaleng NON_AKTIF. */
 export type CanVisitOutcome = "ISI" | "KOSONG" | "DIKEMBALIKAN" | "TIDAK_DIKUNJUNGI";
+
+/** Hasil penjemputan yang disimpan pada koleksi. */
+export type CollectionResultOutcome = "BERISI" | "KOSONG";
 
 
 /** Pemicu usulan perubahan kondisi. */
@@ -269,6 +318,11 @@ export interface PeriodStateView {
   display_period: PeriodRefView;
   display_reason: PeriodPendingReason | null;
   unsettled: PeriodProgressView[];
+  /**
+   * Periode yang pekerjaannya sudah selesai (tidak ada tugas ACTIVE) tetapi
+   * tanda tangan belum FINAL. Banner Beranda hanya memakai daftar ini.
+   */
+  awaiting_signature?: PeriodProgressView[];
 }
 
 // ─── User ─────────────────────────────────────────────────────────────────────
@@ -280,6 +334,8 @@ export interface User {
   role: UserRole;
   district_id?: string;
   branch_id?: string;
+  /** Nama ranting/cabang (di-join) dari tabel branches di /auth/me. */
+  branch_name?: string | null;
   is_active: boolean;
   last_login?: string;
   created_at?: string;
@@ -318,7 +374,6 @@ export interface Can {
   branch_id: string;
   dukuh_id?: string;
   owner_name: string;
-  owner_phone?: string;
   owner_address?: string;
   dukuh?: string;
   rt?: string;
@@ -329,8 +384,16 @@ export interface Can {
   location_notes?: string;
   /** Masih dilacak sistem atau tidak (true: AKTIF/NON_AKTIF/RUSAK/HILANG, false: DIKEMBALIKAN). */
   is_active: boolean;
-  /** Kondisi bisnis kaleng — pakai kolom ini untuk perilaku, bukan `is_active`. */
+  /** @deprecated Proyeksi kompatibilitas; pakai lifecycle_status + physical_condition. */
   condition: CanCondition;
+  /** Dimensi status operasional (2026-11-13). */
+  lifecycle_status?: CanLifecycleStatus;
+  /** Dimensi kondisi fisik (2026-11-13). */
+  physical_condition?: CanPhysicalCondition;
+  /** Provenance kondisi fisik; LEGACY_ASSUMPTION_BAIK untuk backfill tanpa bukti. */
+  physical_condition_source?: CanPhysicalConditionSource;
+  /** Versi monotonik untuk urutan ledger. */
+  can_version?: number;
   last_collected_at?: string;
   total_collected: number;
   collection_count: number;
@@ -346,6 +409,7 @@ export interface Assignment {
   backup_officer_id?: string;
   period_year: number;
   period_month: number;
+  kind?: AssignmentKind;
   status: AssignmentStatus;
   assigned_at: string;
   completed_at?: string;
@@ -398,6 +462,9 @@ export interface Collection {
   sync_status: SyncStatus;
   /** Kondisi bisnis kaleng saat riwayat dibaca; mengikuti kondisi kaleng saat ini. */
   condition?: CanCondition;
+  /** Hasil penjemputan: Berisi/Kosong. */
+  result_outcome?: CollectionResultOutcome;
+  physical_condition?: CanPhysicalConditionValue | null;
   whatsapp_status?: string;
   submit_sequence?: number;
   alasan_resubmit?: string | null;
@@ -407,7 +474,12 @@ export interface Collection {
   can?: {
     qr_code: string;
     owner_name: string;
+    owner_whatsapp?: string | null;
     owner_address: string;
+    /** Wilayah administratif kaleng; dipakai kartu mobile untuk alamat. */
+    dukuh_name?: string;
+    rt?: string | null;
+    rw?: string | null;
   };
   server_timestamp?: string;
   device_info?: DeviceInfo;
@@ -458,14 +530,24 @@ export interface Task {
   can_id: string;
   qr_code: string;
   owner_name: string;
-  owner_phone: string;
+  owner_whatsapp: string;
   owner_address: string;
+  /** Wilayah administratif kaleng (diutamakan untuk tampilan alamat). */
+  dukuh_name?: string;
+  rt?: string | null;
+  rw?: string | null;
   latitude?: number;
   longitude?: number;
-  /** Kondisi kaleng (B2): menentukan perlakuan — NON_AKTIF butuh kunjungan, bukan penjemputan. */
+  /** Status/kondisi saat ini; NON_AKTIF berarti Masa jeda. */
   condition?: CanCondition;
+  physical_condition?: CanPhysicalCondition;
+  physical_condition_source?: CanPhysicalConditionSource;
   is_active?: boolean;
   status: AssignmentStatus;
+  /** @deprecated Proyeksi kompatibilitas APK lama; jangan dipakai UI baru. */
+  kind?: AssignmentKind;
+  /** Hasil penjemputan terbaru bila sudah ada. */
+  result_outcome?: CollectionResultOutcome;
   assigned_at: string;
   period: string;
   /** Kode alasan baku saat tugas berstatus UNCOLLECTED (dipakai tab Riwayat). */
@@ -500,9 +582,15 @@ export interface VisitTask {
   qr_code: string;
   owner_name: string;
   owner_address: string;
+  /** Wilayah administratif kaleng (diutamakan untuk tampilan alamat). */
+  dukuh_name?: string;
+  rt?: string | null;
+  rw?: string | null;
   latitude?: number;
   longitude?: number;
   condition: CanCondition;
+  physical_condition?: CanPhysicalCondition;
+  physical_condition_source?: CanPhysicalConditionSource;
   /** Status pelacakan aktual; jangan diasumsikan true hanya dari label NON_AKTIF. */
   is_active?: boolean;
   /**
@@ -513,6 +601,7 @@ export interface VisitTask {
    */
   assignment_id?: string | null;
   assignment_status?: string | null;
+  kind?: AssignmentKind;
   last_visit: string | null;
   last_visit_purpose: CanVisitPurpose | null;
   last_visit_outcome: CanVisitOutcome | null;
@@ -582,9 +671,14 @@ export interface OfflineCollection {
   collected_at: string;
   latitude?: number;
   longitude?: number;
+  /** @deprecated Alias legacy; selalu konsisten dengan physical_condition. */
   condition: Extract<CanCondition, 'AKTIF' | 'RUSAK' | 'HILANG'>;
+  /** Kondisi fisik eksplisit (kontrak 2026-11-13). */
+  physical_condition?: CanPhysicalConditionValue;
   /** ISI berarti kunjungan NON_AKTIF, bukan ordinary batch. */
   visit_outcome?: 'ISI';
+  /** Hasil eksplisit kontrak baru; Kosong tidak membawa nominal. */
+  result_outcome?: CollectionResultOutcome;
   device_info?: DeviceInfo;
   submit_sequence?: number;
   is_latest?: boolean;
@@ -623,6 +717,7 @@ export interface AuthLoginResponse {
     full_name: string;
     role: string;
     branch_id?: string;
+    branch_name?: string | null;
     district_id?: string;
   };
 }
@@ -634,6 +729,8 @@ export interface MeResponse {
   phone: string;
   role: string;
   branch_id?: string;
+  /** Nama ranting/cabang (di-join) dari tabel branches di /auth/me. */
+  branch_name?: string | null;
   district_id?: string;
   is_active: boolean;
   last_login?: string;
@@ -686,15 +783,21 @@ export interface RangeStatsResponse {
   /** COMPLETED + UNCOLLECTED (opsional untuk kompatibilitas server lama). */
   task_closed?: number;
   task_uncollected?: number;
-  /** Periode yang tersentuh rentang, format "YYYY-MM". */
+  /**
+   * Periode assignment yang punya kejadian di rentang (penjemputan atau
+   * penandaan tidak dijemput), format "YYYY-MM". Bukan bulan kalender rentang.
+   */
   months_covered: string[];
   /** Uang yang benar-benar tercatat (collected_at) di dalam rentang tanggal. */
   collected_in_range?: number;
+  /** Jumlah penjemputan dengan nominal nol dalam rentang tanggal. */
+  empty_in_range?: number;
   nominal_in_range?: number;
-  /** Tugas yang completed_at-nya jatuh di dalam rentang tanggal. */
+  /** Tugas COMPLETED yang completed_at-nya jatuh di dalam rentang (legacy). */
   task_completed_in_range?: number;
   /** Tugas yang ditutup (UNCOLLECTED) di dalam rentang tanggal. */
   task_uncollected_in_range?: number;
+  /** Event-based: dijemput + tidak dijemput pada rentang yang sama. */
   task_closed_in_range?: number;
   /** Sisa tugas ACTIVE pada periode assignment yang tercakup rentang. */
   task_active_in_periods?: number;
@@ -723,6 +826,9 @@ export interface DashboardTaskItem {
   qr_code: string;
   owner_name: string;
   address: string;
+  dukuh_name?: string;
+  rt?: string | null;
+  rw?: string | null;
   latitude?: number;
   longitude?: number;
   assigned_at: string;
@@ -781,12 +887,18 @@ export interface ResubmitTrackerItem {
 // Kunjungan bukan collection: tanpa nominal, tidak memengaruhi angka infak.
 export interface CanVisitHistoryItem {
   id: string;
+  /** Identitas replay offline; null pada catatan dari APK lama. */
+  offline_id?: string | null;
+  assignment_id?: string | null;
+  /** Periode assignment yang tercatat di server. */
+  period?: string;
   can_id: string;
   qr_code: string;
   owner_name: string;
   purpose: 'VERIFIKASI' | 'PENGGANTIAN';
   outcome: CanVisitOutcome;
   condition: CanCondition;
+  reason_code?: string | null;
   visited_at: string;
   notes?: string | null;
   received_at?: string | null;
@@ -800,8 +912,15 @@ export interface HistoryItem {
   can_id: string;
   qr_code: string;
   owner_name: string;
+  owner_whatsapp?: string | null;
   owner_address: string;
+  dukuh_name?: string;
+  rt?: string | null;
+  rw?: string | null;
   nominal: number;
+  /** Berisi/Kosong; data lama diturunkan dari nominal. */
+  result_outcome?: CollectionResultOutcome;
+  physical_condition?: CanPhysicalConditionValue | null;
   collected_at: string;
   /** Periode assignment ("YYYY-MM"), bukan bulan collected_at. */
   period?: string;
@@ -828,9 +947,14 @@ export interface BatchCollectionRequestItem {
   collected_at: string;
   latitude?: number;
   longitude?: number;
+  /** @deprecated Alias legacy; selalu konsisten dengan physical_condition. */
   condition: Extract<CanCondition, 'AKTIF' | 'RUSAK' | 'HILANG'>;
+  /** Kondisi fisik eksplisit (kontrak 2026-11-13). */
+  physical_condition?: CanPhysicalConditionValue;
   /** ISI berarti kunjungan NON_AKTIF, bukan ordinary batch. */
   visit_outcome?: 'ISI';
+  /** Hasil eksplisit kontrak baru; Kosong tidak membawa nominal. */
+  result_outcome?: CollectionResultOutcome;
   device_info?: DeviceInfo;
 }
 
@@ -914,13 +1038,13 @@ export interface OverviewSummary {
   successful_collections: number;
   /** Proposal APPROVED → AKTIF pada periode (jalur cepat tak tercakup). */
   reactivated: number;
-  /** Kaleng created_at masuk periode (arus masuk basis). */
-  new_cans: number;
-  /** Transisi → DIKEMBALIKAN pada periode (arus keluar basis). */
-  withdrawn: number;
   task_active: number;
   task_closed: number;
   task_completed: number;
+  /** Ditutup sebagai pengembalian oleh admin, bukan keberhasilan petugas. */
+  task_returned_admin?: number;
+  /** Penutupan oleh petugas (Dikembalikan petugas), bukan keberhasilan tersendiri. */
+  task_returned_officer?: number;
   task_uncollected: number;
   task_total: number;
 }
@@ -928,6 +1052,78 @@ export interface OverviewSummary {
 export interface OverviewConditionBreakdownItem {
   condition: CanCondition;
   count: number;
+}
+
+/**
+ * Snapshot dua kelompok pada akhir periode filter (2026-11-13).
+ * Status dan kondisi fisik TIDAK dijumlahkan sebagai total kaleng.
+ */
+export interface OverviewCanStateSnapshot {
+  /** Cutoff yang dipakai: akhir bulan historis atau `now` bulan berjalan. */
+  cutoff_at: string;
+  /** Awal ledger yang dapat dipercaya; null bila ledger belum ada. */
+  cutover_at: string | null;
+  /** False bila cutoff berada sebelum baseline/ledger lengkap. */
+  history_complete: boolean;
+  status: {
+    AKTIF: number;
+    NON_AKTIF: number;
+    DIKEMBALIKAN: number;
+  };
+  physical_condition: {
+    BAIK: number;
+    RUSAK: number;
+    HILANG: number;
+  };
+  /** Jumlah kondisi BAIK hasil asumsi backfill (bukan observasi). */
+  assumption_baik: number;
+  placement_coverage: number;
+  action_required: number;
+  /** Proyeksi legacy lima nilai untuk klien lama. */
+  legacy_breakdown: OverviewConditionBreakdownItem[];
+}
+
+/** Kelengkapan rekap perubahan per periode tugas. */
+export type OverviewCanChangeCompleteness =
+  | "complete"
+  | "partial"
+  | "unavailable"
+  | "provisional";
+
+export interface OverviewCanChangeDimensionCounts<TCategory extends string = string> {
+  /** Jumlah kaleng unik yang berubah pada dimensi ini. */
+  total: number;
+  /** Kaleng unik per nilai terakhir yang dicapai pada periode terkait. */
+  by_category: Record<TCategory, number>;
+}
+
+export interface OverviewCanChangeTaskPeriod {
+  /** Format "YYYY-MM" periode tugas. */
+  period: string;
+  /** Tahun periode tugas (dipakai UI untuk label, bukan tanggal tindakan). */
+  year: number;
+  /** Bulan periode tugas 1–12. */
+  month: number;
+  completeness: OverviewCanChangeCompleteness;
+  lifecycle: OverviewCanChangeDimensionCounts<string>;
+  physical_condition: OverviewCanChangeDimensionCounts<string>;
+}
+
+/**
+ * Rekap kaleng unik yang mengalami perubahan terkait periode tugas.
+ * Status dan kondisi fisik adalah dua kelompok independen; angkanya tidak
+ * dijumlahkan sebagai total kaleng. Rentang multi-bulan menjumlahkan hasil
+ * tiap periode tugas (kaleng yang sama dapat terhitung di dua bulan).
+ */
+export interface OverviewCanChangesByTaskPeriod {
+  /** Awal cakupan ledger yang dapat dibuktikan pada scope (anchor pertama). */
+  coverage_start: string | null;
+  completeness: OverviewCanChangeCompleteness;
+  /** Perubahan tanpa atribusi periode; tidak ditebak dari tanggal tindakan. */
+  unattributed_events: number;
+  periods: OverviewCanChangeTaskPeriod[];
+  lifecycle: OverviewCanChangeDimensionCounts<string>;
+  physical_condition: OverviewCanChangeDimensionCounts<string>;
 }
 
 export interface OverviewMonthlyTrendItem {
@@ -958,6 +1154,8 @@ export interface OverviewProductivityTotals {
   task_total: number;
   filled: number;
   empty: number;
+  /** Penutupan admin + petugas (Dikembalikan), kategori terpisah dari Berisi/Kosong. */
+  dikembalikan?: number;
   uncollected: number;
   active: number;
 }
@@ -968,10 +1166,13 @@ export interface ProductivityOfficerItem {
   employee_code: string;
   branch_id: string;
   branch_name: string;
+  /** Target tugas logis pada periode (REASSIGNED tidak dihitung). */
   assigned: number;
-  collected: number;
-  filled: number;
-  uncollected: number;
+  berisi: number;
+  kosong: number;
+  dikembalikan: number;
+  tidak_dijemput: number;
+  belum_selesai: number;
 }
 
 export interface ProductivityOfficersResponse {
@@ -985,7 +1186,25 @@ export interface OverviewResponse {
   period: OverviewPeriod;
   summary: OverviewSummary;
   condition_breakdown: OverviewConditionBreakdownItem[];
+  /** Dua kelompok independen sesuai posisi pada akhir periode filter. */
+  can_state_snapshot: OverviewCanStateSnapshot;
+  /** Rekap kaleng unik yang berubah, diatribusikan ke periode tugas. */
+  can_state_changes_by_task_period: OverviewCanChangesByTaskPeriod;
   monthly_trend: OverviewMonthlyTrendItem[];
   productivity: OverviewProductivityTotals;
   branch_comparison?: OverviewBranchComparisonItem[];
 }
+
+/**
+ * Batas nominal maksimum (dalam rupiah) yang boleh dicatat petugas —
+ * penjemputan maupun koreksi hasil. Didefinisikan di paket tipe bersama agar
+ * backend dan mobile menegakkan batas serta pesan yang sama (temuan 12).
+ */
+export const MAX_OFFICER_CORRECTION_NOMINAL = 10_000_000;
+
+/**
+ * Pesan seragam untuk penolakan nominal petugas di atas batas.
+ * Dipakai UI dan backend agar petugas melihat pesan yang sama.
+ */
+export const OFFICER_CORRECTION_NOMINAL_MESSAGE =
+  'Maksimal nominal per penjemputan adalah Rp10.000.000. Hubungi admin untuk penjemputan khusus.';

@@ -8,8 +8,11 @@ const mockTask = {
   id: 'task-1',
   qr_code: 'LZS-PT-2026-0842',
   owner_name: 'H. Ahmad Fauzi',
-  owner_phone: '081234567890',
+  owner_whatsapp: '081234567890',
   owner_address: 'Dukuh Krajan, Paninggaran',
+  dukuh_name: 'KRAJAN',
+  rt: '003',
+  rw: '004',
   period: 'Juli 2026',
   status: 'ACTIVE',
   last_collection: {nominal: 150000},
@@ -101,11 +104,11 @@ describe('TaskDetailScreen — detail penjemputan dari kartu tugas', () => {
     return tree;
   };
 
-  it('menampilkan judul Detail Penjemputan + baris info lengkap (termasuk Periode)', async () => {
+  it('menampilkan judul Detail Tugas + baris info lengkap (termasuk Periode)', async () => {
     const tree = await renderScreen();
     const text = allText(tree);
 
-    expect(text).toContain('Detail Penjemputan');
+    expect(text).toContain('Detail Tugas');
     expect(text).toContain('Kode QR');
     expect(text).toContain('LZS-PT-2026-0842');
     expect(text).toContain('Nama Pemilik');
@@ -113,11 +116,24 @@ describe('TaskDetailScreen — detail penjemputan dari kartu tugas', () => {
     expect(text).toContain('Nomor HP');
     expect(text).toContain('081234567890');
     expect(text).toContain('Alamat');
-    expect(text).toContain('Dukuh Krajan, Paninggaran');
+    expect(text).toContain('KRAJAN · RT 003 / RW 004');
     expect(text).toContain('Periode');
     expect(text).toContain('Penjemputan Terakhir');
     expect(text).toContain('Tidak Dijemput');
     expect(text).toContain('Lanjutkan');
+  });
+
+  it('menampilkan judul di header, sejajar dengan tombol kembali', async () => {
+    const tree = await renderScreen();
+    const title = tree.root
+      .findAllByType(require('react-native').Text)
+      .find(node => collectText(node.props.children) === 'Detail Tugas');
+    expect(title).toBeDefined();
+    expect(
+      title?.parent
+        ?.findAllByType(require('react-native').TouchableOpacity)
+        .some(node => node.props.accessibilityLabel === 'Kembali'),
+    ).toBe(true);
   });
 
   it('TIDAK menampilkan teks & ikon sukses alur scan (QR Code Terdeteksi!)', async () => {
@@ -153,11 +169,11 @@ describe('TaskDetailScreen — detail penjemputan dari kartu tugas', () => {
     });
 
     // Sheet alasan terbuka (BUKAN Alert lama).
-    const allText = tree.root
+    const screenText = tree.root
       .findAllByType(require('react-native').Text)
       .map(n => collectText(n.props.children))
       .join(' ');
-    expect(allText).toContain('Kenapa tidak terjemput?');
+    expect(screenText).toContain('Kenapa tidak terjemput?');
 
     // Pilih alasan "Lainnya", lalu Simpan.
     const option = tree.root

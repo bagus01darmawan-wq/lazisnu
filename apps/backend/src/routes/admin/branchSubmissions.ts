@@ -7,17 +7,13 @@ import { authorize } from '../../middleware/auth';
 import { assertBranchAccess } from '../../middleware/ownership';
 import { sendSuccess, sendError, sendInternalError } from '../../utils/response';
 import { isAppError } from '../../utils/AppError';
-import { signBranchSchema, reopenBranchSchema } from './schemas';
-import {
-  ensureBranchSubmission,
-  toBranchResponse,
-} from '../../services/ppkSubmissions';
+import { reopenBranchSchema } from './schemas';
+import { toBranchResponse } from '../../services/ppkSubmissions';
 import {
   deleteBaPdf,
   generateBaPdf,
   getBaDownload,
   getBranchBeritaAcara,
-  signBranchSubmission,
   type RequestContext,
 } from '../../services/cosign';
 import { reopenBranchSubmission } from '../../services/reopen';
@@ -55,7 +51,7 @@ function sendAppError(reply: FastifyReply, error: unknown, logger?: { error: (e:
 }
 
 export async function branchSubmissionsRoutes(fastify: FastifyInstance) {
-  // GET /v1/admin/branch-submissions?year=&month= — daftar scope-nya.
+  // GET /v1/admin/branch-submissions?year=&month= returns existing reports only.
   fastify.get('/branch-submissions', rantingOnly, async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const user = request.currentUser!;
@@ -96,11 +92,19 @@ export async function branchSubmissionsRoutes(fastify: FastifyInstance) {
       const nameOf = new Map<string, string>();
       for (const b of branchRows) nameOf.set(b.id, b.name);
 
-      const out: (ReturnType<typeof toBranchResponse> & { branch_name: string | null })[] = [];
-      for (const branchId of branchIds) {
-        const sub = await ensureBranchSubmission(branchId, year, month);
-        out.push({ ...toBranchResponse(sub), branch_name: nameOf.get(branchId) ?? null });
-      }
+      const submissions = branchIds.length > 0
+        ? await db.query.branchSubmissions.findMany({
+            where: and(
+              inArray(schema.branchSubmissions.branchId, branchIds),
+              eq(schema.branchSubmissions.periodYear, year),
+              eq(schema.branchSubmissions.periodMonth, month),
+            ),
+          })
+        : [];
+      const out = submissions.map((sub) => ({
+        ...toBranchResponse(sub),
+        branch_name: nameOf.get(sub.branchId) ?? null,
+      }));
       return sendSuccess(reply, out);
     } catch (error: unknown) {
       if (error instanceof z.ZodError) {
@@ -125,7 +129,6 @@ export async function branchSubmissionsRoutes(fastify: FastifyInstance) {
         { userId: user.userId, role: user.role, branchId: user.branchId, districtId: user.districtId },
         sub.branchId,
       );
-      const ensured = await ensureBranchSubmission(sub.branchId, sub.periodYear, sub.periodMonth);
       const ppks = await db.query.ppkSubmissions.findMany({
         where: and(
           eq(schema.ppkSubmissions.branchId, sub.branchId),
@@ -135,7 +138,7 @@ export async function branchSubmissionsRoutes(fastify: FastifyInstance) {
         with: { officer: { columns: { fullName: true } } },
       });
       return sendSuccess(reply, {
-        ...toBranchResponse(ensured.status === 'DRAFT' ? ensured : sub),
+        ...toBranchResponse(sub),
         ppk_penyusun: ppks.map((p) => ({
           officer_name: p.officer?.fullName ?? p.officerId,
           total: Number(p.totalAmount),
@@ -150,35 +153,6 @@ export async function branchSubmissionsRoutes(fastify: FastifyInstance) {
     }
   });
 
-  // POST /v1/admin/branch-submissions/:id/sign — Bendahara Ranting pemilik
-  // menandatangani di sesinya (+ angka T4); status tetap DRAFT menunggu MWC.
-  // signer_id = pemilik sesi (bukan body).
-  // Koreksi Pion 23 Sep 2026: BUKAN Admin Ranting. Bendahara Ranting =
-  // STAF_KEUANGAN bercakupan ranting (sama dengan peng-counter-sign BA PPK).
-  // Prasyarat semua PPK FINAL ditegakkan di service.
-  fastify.post(
-    '/branch-submissions/:id/sign',
-    { preHandler: [authorize('STAF_KEUANGAN')] },
-    async (request: FastifyRequest, reply: FastifyReply) => {
-      try {
-        const { id } = request.params as { id: string };
-        const body = signBranchSchema.parse(request.body);
-        const result = await signBranchSubmission(actorOf(request), {
-          submissionId: id,
-          signaturePng: body.signature_png,
-          consent: body.consent,
-          expectedVersion: body.expected_version,
-          shareMwc: body.share_mwc,
-          varianceReason: body.variance_reason,
-          linkedPeriods: body.linked_periods,
-          asNol: body.as_nol,
-        }, ctxOf(request));
-        return sendSuccess(reply, result);
-      } catch (error: unknown) {
-        return sendAppError(reply, error, fastify.log);
-      }
-    },
-  );
 
   // POST /v1/admin/branch-submissions/:id/reopen — C1-T7 (§14.8): Admin
   // Ranting pemilik / MWC membuka FINAL/FINAL_NOL → DRAFT + jendela 48 jam.

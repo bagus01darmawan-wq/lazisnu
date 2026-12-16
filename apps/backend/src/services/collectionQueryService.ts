@@ -9,6 +9,7 @@ import * as schema from '../database/schema';
 import { eq, and, desc, gte, lte, inArray, ilike, or, gt, sql, count } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { getLatestCollectionCondition } from './collectionSubmission';
+import { whatsappReportStatus } from '../utils/whatsappRetention';
 
 export interface CollectionScope {
   branchId?: string;
@@ -47,9 +48,27 @@ async function getCanIdsByDistrict(districtId: string): Promise<string[]> {
   return cans.map(c => c.id);
 }
 
+/**
+ * Kondisi periode assignment untuk koleksi: assignment_id milik periode
+ * yang diminta. Dipakai laporan web agar atribusi uang = periode penugasan,
+ * bukan bulan `collected_at`.
+ */
+export function assignmentPeriodCondition(year: number, months: number[]) {
+  return inArray(
+    schema.collections.assignmentId,
+    db.select({ id: schema.assignments.id }).from(schema.assignments)
+      .where(and(
+        eq(schema.assignments.periodYear, year),
+        inArray(schema.assignments.periodMonth, months),
+      )),
+  );
+}
+
 export async function buildCollectionsQuery(params: {
   startDate?: string;
   endDate?: string;
+  /** Bila diisi, filter memakai periode assignment (menang atas tanggal). */
+  period?: { year: number; months: number[] };
   officerId?: string;
   districtId?: string;
   branchId?: string;
@@ -59,7 +78,9 @@ export async function buildCollectionsQuery(params: {
   const latestCollectionCondition = getLatestCollectionCondition();
   const conditions: any[] = [eq(schema.collections.syncStatus, 'COMPLETED')];
 
-  if (params.startDate && params.endDate) {
+  if (params.period) {
+    conditions.push(assignmentPeriodCondition(params.period.year, params.period.months));
+  } else if (params.startDate && params.endDate) {
     conditions.push(and(
       gte(schema.collections.collectedAt, new Date(params.startDate)),
       lte(schema.collections.collectedAt, new Date(params.endDate))
@@ -74,7 +95,7 @@ export async function buildCollectionsQuery(params: {
     const officerIds = matchingOfficers.map(o => o.id);
 
     const matchingCans = await db.select({ id: schema.cans.id }).from(schema.cans)
-      .where(or(ilike(schema.cans.qrCode, keyword), ilike(schema.cans.ownerName, keyword), ilike(schema.cans.ownerPhone, keyword))!);
+      .where(or(ilike(schema.cans.qrCode, keyword), ilike(schema.cans.ownerName, keyword), ilike(schema.cans.ownerWhatsapp, keyword))!);
     const canIds = matchingCans.map(c => c.id);
 
     if (officerIds.length > 0 || canIds.length > 0) {
@@ -181,7 +202,8 @@ export async function getResubmitTrackerList(params: {
     .select({
       id: schema.collections.id,
       collectedAt: schema.collections.collectedAt,
-      correctedAt: schema.collections.submittedAt,
+      correctedAt: schema.collections.correctedAt,
+      submittedAt: schema.collections.submittedAt,
       submitSequence: schema.collections.submitSequence,
       originalNominal: previousCollection.nominal,
       correctedNominal: schema.collections.nominal,
@@ -214,7 +236,7 @@ export async function getResubmitTrackerList(params: {
   const items = rows.map((row) => ({
     id: row.id,
     collected_at: row.collectedAt,
-    corrected_at: row.correctedAt,
+    corrected_at: row.correctedAt ?? row.submittedAt,
     submit_sequence: row.submitSequence,
     original_nominal: Number(row.originalNominal),
     corrected_nominal: Number(row.correctedNominal),
@@ -237,7 +259,11 @@ export async function getCollectionsExportRows(whereClause: any) {
     with: {
       can: true,
       officer: { columns: { fullName: true, employeeCode: true } },
-      notifications: { orderBy: [desc(schema.notifications.createdAt)], limit: 1 },
+      notifications: {
+        where: eq(schema.notifications.messageTemplate, 'collection_receipt'),
+        orderBy: [desc(schema.notifications.createdAt)],
+        limit: 1,
+      },
     },
     orderBy: [desc(schema.collections.collectedAt)],
   });
@@ -253,7 +279,7 @@ export async function getCollectionsExportRows(whereClause: any) {
     submit_sequence: c.submitSequence,
     is_latest: true,
     alasan_resubmit: c.alasanResubmit || '',
-    wa_status: c.notifications[0]?.status || 'NOT_SENT',
+    wa_status: whatsappReportStatus(c.notifications[0]?.status, c.createdAt),
     wa_sent_at: c.notifications[0]?.sentAt || '',
   }));
 }

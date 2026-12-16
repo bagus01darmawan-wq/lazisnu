@@ -26,6 +26,8 @@ RUN corepack enable && corepack prepare pnpm@10 --activate
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/backend/package.json apps/backend/
 COPY packages/shared-types/package.json packages/shared-types/
+# pnpm install --prod pada stage ini tetap membaca patchedDependencies.
+COPY patches/ patches/
 COPY --from=build /app/packages/shared-types/dist packages/shared-types/dist
 COPY --from=build /app/apps/backend/dist apps/backend/dist
 COPY --from=build /app/apps/backend/src/assets apps/backend/dist/assets

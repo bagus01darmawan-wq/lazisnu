@@ -6,13 +6,13 @@ import { eq } from 'drizzle-orm';
 import { authorize } from '../../middleware/auth';
 import { sendSuccess, sendError, sendInternalError } from '../../utils/response';
 import { isAppError } from '../../utils/AppError';
-import { countersignBranchSchema, forceFinalizePpkSchema, reopenSubmissionSchema, signSubmissionSchema } from './schemas';
+import { forceFinalizePpkSchema, reopenSubmissionSchema, signSubmissionSchema } from './schemas';
 import {
   ensurePpkSubmission,
+  listSignedPpkSubmissions,
   toPpkResponse,
 } from '../../services/ppkSubmissions';
 import {
-  countersignBranchSubmission,
   countersignPpkSubmission,
   deleteBaPdf,
   forceFinalizePpkSubmission,
@@ -24,6 +24,8 @@ import {
 } from '../../services/cosign';
 import { listPpkBaVersions } from '../../services/baPdfService';
 import { reopenPpkSubmission } from '../../services/reopen';
+import { resolveDisplayPeriod } from '../../services/periodState';
+import { currentOperationalPeriod } from '../../utils/operationalTimeZone';
 
 function actorOf(request: FastifyRequest) {
   const user = request.currentUser!;
@@ -51,6 +53,21 @@ function sendAppError(reply: FastifyReply, error: unknown, logger?: { error: (e:
 }
 
 export async function submissionsRoutes(fastify: FastifyInstance) {
+  // GET /mobile/submissions/signed-history — semua BA final milik petugas.
+  fastify.get(
+    '/submissions/signed-history',
+    { preHandler: [authorize('PETUGAS')] },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const officerId = request.currentUser?.officerId;
+      if (!officerId) return sendError(reply, 403, 'FORBIDDEN', 'Bukan akun petugas');
+      try {
+        return sendSuccess(reply, await listSignedPpkSubmissions(officerId));
+      } catch (error: unknown) {
+        return sendInternalError(reply, error, fastify.log);
+      }
+    },
+  );
+
   // GET /mobile/submissions?year=&month= — setoran PPK miliknya (hitung ulang
   // otomatis selama DRAFT; baris FINAL beku).
   fastify.get('/submissions', async (request: FastifyRequest, reply: FastifyReply) => {
@@ -61,9 +78,9 @@ export async function submissionsRoutes(fastify: FastifyInstance) {
         return sendError(reply, 403, 'FORBIDDEN', 'Bukan akun petugas');
       }
       const query = request.query as { year?: string; month?: string };
-      const now = new Date();
-      const year = query.year ? z.coerce.number().int().min(2020).max(2100).parse(query.year) : now.getFullYear();
-      const month = query.month ? z.coerce.number().int().min(1).max(12).parse(query.month) : now.getMonth() + 1;
+      const display = (await resolveDisplayPeriod(user)) ?? currentOperationalPeriod();
+      const year = query.year ? z.coerce.number().int().min(2020).max(2100).parse(query.year) : display.year;
+      const month = query.month ? z.coerce.number().int().min(1).max(12).parse(query.month) : display.month;
 
       const officer = await db.query.officers.findFirst({
         where: eq(schema.officers.id, officerId),
@@ -168,27 +185,6 @@ export async function submissionsRoutes(fastify: FastifyInstance) {
     },
   );
 
-  // POST /mobile/branch-submissions/:id/countersign — Bendahara MWC
-  // (STAF_KEUANGAN sedistrik) → FINAL / FINAL_NOL.
-  fastify.post(
-    '/branch-submissions/:id/countersign',
-    { preHandler: [authorize('STAF_KEUANGAN')] },
-    async (request: FastifyRequest, reply: FastifyReply) => {
-      try {
-        const { id } = request.params as { id: string };
-        const body = countersignBranchSchema.parse(request.body);
-        const result = await countersignBranchSubmission(actorOf(request), {
-          submissionId: id,
-          signaturePng: body.signature_png,
-          consent: body.consent,
-          expectedVersion: body.expected_version,
-        }, ctxOf(request));
-        return sendSuccess(reply, result);
-      } catch (error: unknown) {
-        return sendAppError(reply, error, fastify.log);
-      }
-    },
-  );
 
   // GET /mobile/submissions/:id/berita-acara — teks readable dari snapshot.
   fastify.get(

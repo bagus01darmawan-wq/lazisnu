@@ -10,14 +10,24 @@ import * as schema from '../database/schema';
 import { and, eq } from 'drizzle-orm';
 import { type ExtractTablesWithRelations } from 'drizzle-orm';
 import { type PgTransaction } from 'drizzle-orm/pg-core';
-import { validateAssignmentForSubmit, submitCollection, assertCollectedAtInWindow } from './collectionSubmission';
+import {
+  validateAssignmentForSubmit,
+  submitCollection,
+  assertCollectedAtInWindow,
+  hashCollectionOperationPayload,
+  readCommittedCollection,
+  CollectionConfirmationError,
+} from './collectionSubmission';
 import { isOrdinaryBatchCondition, type CanConditionValue } from './conditionRules';
+import { ensurePeriodCanTask } from './periodTaskService';
 import { evaluateEmptyStreakForCan } from './conditionProposalService';
-import { getErrorMessage } from '../utils/error-guards';
+import { getErrorMessage, getPostgresError } from '../utils/error-guards';
 import { Errors } from '../utils/errorCatalog';
 import { isAppError, AppError } from '../utils/AppError';
 import { insertActivityLog } from './auditLogService';
 import { sendWhatsAppNotification } from './whatsapp';
+import { resolveDisplayPeriod, type PeriodRef } from './periodState';
+import { currentOperationalPeriod } from '../utils/operationalTimeZone';
 
 /** Satu item batch dari request mobile */
 export interface BatchCollectionItem {
@@ -29,7 +39,9 @@ export interface BatchCollectionItem {
   latitude?: number;
   longitude?: number;
   condition: Extract<CanConditionValue, 'AKTIF' | 'RUSAK' | 'HILANG'>;
+  physical_condition?: 'BAIK' | 'RUSAK' | 'HILANG';
   visit_outcome?: 'ISI';
+  result_outcome?: 'BERISI' | 'KOSONG';
   device_info?: {
     model: string;
     os_version: string;
@@ -80,10 +92,11 @@ type Transaction = PgTransaction<
   ExtractTablesWithRelations<typeof schema>
 >;
 
-async function getOrCreateVisitAssignment(
+async function getOrCreateTaskAssignment(
   tx: Transaction,
   canId: string,
   officerId: string,
+  period: PeriodRef,
 ) {
   const can = await tx.query.cans.findFirst({
     where: eq(schema.cans.id, canId),
@@ -93,7 +106,7 @@ async function getOrCreateVisitAssignment(
     throw Errors.VALIDATION_ERROR('Kaleng tidak ditemukan', { can_id: canId });
   }
   if (can.condition !== 'NON_AKTIF') {
-    throw Errors.VALIDATION_ERROR('visit_outcome hanya dapat digunakan untuk kaleng NON_AKTIF');
+    throw Errors.VALIDATION_ERROR('Tugas on-demand hanya dapat dibuat untuk kaleng Masa jeda');
   }
 
   const officer = await tx.query.officers.findFirst({
@@ -105,8 +118,11 @@ async function getOrCreateVisitAssignment(
   }
 
   const now = new Date();
-  const periodYear = now.getFullYear();
-  const periodMonth = now.getMonth() + 1;
+  // Periode kerja = periode aksi (display_period), bukan bulan kalender saat
+  // sinkronisasi. Tanpa ini, kunjungan NON_AKTIF yang diantrekan akhir bulan
+  // akan membuat tugas di bulan berikutnya dan uangnya pindah periode.
+  const periodYear = period.year;
+  const periodMonth = period.month;
   const where = and(
     eq(schema.assignments.canId, canId),
     eq(schema.assignments.officerId, officerId),
@@ -115,17 +131,39 @@ async function getOrCreateVisitAssignment(
   );
   const existing = await tx.query.assignments.findFirst({ where });
   if (existing) {
+    if (existing.status !== 'ACTIVE') {
+      throw Errors.VALIDATION_ERROR(
+        `Kaleng ini sudah dijemput pada periode ${periodYear}-${String(periodMonth).padStart(2, '0')} (status: ${existing.status}).`,
+      );
+    }
     return existing;
   }
 
+  // Satu tugas logis per kaleng/periode. Jangan menciptakan duplikat untuk
+  // petugas lain.
+  const otherAssignment = await tx.query.assignments.findFirst({
+    where: and(
+      eq(schema.assignments.canId, canId),
+      eq(schema.assignments.periodYear, periodYear),
+      eq(schema.assignments.periodMonth, periodMonth),
+    ),
+    columns: { officerId: true },
+  });
+  if (otherAssignment && otherAssignment.officerId !== officerId) {
+    throw Errors.VALIDATION_ERROR('Kaleng ini sudah memiliki tugas milik petugas lain');
+  }
+
+  const taskId = await ensurePeriodCanTask(tx, canId, periodYear, periodMonth);
   const [created] = await tx.insert(schema.assignments).values({
     canId,
+    taskId,
     officerId,
     periodYear,
     periodMonth,
+    kind: 'PICKUP',
     status: 'ACTIVE',
     assignedAt: now,
-    notes: 'Dibuat otomatis oleh sinkronisasi kunjungan NON_AKTIF',
+    notes: 'Dibuat otomatis oleh sinkronisasi untuk kaleng Masa jeda',
   }).onConflictDoNothing().returning();
 
   if (created) {
@@ -134,9 +172,105 @@ async function getOrCreateVisitAssignment(
 
   const raced = await tx.query.assignments.findFirst({ where });
   if (!raced) {
-    throw Errors.VALIDATION_ERROR('Gagal membuat assignment kunjungan NON_AKTIF');
+    throw Errors.VALIDATION_ERROR('Gagal membuat tugas untuk kaleng Masa jeda');
   }
   return raced;
+}
+
+/**
+ * Tentukan assignment untuk kunjungan ISI.
+ *
+ * Prioritas: assignment yang SUDAH dikirim klien (dibuat `ensure-assignment`
+ * memakai display_period). Membuat ulang di sini akan memindahkan uang ke
+ * periode lain setiap kali sinkronisasi tertunda melewati pergantian bulan.
+ * Pembuatan on-demand hanya fallback untuk payload lama tanpa assignment sah.
+ */
+async function resolveTaskAssignment(
+  tx: Transaction,
+  item: BatchCollectionItem,
+  officerId: string,
+  period: PeriodRef,
+) {
+  const sent = await tx.query.assignments.findFirst({
+    where: and(
+      eq(schema.assignments.id, item.assignment_id),
+      eq(schema.assignments.canId, item.can_id),
+      eq(schema.assignments.officerId, officerId),
+      eq(schema.assignments.status, 'ACTIVE'),
+    ),
+    columns: { id: true },
+  });
+  if (sent) return sent;
+
+  return getOrCreateTaskAssignment(tx, item.can_id, officerId, period);
+}
+
+function allowsTaskFallback(item: BatchCollectionItem): boolean {
+  return item.visit_outcome === 'ISI' || item.result_outcome === 'KOSONG';
+}
+
+/** Fingerprint payload asli; jangan ganti assignment kiriman dengan ID hasil resolusi. */
+function computeBatchItemHash(item: BatchCollectionItem): {
+  physicalCondition: 'BAIK' | 'RUSAK' | 'HILANG';
+  offlinePayloadHash: string;
+} {
+  const physicalCondition =
+    item.physical_condition ??
+    (item.condition === 'RUSAK' || item.condition === 'HILANG' ? item.condition : 'BAIK');
+  const offlinePayloadHash = hashCollectionOperationPayload({
+    assignmentId: item.assignment_id,
+    canId: item.can_id,
+    nominal: item.nominal,
+    collectedAt: item.collected_at,
+    condition: item.condition,
+    physicalCondition,
+    visitOutcome: item.visit_outcome,
+    resultOutcome: item.result_outcome,
+  });
+  return {physicalCondition, offlinePayloadHash};
+}
+
+async function compareCommittedBatchItem(
+  item: BatchCollectionItem,
+  offlinePayloadHash: string,
+  officerId: string,
+  winner: typeof schema.collections.$inferSelect,
+): Promise<'MATCH' | 'CONFLICT' | 'FORBIDDEN'> {
+  const [can, officer, visit] = await Promise.all([
+    db.query.cans.findFirst({
+      where: eq(schema.cans.id, winner.canId),
+      columns: {branchId: true},
+    }),
+    db.query.officers.findFirst({
+      where: eq(schema.officers.id, officerId),
+      columns: {branchId: true},
+    }),
+    db.query.canVisits.findFirst({
+      where: eq(schema.canVisits.offlineId, item.offline_id),
+    }),
+  ]);
+  if (!can?.branchId || !officer?.branchId || can.branchId !== officer.branchId) {
+    return 'FORBIDDEN';
+  }
+  // Untuk payload yang dapat memakai fallback, hash tetap mengikat ID tugas
+  // yang dikirim HP. ID tugas tersimpan adalah hasil resolusi server yang
+  // sudah commit; jangan resolusi ulang berdasarkan periode/status hari ini.
+  const identical =
+    winner.syncStatus === 'COMPLETED' &&
+    winner.officerId === officerId &&
+    (winner.assignmentId === item.assignment_id || allowsTaskFallback(item)) &&
+    winner.canId === item.can_id &&
+    Number(winner.nominal) === item.nominal &&
+    winner.offlinePayloadHash === offlinePayloadHash &&
+    winner.collectedAt.getTime() === new Date(item.collected_at).getTime() &&
+    (item.visit_outcome === 'ISI'
+      ? visit?.canId === item.can_id &&
+        visit.officerId === officerId &&
+        visit.assignmentId === winner.assignmentId &&
+        visit.outcome === 'ISI' &&
+        visit.visitedAt.getTime() === new Date(item.collected_at).getTime()
+      : visit == null);
+  return identical ? 'MATCH' : 'CONFLICT';
 }
 
 /**
@@ -146,13 +280,28 @@ async function processSyncItem(
   item: BatchCollectionItem,
   officerId: string,
   actorUserId: string,
+  visitPeriod: PeriodRef,
 ): Promise<BatchItemResult> {
+  const {physicalCondition, offlinePayloadHash} = computeBatchItemHash(item);
+
   // Duplicate check: offline_id sudah ada di DB
   const existing = await db.query.collections.findFirst({
     where: eq(schema.collections.offlineId, item.offline_id),
   });
 
   if (existing) {
+    const replay = await compareCommittedBatchItem(item, offlinePayloadHash, officerId, existing);
+    if (replay === 'FORBIDDEN') {
+      throw Errors.FORBIDDEN('Data transaksi ini tidak dapat diakses oleh petugas ini');
+    }
+    if (replay !== 'MATCH') {
+      throw new AppError(
+        'OPERATION_ID_CONFLICT',
+        'ID operasi sudah pernah dipakai untuk transaksi yang berbeda',
+        409,
+        false,
+      );
+    }
     return {
       offline_id: item.offline_id,
       server_id: existing.id,
@@ -168,13 +317,13 @@ async function processSyncItem(
   // collected_at (§14.3) + submit collection. Kunci/jendela melempar AppError
   // non-retryable → item batch jadi FAILED can_retry=false → antrean HP
   // memindah ke gagal permanen yang terlihat (tidak spam, tidak hilang).
-  const collection = await db.transaction(async (tx) => {
-    const visitAssignment = item.visit_outcome
-      ? await getOrCreateVisitAssignment(tx, item.can_id, officerId)
+  const collectionId = await db.transaction(async (tx) => {
+    const taskAssignment = allowsTaskFallback(item)
+      ? await resolveTaskAssignment(tx, item, officerId, visitPeriod)
       : undefined;
     const assignment = await validateAssignmentForSubmit(
       tx,
-      visitAssignment?.id ?? item.assignment_id,
+      taskAssignment?.id ?? item.assignment_id,
       item.can_id,
       officerId,
     );
@@ -188,7 +337,7 @@ async function processSyncItem(
         officerId,
         actionType: 'COLLECTED_AT_REJECTED',
         entityType: 'assignment',
-        entityId: visitAssignment?.id ?? item.assignment_id,
+        entityId: taskAssignment?.id ?? item.assignment_id,
         oldData: null,
         newData: {
           offline_id: item.offline_id,
@@ -203,7 +352,7 @@ async function processSyncItem(
     }
 
     const result = await submitCollection(tx, {
-      assignmentId: visitAssignment?.id ?? item.assignment_id,
+      assignmentId: taskAssignment?.id ?? item.assignment_id,
       canId: item.can_id,
       officerId,
       actorUserId,
@@ -212,16 +361,23 @@ async function processSyncItem(
       latitude: item.latitude?.toString(),
       longitude: item.longitude?.toString(),
       offlineId: item.offline_id,
+      offlinePayloadHash,
       deviceInfo: item.device_info,
       condition: item.condition,
+      physicalCondition: item.physical_condition ?? physicalCondition,
       allowNonActiveRestore: item.visit_outcome === 'ISI',
       visitOutcome: item.visit_outcome,
+      resultOutcome: item.result_outcome,
     });
     if (item.visit_outcome) {
       await tx.insert(schema.canVisits).values({
         canId: item.can_id,
         officerId,
+        periodYear: assignment.periodYear,
+        periodMonth: assignment.periodMonth,
         purpose: 'VERIFIKASI',
+        offlineId: item.offline_id,
+        assignmentId: assignment.id,
         outcome: item.visit_outcome,
         condition: item.condition,
         visitedAt: new Date(item.collected_at),
@@ -242,23 +398,23 @@ async function processSyncItem(
     // Evaluasi ambang ikut transaksi yang sama. Kegagalan proposal/evaluasi
     // membatalkan collection, bukan menghasilkan commit yang tidak lengkap.
     await evaluateEmptyStreakForCan(item.can_id, tx);
-    return result;
+    return result.id;
   });
 
-  const [can, officer] = await Promise.all([
-    db.query.cans.findFirst({ 
-      where: eq(schema.cans.id, item.can_id),
-      with: { branch: true }
-    }),
-    db.query.officers.findFirst({ where: eq(schema.officers.id, officerId) }),
-  ]);
+  const collection = await readCommittedCollection(collectionId);
+  const { can, officer } = collection;
 
   // Nominal Rp 0 tidak memicu WA ke pemilik — cukup dicatat sistem.
-  if (can?.ownerWhatsapp && item.nominal > 0) {
+  // GW-06: tujuan memakai snapshot penerima dari transaksi penjemputan,
+  // bukan profil terkini; fallback profil hanya untuk baris lama.
+  const recipientPhone = collection.recipientPhoneSnapshot ?? can?.ownerWhatsapp;
+  const recipientName = collection.recipientNameSnapshot ?? can?.ownerName ?? '';
+  if (can && recipientPhone && item.nominal > 0) {
     try {
-      await sendWhatsAppNotification(can.ownerWhatsapp, can.ownerName, item.nominal, officer?.fullName || 'Petugas Lazisnu', {
-        collectionId: collection.id, 
+      await sendWhatsAppNotification(recipientPhone, recipientName, item.nominal, officer?.fullName || 'Petugas Lazisnu', {
+        collectionId: collection.id,
         collectedAt: item.collected_at,
+        branchId: can.branchId,
         branchName: can.branch?.name
       });
     } catch {
@@ -286,13 +442,63 @@ export async function syncCollectionsBatch(
   let succeeded = 0;
   let failed = 0;
 
+  // Periode aksi dihitung sekali per batch (bukan per item): kunjungan
+  // NON_AKTIF tanpa tugas harus dibuat di periode kerja petugas, bukan
+  // bulan kalender saat HP kembali online.
+  const visitPeriod = (await resolveDisplayPeriod({
+    role: 'PETUGAS',
+    officerId,
+  })) ?? currentOperationalPeriod();
+
   for (const item of items) {
     try {
-      const result = await processSyncItem(item, officerId, actorUserId);
+      const result = await processSyncItem(item, officerId, actorUserId, visitPeriod);
       results.push(result);
       succeeded++;
     } catch (err) {
+      // GW-13: konfirmasi pasca-commit yang gagal tetap FAILED retryable — jangan
+      // diklaim sukses. Replay identik hanya untuk error yang terjadi sebelum
+      // transaksi ini terbukti commit (perlombaan/ACK hilang).
+      if (!(err instanceof CollectionConfirmationError)) {
+        // Replay identik dari balapan/ACK hilang: jawaban ALREADY_SYNCED bila
+        // pemenang yang sudah commit adalah transaksi yang sama — apa pun
+        // error yang memenangkan perlombaan (termasuk assignment selesai).
+        try {
+          const {offlinePayloadHash} = computeBatchItemHash(item);
+          const winner = await db.query.collections.findFirst({
+            where: eq(schema.collections.offlineId, item.offline_id),
+          });
+          if (winner && await compareCommittedBatchItem(item, offlinePayloadHash, officerId, winner) === 'MATCH') {
+            results.push({
+              offline_id: item.offline_id,
+              server_id: winner.id,
+              status: 'ALREADY_SYNCED',
+            });
+            succeeded++;
+            continue;
+          }
+        } catch {
+          // Perbandingan gagal — lanjut klasifikasi biasa (bukan klaim sukses).
+        }
+      }
+
       const classification = classifySyncError(err);
+
+      // 23505 yang tidak identik: konflik yang terlihat, bukan retry tak
+      // berujung dan bukan sukses rekayasa.
+      const pgError = getPostgresError(err);
+      if (pgError?.code === '23505') {
+        results.push({
+          offline_id: item.offline_id,
+          status: 'FAILED',
+          error: 'ID operasi sudah pernah dipakai untuk transaksi yang berbeda',
+          error_code: 'OPERATION_ID_CONFLICT',
+          error_type: 'VALIDATION',
+          can_retry: false,
+        });
+        failed++;
+        continue;
+      }
 
       results.push({
         offline_id: item.offline_id,

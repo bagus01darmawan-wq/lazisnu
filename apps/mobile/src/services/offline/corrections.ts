@@ -9,25 +9,30 @@ import {generateOfflineId, getOfficerSuffix} from './queue';
  * pada record synced memerlukan audit trail di server (alasan_resubmit), sehingga
  * saat offline niat koreksi disimpan lokal dan dibuang ke server saat online.
  *
- * Batasan v1 (dokumentasi standar Bab offline-first): endpoint resubmit server
- * tidak idempoten — jika request terkirim tapi respons timeout, retry manual
- * berpotensi menghasilkan dua baris koreksi. Flush hanya auto-retry pada
- * kegagalan jaringan yang pasti; lihat sync.ts flushCorrections().
+ * correction_id adalah identitas operasi yang stabil pada setiap retry.
+ * Server yang sudah mendukung operation_id dapat mengenali pengiriman ulang.
  */
 
 export interface QueuedCorrection {
   correction_id: string;
   // UUID record server (bukan offline_id) — target endpoint /collections/:id/resubmit
+  // atau, untuk target_kind === 'visit', id baris can_visits (dibiarkan kosong dan
+  // visit_id diisi). Dibiarkan terisi agar entri lama dan pembaca lain tetap valid.
   collection_id: string;
   nominal_lama: number;
   nominal_baru: number;
   alasan_resubmit: string;
   created_at: string;
   retry_attempts?: number;
+  delivery_started?: boolean;
   next_retry_at?: string;
   error_type?: 'VALIDATION' | 'SERVER' | 'NOT_LATEST';
   can_retry?: boolean;
   error_message?: string;
+  /** Target jalur koreksi: koleksi tersinkron (default) atau kunjungan Kosong historis. */
+  target_kind?: 'collection' | 'visit';
+  /** id can_visits saat target_kind === 'visit' (jalur /mobile/visits/:id/correct). */
+  visit_id?: string;
 }
 
 type CorrectionChangeListener = () => void;
@@ -46,11 +51,15 @@ const getFailedCorrectionKey = () => `correction_queue_failed${getOfficerSuffix(
 const MAX_RETRIES = 3;
 
 export function isValidQueuedCorrection(item: QueuedCorrection): boolean {
+  const targetKind = item.target_kind ?? 'collection';
+  const targetValid =
+    targetKind === 'visit'
+      ? typeof item.visit_id === 'string' && item.visit_id.length > 0
+      : typeof item.collection_id === 'string' && item.collection_id.length > 0;
   return (
     typeof item.correction_id === 'string' &&
     item.correction_id.length > 0 &&
-    typeof item.collection_id === 'string' &&
-    item.collection_id.length > 0 &&
+    targetValid &&
     Number.isSafeInteger(item.nominal_lama) &&
     item.nominal_lama >= 0 &&
     Number.isSafeInteger(item.nominal_baru) &&
@@ -60,6 +69,17 @@ export function isValidQueuedCorrection(item: QueuedCorrection): boolean {
     typeof item.created_at === 'string' &&
     !isNaN(Date.parse(item.created_at))
   );
+}
+
+/** Kunci collapse antrean: satu koreksi terbaru per target (koleksi atau visit). */
+function correctionTargetKey(item: {
+  target_kind?: 'collection' | 'visit';
+  collection_id: string;
+  visit_id?: string;
+}): string {
+  return item.target_kind === 'visit'
+    ? `visit:${item.visit_id}`
+    : `collection:${item.collection_id}`;
 }
 
 export const correctionQueue = {
@@ -84,8 +104,8 @@ export const correctionQueue = {
 
   /**
    * Menyimpan niat koreksi. Jika sudah ada koreksi belum terkirim untuk
-   * collection_id yang sama, entri lama DITIMPA (collapse) — yang terakhir
-   * menang, antrean tidak menumpuk koreksi berantai untuk record yang sama.
+   * target yang sama (koleksi atau kunjungan), entri lama DITIMPA (collapse)
+   * — yang terakhir menang, antrean tidak menumpuk koreksi berantai.
    */
   enqueue: (
     item: Omit<QueuedCorrection, 'correction_id' | 'created_at'> &
@@ -101,8 +121,14 @@ export const correctionQueue = {
     }
 
     const queue = correctionQueue.getQueue();
-    const existingIdx = queue.findIndex(entry => entry.collection_id === full.collection_id);
+    const existingIdx = queue.findIndex(
+      entry => correctionTargetKey(entry) === correctionTargetKey(full),
+    );
     const collapsed = existingIdx !== -1;
+    const existing = queue[existingIdx];
+    if (existing && (existing.delivery_started || (existing.retry_attempts || 0) > 0)) {
+      return {queued: false, collapsed: false, correction_id: full.correction_id};
+    }
     if (collapsed) {
       queue.splice(existingIdx, 1, full);
     } else {
@@ -117,6 +143,13 @@ export const correctionQueue = {
     return correctionQueue.getQueue().find(entry => entry.collection_id === collectionId);
   },
 
+  /** Koreksi Kosong historis untuk can_visits tertentu, bila ada yang tertinggal. */
+  getLatestByVisitId: (visitId: string): QueuedCorrection | undefined => {
+    return correctionQueue
+      .getQueue()
+      .find(entry => entry.target_kind === 'visit' && entry.visit_id === visitId);
+  },
+
   dequeue: (correctionIds: string[]): void => {
     const queue = correctionQueue.getQueue();
     const previousLength = queue.length;
@@ -129,6 +162,16 @@ export const correctionQueue = {
   },
 
   getQueueCount: (): number => correctionQueue.getQueue().length,
+
+  markSending: (correctionId: string): boolean => {
+    const queue = correctionQueue.getQueue();
+    const item = queue.find(entry => entry.correction_id === correctionId);
+    if (!item) return false;
+    item.delivery_started = true;
+    getOfflineStorage().set(getCorrectionQueueKey(), JSON.stringify(queue));
+    notifyCorrectionsChanged();
+    return true;
+  },
 
   getRetryableCorrections: (): QueuedCorrection[] => {
     const now = Date.now();

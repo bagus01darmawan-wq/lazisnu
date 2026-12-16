@@ -1,24 +1,23 @@
 /**
  * Test integrasi productivityService.
  *
- * Mengunci definisi metrik produktivitas PPK:
- * - Tabel per-PPK: assigned (tugas periode), collected (COMPLETED terbaru),
- *   filled (nominal > 0), uncollected. Petugas tanpa tugas tidak tampil.
- * - Arus: new_cans (created_at periode), withdrawn (→ DIKEMBALIKAN periode),
- *   reactivated (proposal APPROVED → AKTIF periode).
+ * Mengunci definisi metrik produktivitas PPK per jenis tugas:
+ * - Penjemputan memakai tugas PICKUP dan setoran terbaru saja.
+ * - Kunjungan memakai tugas VISIT dan hasil verifikasi terbaru per kaleng-periode.
+ * - Setoran VISIT ISI tidak tercampur ke angka penjemputan.
+ * - Reaktivasi: proposal APPROVED → AKTIF periode.
+ *   (Arus "baru disebar"/"ditarik" dihapus 2026-11-13 — bukan bagian kartu.)
  *
  * Tanggal fixture eksplisit (Agu/Sep 2026) agar tidak tergantung tanggal
- * jalan test, kecuali yang memang dihitung sebagai "baru".
+ * jalan test.
  */
 import { eq } from 'drizzle-orm';
 import { randomUUID } from 'crypto';
 import { db } from '../../config/database';
 import * as schema from '../../database/schema';
 import {
-  getNewCansCount,
   getOfficerProductivity,
   getReactivatedCount,
-  getWithdrawnCount,
 } from '../productivityService';
 
 const TAG = randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
@@ -34,11 +33,27 @@ const IDS = {
   canMissed: randomUUID(),
   canWithdrawn: randomUUID(),
   canNew: randomUUID(),
+  canVisitIsi: randomUUID(),
+  canVisitEmpty: randomUUID(),
+  canVisitReturned: randomUUID(),
+  canVisitFailed: randomUUID(),
+  canVisitOnly: randomUUID(),
   asg1: randomUUID(),
   asg2: randomUUID(),
   asg3: randomUUID(),
+  asgVisitIsi: randomUUID(),
+  asgVisitEmpty: randomUUID(),
+  asgVisitReturned: randomUUID(),
+  asgVisitFailed: randomUUID(),
+  asgVisitOnly: randomUUID(),
   col1: randomUUID(),
   col2: randomUUID(),
+  colVisitIsi: randomUUID(),
+  visitIsi: randomUUID(),
+  visitEmpty: randomUUID(),
+  visitReturned: randomUUID(),
+  visitFailed: randomUUID(),
+  visitOnly: randomUUID(),
   proposal: randomUUID(),
 };
 
@@ -68,7 +83,7 @@ describe('productivityService', () => {
       },
       {
         id: IDS.user2, email: `fp2.${TAG}@example.test`, passwordHash: 'x',
-        fullName: 'PPK Tanpa Tugas', phone: `6281302${TAG}`, role: 'PETUGAS',
+        fullName: 'PPK Kunjungan Saja', phone: `6281302${TAG}`, role: 'PETUGAS',
         districtId: IDS.district, branchId: IDS.branch,
       },
     ]);
@@ -80,7 +95,7 @@ describe('productivityService', () => {
       },
       {
         id: IDS.officer2, userId: IDS.user2, employeeCode: `FP2${TAG}`,
-        fullName: 'PPK Tanpa Tugas', phone: `6281302${TAG}`,
+        fullName: 'PPK Kunjungan Saja', phone: `6281302${TAG}`,
         districtId: IDS.district, branchId: IDS.branch, isActive: true,
       },
     ]);
@@ -110,11 +125,41 @@ describe('productivityService', () => {
         ownerWhatsapp: `6282305${TAG}`, condition: 'AKTIF', isActive: true,
         createdAt: SEP(10), updatedAt: SEP(10),
       },
+      {
+        id: IDS.canVisitIsi, branchId: IDS.branch, ownerName: 'Warga Kunjungan Isi',
+        ownerWhatsapp: `6282306${TAG}`, condition: 'NON_AKTIF', isActive: false,
+        createdAt: AUG(8), updatedAt: SEP(11),
+      },
+      {
+        id: IDS.canVisitEmpty, branchId: IDS.branch, ownerName: 'Warga Kunjungan Kosong',
+        ownerWhatsapp: `6282307${TAG}`, condition: 'NON_AKTIF', isActive: false,
+        createdAt: AUG(9), updatedAt: SEP(11),
+      },
+      {
+        id: IDS.canVisitReturned, branchId: IDS.branch, ownerName: 'Warga Kunjungan Kembali',
+        ownerWhatsapp: `6282308${TAG}`, condition: 'NON_AKTIF', isActive: false,
+        createdAt: AUG(10), updatedAt: SEP(11),
+      },
+      {
+        id: IDS.canVisitFailed, branchId: IDS.branch, ownerName: 'Warga Tak Terkunjungi',
+        ownerWhatsapp: `6282309${TAG}`, condition: 'NON_AKTIF', isActive: false,
+        createdAt: AUG(11), updatedAt: SEP(11),
+      },
+      {
+        id: IDS.canVisitOnly, branchId: IDS.branch, ownerName: 'Warga Kunjungan Saja',
+        ownerWhatsapp: `6282310${TAG}`, condition: 'NON_AKTIF', isActive: false,
+        createdAt: AUG(12), updatedAt: SEP(11),
+      },
     ]);
     await db.insert(schema.assignments).values([
-      { id: IDS.asg1, canId: IDS.canFilled, officerId: IDS.officer1, periodYear: 2026, periodMonth: 9, status: 'COMPLETED' },
-      { id: IDS.asg2, canId: IDS.canEmpty, officerId: IDS.officer1, periodYear: 2026, periodMonth: 9, status: 'COMPLETED' },
-      { id: IDS.asg3, canId: IDS.canMissed, officerId: IDS.officer1, periodYear: 2026, periodMonth: 9, status: 'UNCOLLECTED' },
+      { id: IDS.asg1, canId: IDS.canFilled, officerId: IDS.officer1, periodYear: 2026, periodMonth: 9, kind: 'PICKUP', status: 'COMPLETED' },
+      { id: IDS.asg2, canId: IDS.canEmpty, officerId: IDS.officer1, periodYear: 2026, periodMonth: 9, kind: 'PICKUP', status: 'COMPLETED' },
+      { id: IDS.asg3, canId: IDS.canMissed, officerId: IDS.officer1, periodYear: 2026, periodMonth: 9, kind: 'PICKUP', status: 'UNCOLLECTED' },
+      { id: IDS.asgVisitIsi, canId: IDS.canVisitIsi, officerId: IDS.officer1, periodYear: 2026, periodMonth: 9, kind: 'VISIT', status: 'COMPLETED' },
+      { id: IDS.asgVisitEmpty, canId: IDS.canVisitEmpty, officerId: IDS.officer1, periodYear: 2026, periodMonth: 9, kind: 'VISIT', status: 'COMPLETED' },
+      { id: IDS.asgVisitReturned, canId: IDS.canVisitReturned, officerId: IDS.officer1, periodYear: 2026, periodMonth: 9, kind: 'VISIT', status: 'COMPLETED' },
+      { id: IDS.asgVisitFailed, canId: IDS.canVisitFailed, officerId: IDS.officer1, periodYear: 2026, periodMonth: 9, kind: 'VISIT', status: 'UNCOLLECTED' },
+      { id: IDS.asgVisitOnly, canId: IDS.canVisitOnly, officerId: IDS.officer2, periodYear: 2026, periodMonth: 9, kind: 'VISIT', status: 'COMPLETED' },
     ]);
     await db.insert(schema.collections).values([
       {
@@ -124,6 +169,32 @@ describe('productivityService', () => {
       {
         id: IDS.col2, assignmentId: IDS.asg2, canId: IDS.canEmpty, officerId: IDS.officer1,
         nominal: BigInt(0), collectedAt: SEP(11), syncStatus: 'COMPLETED', submitSequence: 1,
+      },
+      {
+        id: IDS.colVisitIsi, assignmentId: IDS.asgVisitIsi, canId: IDS.canVisitIsi, officerId: IDS.officer1,
+        nominal: BigInt(75000), collectedAt: SEP(11), syncStatus: 'COMPLETED', submitSequence: 1,
+      },
+    ]);
+    await db.insert(schema.canVisits).values([
+      {
+        id: IDS.visitIsi, canId: IDS.canVisitIsi, officerId: IDS.officer1,
+        periodYear: 2026, periodMonth: 9, purpose: 'VERIFIKASI', outcome: 'ISI', visitedAt: SEP(11),
+      },
+      {
+        id: IDS.visitEmpty, canId: IDS.canVisitEmpty, officerId: IDS.officer1,
+        periodYear: 2026, periodMonth: 9, purpose: 'VERIFIKASI', outcome: 'KOSONG', visitedAt: SEP(11),
+      },
+      {
+        id: IDS.visitReturned, canId: IDS.canVisitReturned, officerId: IDS.officer1,
+        periodYear: 2026, periodMonth: 9, purpose: 'VERIFIKASI', outcome: 'DIKEMBALIKAN', visitedAt: SEP(11),
+      },
+      {
+        id: IDS.visitFailed, canId: IDS.canVisitFailed, officerId: IDS.officer1,
+        periodYear: 2026, periodMonth: 9, purpose: 'VERIFIKASI', outcome: 'TIDAK_DIKUNJUNGI', visitedAt: SEP(11),
+      },
+      {
+        id: IDS.visitOnly, canId: IDS.canVisitOnly, officerId: IDS.officer2,
+        periodYear: 2026, periodMonth: 9, purpose: 'VERIFIKASI', outcome: 'KOSONG', visitedAt: SEP(11),
       },
     ]);
     await db.insert(schema.canConditionProposals).values({
@@ -144,29 +215,34 @@ describe('productivityService', () => {
     await db.delete(schema.canConditionProposals).where(eq(schema.canConditionProposals.id, IDS.proposal));
   });
 
-  test('tabel per-PPK: angka O1 benar, O2 tanpa tugas tidak tampil', async () => {
+  test('tabel per-PPK memakai target dan hasil gabungan tanpa memisahkan jenis', async () => {
     const rows = await getOfficerProductivity(SCOPE, 2026, [9]);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
-      officer_id: IDS.officer1,
+    expect(rows).toHaveLength(2);
+    expect(rows.find((row) => row.officer_id === IDS.officer1)).toMatchObject({
       full_name: 'PPK Rajin',
-      assigned: 3,
-      collected: 2,
-      filled: 1,
-      uncollected: 1,
+      assigned: 7,
+      berisi: 2,
+      kosong: 2,
+      dikembalikan: 1,
+      tidak_dijemput: 2,
+      belum_selesai: 0,
+    });
+    expect(rows.find((row) => row.officer_id === IDS.officer2)).toMatchObject({
+      full_name: 'PPK Kunjungan Saja',
+      assigned: 1,
+      berisi: 0,
+      kosong: 1,
+      dikembalikan: 0,
+      tidak_dijemput: 0,
+      belum_selesai: 0,
     });
   });
 
-  test('arus: baru=1, ditarik=1, aktif-kembali=1', async () => {
-    await expect(getNewCansCount(SCOPE, 2026, [9])).resolves.toBe(1);
-    await expect(getWithdrawnCount(SCOPE, 2026, [9])).resolves.toBe(1);
+  test('reaktivasi: proposal APPROVED → AKTIF pada periode', async () => {
     await expect(getReactivatedCount(SCOPE, 2026, [9])).resolves.toBe(1);
   });
 
   test('periode lain tidak ikut terhitung', async () => {
-    // Empat kaleng fixture dibuat Agustus → hanya mereka di bulan 8.
-    await expect(getNewCansCount(SCOPE, 2026, [8])).resolves.toBe(4);
-    await expect(getWithdrawnCount(SCOPE, 2026, [10])).resolves.toBe(0);
     const rows = await getOfficerProductivity(SCOPE, 2026, [8]);
     expect(rows).toHaveLength(0);
   });

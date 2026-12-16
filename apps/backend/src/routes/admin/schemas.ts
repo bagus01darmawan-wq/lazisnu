@@ -10,7 +10,7 @@ export const createCanSchema = z.object({
   rt: z.string().max(10).optional().nullable(),
   rw: z.string().max(10).optional().nullable(),
   qr_code: z.string().optional().nullable(),
-  owner_phone: z.string().optional().nullable(),
+  owner_phone: z.never({ error: 'Gunakan owner_whatsapp; owner_phone tidak lagi didukung' }).optional(),
   owner_address: optionalAddressSchema,
   latitude: z.number().optional().nullable(),
   longitude: z.number().optional().nullable(),
@@ -20,9 +20,18 @@ export const createCanSchema = z.object({
 export const updateCanSchema = createCanSchema.partial().extend({
   /** @deprecated Alias lama; dipetakan ke condition (false → DIKEMBALIKAN, true → AKTIF). */
   is_active: z.boolean().optional(),
-  /** Transisi kondisi eksplisit (lihat services/conditionRules.ts). */
+  /** @deprecated Proyeksi lima nilai; request baru boleh memakai pasangan dimensi. */
   condition: z.enum(['AKTIF', 'NON_AKTIF', 'RUSAK', 'HILANG', 'DIKEMBALIKAN']).optional(),
+  /** Dimensi status lifecycle (2026-11-13). */
+  lifecycle_status: z.enum(['AKTIF', 'NON_AKTIF', 'DIKEMBALIKAN']).optional(),
+  /** Dimensi kondisi fisik (2026-11-13). */
+  physical_condition: z.enum(['BAIK', 'RUSAK', 'HILANG']).optional(),
   condition_reason_code: z.string().max(40).optional().nullable(),
+  /** Admin wajib mengonfirmasi fisik sudah kembali sebelum menandai Nonaktif. */
+  physical_returned: z.boolean().optional(),
+  /** Periode tugas eksplisit untuk rekap perubahan manual. */
+  period_year: z.number().int().min(2020).max(2100).optional().nullable(),
+  period_month: z.number().int().min(1).max(12).optional().nullable(),
 });
 
 export const createOfficerSchema = z.object({
@@ -30,6 +39,10 @@ export const createOfficerSchema = z.object({
   phone: z.string().min(10).max(20),
   assigned_zone: z.string().optional(),
   photo_url: z.string().url().optional(),
+  dukuh_id: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().uuid().optional().nullable(),
+  ),
 });
 
 export const updateOfficerSchema = createOfficerSchema.partial().extend({
@@ -48,20 +61,6 @@ export const createAssignmentSchema = z.object({
 export const updateDraftItemSchema = z.object({
   officer_id: z.string().uuid(),
 });
-
-/**
- * C1-T5: sign tingkat ranting (Admin Ranting di sesinya + angka T4).
- * signer_id = pemilik sesi — kunci *_signer_id otomatis 400 (.strict()).
- */
-export const signBranchSchema = z.object({
-  signature_png: z.string().min(100),
-  consent: z.boolean(),
-  expected_version: z.number().int().min(1).optional(),
-  share_mwc: z.number().min(0),
-  variance_reason: z.enum(['KURANG_BAYAR', 'LEBIH_BAYAR', 'GABUNG_PERIODE', 'KOREKSI_ADMIN', 'HP_HILANG']).optional(),
-  linked_periods: z.array(z.string()).optional(),
-  as_nol: z.boolean().optional(),
-}).strict();
 
 /** C1-T5: hapus coretan TTD (retensi UU 27/2022) — Admin MWC beralasan. */
 export const purgeSignatureSchema = z.object({
@@ -109,7 +108,38 @@ export const manualCollectionSchema = z.object({
   assignment_id: z.string().uuid(),
   can_id: z.string().uuid(),
   officer_id: z.string().uuid(),
-  nominal: z.number().min(0),
+  /** Kosong tidak memerlukan nominal; server menetapkan 0 internal. */
+  nominal: z.number().int().min(0).optional(),
+  result_outcome: z.enum(['BERISI', 'KOSONG']).optional(),
+  /** Hanya diisi bila catatan sumber benar-benar punya observasi fisik. */
+  physical_condition: z.enum(['BAIK', 'RUSAK', 'HILANG']).optional().nullable(),
   collected_at: z.string().datetime(),
   reason: z.string().min(10).max(255),
-}).strict();
+}).strict().superRefine((body, ctx) => {
+  if (body.result_outcome === 'KOSONG') {
+    if (body.nominal !== undefined && body.nominal > 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['nominal'],
+        message: 'Hasil Kosong tidak boleh membawa nominal',
+      });
+    }
+  } else if (body.result_outcome === 'BERISI') {
+    if (body.nominal === undefined || body.nominal <= 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['nominal'],
+        message: 'Hasil Berisi wajib bernominal lebih dari Rp0',
+      });
+    }
+  } else if (body.nominal === undefined) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['nominal'],
+      message: 'nominal wajib diisi untuk kontrak lama',
+    });
+  }
+}).transform((body) => ({
+  ...body,
+  nominal: body.result_outcome === 'KOSONG' ? 0 : (body.nominal as number),
+}));

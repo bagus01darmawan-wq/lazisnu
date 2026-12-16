@@ -51,8 +51,11 @@ const taskWithAddress = {
   can_id: 'can-1',
   qr_code: 'LAZ-PNG-25-00009-533',
   owner_name: 'Ayam Kremes',
-  owner_phone: '081234567890',
+  owner_whatsapp: '081234567890',
   owner_address: 'Jl. Merdeka No. 10, Pekalongan',
+  dukuh_name: 'BOJONGIRENG',
+  rt: '001',
+  rw: '001',
   period: 'Juli 2026',
   status: 'ACTIVE',
 };
@@ -61,6 +64,9 @@ const taskWithoutAddress = {
   ...taskWithAddress,
   id: 'assignment-2',
   owner_address: '',
+  dukuh_name: '',
+  rt: null,
+  rw: null,
 };
 
 // ─── Store mocks ─────────────────────────────────────────────────────────────
@@ -99,53 +105,57 @@ const makeCollectionsStore = (overrides = {}) => ({
   ...overrides,
 });
 
-jest.mock('../../src/stores', () => ({
-  useAuthStore: (selector?: (s: any) => unknown) => {
-    const state = {
-      user: {
-        id: 'u1',
-        full_name: 'Ahmad Bagus',
-        phone: '082134536151',
-        role: 'PETUGAS',
-        is_active: true,
-      },
-      logout: jest.fn(),
-    };
-    return selector ? selector(state) : state;
-  },
-  useDashboardStore: () => ({
-    todayStats: {collected: 0, remaining: 0, total_nominal: 0},
-    pendingTasks: [],
-    fetchDashboard: jest.fn(),
-    isLoading: false,
-    error: null,
-  }),
-  useSyncStore: () => ({
-    pendingCount: 0,
-    permanentFailedCount: 0,
-    checkStatus: jest.fn(),
-    clearFailed: jest.fn(),
-  }),
-  useTasksStore: () => ({
-    tasks: [],
-    fetchTasks: jest.fn(),
-    loadMore: jest.fn(),
-    isLoading: false,
-    error: null,
-    page: 1,
-    totalPages: 1,
-  }),
-  // HistoryScreen membaca usePeriodStore (periode aksi) dan
-  // useCollectionsStore.getState() di cabang offline.
-  usePeriodStore: Object.assign(
-    (selector?: (s: any) => unknown) => (selector ? selector(mockPeriodState) : mockPeriodState),
-    {getState: () => mockPeriodState},
-  ),
-  useCollectionsStore: Object.assign(makeCollectionsStore, {
-    getState: () => makeCollectionsStore(),
-  }),
-  useCollectionStore: () => makeCollectionStore(),
-}));
+jest.mock('../../src/stores', () => {
+  const authState = {
+    user: {
+      id: 'u1',
+      full_name: 'Ahmad Bagus',
+      phone: '082134536151',
+      role: 'PETUGAS',
+      is_active: true,
+    },
+    logout: jest.fn(),
+  };
+  const useAuthStore = (selector?: (s: typeof authState) => unknown) =>
+    selector ? selector(authState) : authState;
+  useAuthStore.getState = () => authState;
+
+  return {
+    useAuthStore,
+    useDashboardStore: () => ({
+      todayStats: {collected: 0, remaining: 0, total_nominal: 0},
+      pendingTasks: [],
+      fetchDashboard: jest.fn(),
+      isLoading: false,
+      error: null,
+    }),
+    useSyncStore: () => ({
+      pendingCount: 0,
+      permanentFailedCount: 0,
+      checkStatus: jest.fn(),
+      clearFailed: jest.fn(),
+    }),
+    useTasksStore: () => ({
+      tasks: [],
+      fetchTasks: jest.fn(),
+      loadMore: jest.fn(),
+      isLoading: false,
+      error: null,
+      page: 1,
+      totalPages: 1,
+    }),
+    // HistoryScreen membaca usePeriodStore (periode aksi) dan
+    // useCollectionsStore.getState() di cabang offline.
+    usePeriodStore: Object.assign(
+      (selector?: (s: any) => unknown) => (selector ? selector(mockPeriodState) : mockPeriodState),
+      {getState: () => mockPeriodState},
+    ),
+    useCollectionsStore: Object.assign(makeCollectionsStore, {
+      getState: () => makeCollectionsStore(),
+    }),
+    useCollectionStore: () => makeCollectionStore(),
+  };
+});
 
 jest.mock('../../src/services/api', () => ({
   __esModule: true,
@@ -160,6 +170,7 @@ jest.mock('../../src/services/api', () => ({
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import CollectionScreen from '../../src/screens/CollectionScreen';
 import HistoryScreen from '../../src/screens/HistoryScreen';
+import {getOfflineStorage, initializeOfflineStorage} from '../../src/services/offline/mmkv';
 
 const makeNav = () => ({navigate: mockNavigate, goBack: mockGoBack}) as any;
 
@@ -199,6 +210,13 @@ const renderAsync = async (element: React.ReactElement) => {
   return tree;
 };
 
+beforeEach(() => {
+  // HistoryScreen membaca actionQueue saat render; antrean itu membutuhkan
+  // MMKV yang di aplikasi diinisialisasi oleh secureStorage.
+  initializeOfflineStorage('visual-state-audit-key');
+  getOfflineStorage().clearAll();
+});
+
 afterEach(() => {
   act(() => {
     mountedTrees.forEach(tree => tree.unmount());
@@ -236,14 +254,14 @@ const findTextInTree = (tree: renderer.ReactTestRenderer, text: string): boolean
 // 1. Fallback alamat — CollectionScreen kartu donor
 // ─────────────────────────────────────────────────────────────────────────────
 describe('CollectionScreen — fallback alamat kartu donor', () => {
-  it('menampilkan alamat asli jika tersedia', () => {
+  it('menampilkan Dukuh + RT/RW sebagai alamat utama', () => {
     const tree = render(
       <CollectionScreen navigation={makeNav()} route={{params: {task: taskWithAddress}} as any} />,
     );
-    expect(findTextInTree(tree, 'Jl. Merdeka No. 10, Pekalongan')).toBe(true);
+    expect(findTextInTree(tree, 'BOJONGIRENG · RT 001 / RW 001')).toBe(true);
   });
 
-  it('menampilkan "Alamat belum tersedia" jika owner_address kosong', () => {
+  it('menampilkan "Alamat belum tersedia" jika wilayah dan owner_address kosong', () => {
     const tree = render(
       <CollectionScreen
         navigation={makeNav()}
@@ -339,6 +357,17 @@ describe('CollectionScreen — state sukses', () => {
       await submitButton!.props.onPress();
     });
 
+    // Sejak perbaikan offline, submit membuka modal konfirmasi kondisi fisik
+    // lebih dulu; penyimpanan baru berjalan setelah "Konfirmasi & Simpan".
+    const confirmButton = tree.root
+      .findAll(n => typeof n.props?.onPress === 'function')
+      .find(n => collectText(n).includes('Konfirmasi & Simpan'));
+    expect(confirmButton).toBeDefined();
+
+    await act(async () => {
+      await confirmButton!.props.onPress();
+    });
+
     expect(mockSubmitCollection).toHaveBeenCalledWith(
       expect.objectContaining({nominal: 50000, assignment_id: 'assignment-1'}),
     );
@@ -388,6 +417,9 @@ describe('HistoryScreen — modal Koreksi', () => {
       qr_code: 'LAZ-PNG-25-00009-533',
       owner_name: 'Ayam Kremes',
       owner_address: 'Jl. Merdeka No. 10',
+      dukuh_name: 'BOJONGIRENG',
+      rt: '001',
+      rw: '002',
     },
   };
 
@@ -410,7 +442,7 @@ describe('HistoryScreen — modal Koreksi', () => {
     storesMock.useCollectionsStore = makeCollectionsStore;
   });
 
-  it('merender HistoryScreen dengan koleksi dan tombol Koreksi tersedia di kode sumber', async () => {
+  it('menampilkan identitas koleksi di daftar tanpa tombol Koreksi', async () => {
     const storesMock = jest.requireMock('../../src/stores');
     storesMock.useCollectionsStore = Object.assign(
       () => makeCollectionsStore({collections: [collectionWithAddress], total: 1}),
@@ -418,12 +450,14 @@ describe('HistoryScreen — modal Koreksi', () => {
     );
     const tree = await renderAsync(<HistoryScreen />);
     expect(tree.toJSON()).not.toBeNull();
-    expect(findTextInTree(tree, 'Koreksi')).toBe(true);
-    // restore
+    expect(findTextInTree(tree, 'Ayam Kremes')).toBe(true);
+    expect(findTextInTree(tree, 'RT 001 / RW 002')).toBe(true);
+    expect(findTextInTree(tree, 'Koreksi')).toBe(false);
+    // Koreksi tersedia pada halaman detail (diuji di CollectionHistoryDetailScreen.test.tsx).
     storesMock.useCollectionsStore = makeCollectionsStore;
   });
 
-  it('menampilkan fallback "Alamat tidak tersedia" saat koleksi tanpa alamat dirender', async () => {
+  it('menampilkan fallback wilayah saat koleksi tanpa alamat dirender', async () => {
     const collectionWithoutAddress = {
       ...collectionWithAddress,
       can: {
@@ -439,7 +473,7 @@ describe('HistoryScreen — modal Koreksi', () => {
     );
     const tree = await renderAsync(<HistoryScreen />);
     expect(tree.toJSON()).not.toBeNull();
-    expect(findTextInTree(tree, 'Alamat tidak tersedia')).toBe(true);
+    expect(findTextInTree(tree, 'Nama dukuh belum tersedia')).toBe(true);
     // restore
     storesMock.useCollectionsStore = makeCollectionsStore;
   });

@@ -12,7 +12,7 @@ import { createAssignmentSchema } from './schemas';
 import { z } from 'zod';
 import { insertAssignments } from '../../services/assignmentGenerator';
 import * as regionCardService from '../../services/regionCardService';
-import { ASSIGNABLE_CONDITIONS } from '../../services/conditionRules';
+import { ensurePeriodCanTask } from '../../services/periodTaskService';
 import { getAssignmentWorkQueue } from '../../services/assignmentWorkQueueService';
 import { AppError, isAppError } from '../../utils/AppError';
 import { currentOperationalPeriod } from '../../utils/operationalTimeZone';
@@ -212,9 +212,13 @@ export async function assignmentsRoutes(fastify: FastifyInstance) {
 
       const can = await db.query.cans.findFirst({
         where: eq(schema.cans.id, body.can_id),
-        columns: { id: true, branchId: true },
+        columns: { id: true, branchId: true, condition: true, isActive: true },
       });
       if (!can) return sendError(reply, 404, 'CAN_NOT_FOUND', 'Kaleng tidak ditemukan');
+
+      if (!can.isActive || can.condition === 'DIKEMBALIKAN') {
+        return sendError(reply, 400, 'VALIDATION_ERROR', 'Kaleng Nonaktif tidak dapat menerima tugas');
+      }
 
       if (user.role === 'ADMIN_RANTING') {
         if (can.branchId !== user.branchId) {
@@ -249,12 +253,20 @@ export async function assignmentsRoutes(fastify: FastifyInstance) {
         });
         if (existing) return null;
 
+        const taskId = await ensurePeriodCanTask(
+          tx,
+          body.can_id,
+          body.period_year,
+          body.period_month,
+        );
         return tx.insert(schema.assignments).values({
           canId: body.can_id,
+          taskId,
           officerId: body.officer_id,
           backupOfficerId: body.backup_officer_id,
           periodYear: body.period_year,
           periodMonth: body.period_month,
+          kind: 'PICKUP',
         }).returning();
       });
       if (!inserted) {
@@ -301,9 +313,7 @@ export async function assignmentsRoutes(fastify: FastifyInstance) {
       const candidateConditions: any[] = [
         eq(schema.cans.branchId, body.branch_id),
         eq(schema.cans.isActive, true),
-        // Hanya AKTIF, RUSAK, dan HILANG yang boleh menerima tugas penjemputan.
-        // NON_AKTIF cukup dikunjungi untuk verifikasi; DIKEMBALIKAN sudah keluar.
-        inArray(schema.cans.condition, ASSIGNABLE_CONDITIONS),
+        ne(schema.cans.condition, 'DIKEMBALIKAN'),
       ];
 
       if (body.dukuh_ids && body.dukuh_ids.length > 0) {
@@ -361,6 +371,7 @@ export async function assignmentsRoutes(fastify: FastifyInstance) {
           officerId: body.officer_id,
           periodYear: currentYear,
           periodMonth: currentMonth,
+          kind: 'PICKUP' as const,
           status: 'ACTIVE' as const,
         }));
 
@@ -471,7 +482,7 @@ export async function assignmentsRoutes(fastify: FastifyInstance) {
         const eligible = lockedCans.filter(
           (can) =>
             can.isActive &&
-            (ASSIGNABLE_CONDITIONS as string[]).includes(can.condition) &&
+            can.condition !== 'DIKEMBALIKAN' &&
             !assignedCanIds.has(can.id)
         );
 
@@ -484,6 +495,7 @@ export async function assignmentsRoutes(fastify: FastifyInstance) {
           officerId: body.officer_id,
           periodYear: currentYear,
           periodMonth: currentMonth,
+          kind: 'PICKUP' as const,
           status: 'ACTIVE' as const,
         }));
 
@@ -559,6 +571,41 @@ export async function assignmentsRoutes(fastify: FastifyInstance) {
           .where(eq(schema.cans.id, existing.canId))
           .for('update');
 
+        // Kunci kaleng lalu identitas {petugas, periode} — protokol finalisasi
+        // yang sama; periode FINAL tidak boleh diubah admin tanpa reopen sah.
+        const lockKey = `ppk-submission:${existing.officerId}:${existing.periodYear}:${existing.periodMonth}`;
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`,
+        );
+        const [sub] = await tx
+          .select({ status: schema.ppkSubmissions.status })
+          .from(schema.ppkSubmissions)
+          .where(
+            and(
+              eq(schema.ppkSubmissions.officerId, existing.officerId),
+              eq(schema.ppkSubmissions.periodYear, existing.periodYear),
+              eq(schema.ppkSubmissions.periodMonth, existing.periodMonth),
+            ),
+          )
+          .limit(1);
+        if (sub?.status === 'FINAL') {
+          throw new AppError(
+            'QR_ALREADY_SUBMITTED',
+            `Setoran periode ${existing.periodYear}-${String(existing.periodMonth).padStart(2, '0')} sudah FINAL — reopen sah diperlukan sebelum mengubah penugasan.`,
+            409,
+          );
+        }
+
+        // Re-baca status dengan lock untuk idempotensi terhadap writer lain.
+        const [lockedAssignment] = await tx
+          .select({ status: schema.assignments.status })
+          .from(schema.assignments)
+          .where(eq(schema.assignments.id, id))
+          .for('update');
+        if (!lockedAssignment) {
+          throw new AppError('NOT_FOUND', 'Penugasan tidak ditemukan', 404);
+        }
+
         if (body.status !== undefined && body.status !== 'REASSIGNED') {
           const others = await tx
             .select({ status: schema.assignments.status })
@@ -576,7 +623,15 @@ export async function assignmentsRoutes(fastify: FastifyInstance) {
           }
         }
 
-        return tx.update(schema.assignments).set(updateData).where(eq(schema.assignments.id, id)).returning();
+        const updatedRows = await tx
+          .update(schema.assignments)
+          .set(updateData)
+          .where(eq(schema.assignments.id, id))
+          .returning();
+        if (updatedRows.length !== 1) {
+          throw new AppError('CONFLICT', 'Penugasan sudah diselesaikan atau dipindahkan pihak lain. Muat ulang daftar tugas.', 409);
+        }
+        return updatedRows;
       });
       // Jejak SEBELUM/SESUDAH wajib: tanpa ini 67 perubahan penugasan di
       // history tercatat null, sehingga tidak bisa direkonstruksi siapa
@@ -649,15 +704,39 @@ export async function assignmentsRoutes(fastify: FastifyInstance) {
       }
 
       const now = new Date();
-      // Kunci kaleng lalu periksa ulang status & duplikat DI DALAM transaksi:
-      // tanpa ini, transfer yang bersamaan dengan assign massal pada kaleng
-      // yang sama bisa lolos dan menghasilkan dua penugasan berjalan.
+      // Kunci kaleng lalu identitas {petugas, periode} & re-baca status DI
+      // DALAM transaksi: tanpa ini, transfer yang bersamaan dengan assign
+      // massal pada kaleng yang sama bisa lolos dan menghasilkan dua
+      // penugasan berjalan; FINAL tidak boleh diubah tanpa reopen sah.
       const result = await db.transaction(async (tx) => {
         await tx
           .select({ id: schema.cans.id })
           .from(schema.cans)
           .where(eq(schema.cans.id, existing.canId))
           .for('update');
+
+        const lockKey = `ppk-submission:${existing.officerId}:${existing.periodYear}:${existing.periodMonth}`;
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`,
+        );
+        const [sub] = await tx
+          .select({ status: schema.ppkSubmissions.status })
+          .from(schema.ppkSubmissions)
+          .where(
+            and(
+              eq(schema.ppkSubmissions.officerId, existing.officerId),
+              eq(schema.ppkSubmissions.periodYear, existing.periodYear),
+              eq(schema.ppkSubmissions.periodMonth, existing.periodMonth),
+            ),
+          )
+          .limit(1);
+        if (sub?.status === 'FINAL') {
+          throw new AppError(
+            'QR_ALREADY_SUBMITTED',
+            `Setoran periode ${existing.periodYear}-${String(existing.periodMonth).padStart(2, '0')} sudah FINAL — reopen sah diperlukan sebelum memindahkan penugasan.`,
+            409,
+          );
+        }
 
         const [current] = await tx
           .select({ status: schema.assignments.status })
@@ -682,15 +761,22 @@ export async function assignmentsRoutes(fastify: FastifyInstance) {
 
         const [oldRow] = await tx.update(schema.assignments)
           .set({ status: 'REASSIGNED', notes: body.notes ?? existing.notes, updatedAt: now })
-          .where(eq(schema.assignments.id, id))
+          .where(and(eq(schema.assignments.id, id), eq(schema.assignments.status, 'ACTIVE')))
           .returning();
+        if (!oldRow) {
+          throw new AppError('CONFLICT', 'Penugasan sudah diselesaikan atau dipindahkan pihak lain. Muat ulang daftar tugas.', 409);
+        }
 
+        const taskId = existing.taskId
+          ?? await ensurePeriodCanTask(tx, existing.canId, existing.periodYear, existing.periodMonth);
         const [newRow] = await tx.insert(schema.assignments).values({
           canId: existing.canId,
+          taskId,
           officerId: body.officer_id,
           backupOfficerId: body.backup_officer_id ?? null,
           periodYear: existing.periodYear,
           periodMonth: existing.periodMonth,
+          kind: existing.kind,
           status: 'ACTIVE',
           assignedAt: now,
           notes: body.notes ?? null,
@@ -746,9 +832,37 @@ export async function assignmentsRoutes(fastify: FastifyInstance) {
         },
       };
 
-      await db.delete(schema.assignments).where(eq(schema.assignments.id, id));
+      // FINAL guard: periode terkunci tidak boleh dihapus tanpa reopen sah.
+      await db.transaction(async (tx) => {
+        const lockKey = `ppk-submission:${existing.officerId}:${existing.periodYear}:${existing.periodMonth}`;
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`,
+        );
+        const [sub] = await tx
+          .select({ status: schema.ppkSubmissions.status })
+          .from(schema.ppkSubmissions)
+          .where(
+            and(
+              eq(schema.ppkSubmissions.officerId, existing.officerId),
+              eq(schema.ppkSubmissions.periodYear, existing.periodYear),
+              eq(schema.ppkSubmissions.periodMonth, existing.periodMonth),
+            ),
+          )
+          .limit(1);
+        if (sub?.status === 'FINAL') {
+          throw new AppError(
+            'QR_ALREADY_SUBMITTED',
+            `Setoran periode ${existing.periodYear}-${String(existing.periodMonth).padStart(2, '0')} sudah FINAL — reopen sah diperlukan sebelum menghapus penugasan.`,
+            409,
+          );
+        }
+        await tx.delete(schema.assignments).where(eq(schema.assignments.id, id));
+      });
       return sendSuccess(reply, { message: 'Penugasan berhasil dihapus' });
     } catch (error) {
+      if (isAppError(error)) {
+        return sendError(reply, error.statusCode, error.code, error.message);
+      }
       return sendInternalError(reply, error, fastify.log);
     }
   });

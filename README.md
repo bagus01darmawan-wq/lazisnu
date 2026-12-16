@@ -1,153 +1,87 @@
-# LAZISNU Collector App
+# LAZISNU Collector
 
-Aplikasi manajemen pengumpulan zakat, infaq, dan sodaqoh untuk LAZISNU (Lembaga Zakat, Infaq, Sodaqoh Nahdlatul Ulama).
+Sistem pengumpulan infak kaleng untuk LAZISNU. Petugas mencatat penjemputan di lapangan, admin mengelola kaleng dan penugasan, dan staf keuangan memproses setoran serta Berita Acara (BA).
 
-## 📋 Deskripsi
+## Status pengembangan
 
-Aplikasi mobile-first untuk petugas lapangan yang berfungsi untuk:
-- Memindai QR code kaleng/kotak infaq
-- Mencatat nominal penjemputan
-- Mengirim notifikasi WhatsApp ke pemilik kaleng
-- Bekerja offline di area dengan sinyal lemah
-- Dashboard web untuk admin dan bendahara
+| Komponen | Cakupan | Lokasi |
+| --- | --- | --- |
+| **APK Android** | Daftar tugas, scan QR, penjemputan dan kunjungan, antrean offline, koreksi nominal, riwayat, serta alur setoran sesuai peran. | [`apps/mobile`](apps/mobile/) · [Riwayat rilis GitHub](https://github.com/bagus01darmawan-wq/lazisnu/releases) |
+| **Dashboard web** | Data kaleng dan petugas, penugasan dan periode, setoran, rekap wilayah, BA, serta pemantauan WhatsApp. | [`apps/web`](apps/web/) |
+| **Backend dan gateway** | Otorisasi per peran dan wilayah, sinkronisasi penjemputan, penyimpanan transaksi, dan pengiriman bukti penjemputan ke WhatsApp pemilik melalui antrean. | [`apps/backend`](apps/backend/) · [`apps/whatsapp-gateway`](apps/whatsapp-gateway/) |
+| **PWA petugas** | Alternatif yang dikembangkan untuk petugas pengguna iPhone. Mencakup antrean offline, **Tidak Dijemput**, pemulihan per catatan, detail kaleng, serta pengingat periode dan tanda tangan. | [Draft PR #241](https://github.com/bagus01darmawan-wq/lazisnu/pull/241) · [Workflow PWA](https://github.com/bagus01darmawan-wq/lazisnu/blob/d554cf17ef5c8b10dda9119cc22c171fb80eb0a4/docs/WORKFLOW-PWA-LAZISNU.md) |
 
-## 🏗️ Arsitektur
+`staging` adalah branch default dan jalur integrasi; `main` adalah jalur produksi. Isi branch tidak otomatis mencerminkan versi yang sedang berjalan. PWA dan koreksi nomor WhatsApp dari layar riwayat Android/PWA masih di Draft PR #241, belum dirilis. Aktivasi PWA di staging HTTPS, penerimaan Safari dan Layar Utama pada iPhone fisik, serta pilot belum selesai. APK tetap didukung untuk Android.
 
-```
-├── docs/                  # Dokumentasi
-│   ├── PRD.md           # Product Requirements Document
-│   ├── DATABASE_SCHEMA.sql # Skema database PostgreSQL
-│   └── API_DOCUMENTATION.md # Dokumentasi API
-│
-├── mobile/               # React Native App (Petugas)
-│   ├── src/
-│   │   ├── screens/     # Halaman aplikasi
-│   │   ├── components/  # Komponen reusable
-│   │   ├── services/    # API services
-│   │   ├── stores/      # State management
-│   │   ├── types/       # TypeScript types
-│   │   └── utils/       # Utilities
-│   └── assets/          # Assets statis
-│
-├── backend/              # Node.js + Fastify API
-│   ├── src/
-│   │   ├── routes/      # API endpoints
-│   │   ├── models/      # Database models
-│   │   ├── middleware/  # Auth, validation, etc.
-│   │   ├── services/    # Business logic
-│   │   ├── utils/       # Helpers
-│   │   └── config/      # Konfigurasi
-│   └── tests/           # Unit tests
-│
-└── web/                  # React Web Dashboard
-    ├── src/
-    │   ├── pages/       # Halaman web
-    │   ├── components/  # Komponen reusable
-    │   ├── services/    # API services
-    │   └── types/       # TypeScript types
-    └── public/          # Static files
+Paket awal PWA tidak mencakup Web Push, biometrik, atau tombol **Generate PDF** terpisah. Pengingat di aplikasi tetap tersedia, dan backend menyiapkan PDF BA saat diminta untuk diunduh.
+
+## Arsitektur
+
+```mermaid
+flowchart LR
+    Android["APK Android · antrean offline"] --> API["Backend Fastify · API dan otorisasi"]
+    Web["Dashboard web · Next.js"] --> API
+    PWA["PWA petugas · Draft PR #241"] -.-> Proxy["Proxy satu origin PWA"]
+    Proxy -.-> API
+    API --> DB[(PostgreSQL)]
+    API --> PDF["Cloudflare R2 · Berita Acara"]
+    API --> Queue["Redis · antrean BullMQ"]
+    Queue --> Worker["Worker WhatsApp"]
+    Worker --> Gateway["Gateway WhatsApp"]
+    Gateway --> Owner["WhatsApp pemilik kaleng"]
+    Gateway -. Status pengiriman .-> API
+    API --> FCM["Firebase Cloud Messaging"]
+    FCM --> Staff["Notifikasi staf di Android"]
 ```
 
-## 🛠️ Tech Stack
+Android dan PWA memakai kontrak API mobile yang sama. PWA menyimpan antrean di IndexedDB dan mengakses API melalui server pada origin yang sama. Jalur WhatsApp pemilik terpisah dari push untuk staf; dashboard membaca status pengiriman melalui backend.
 
-| Komponen | Teknologi |
-|----------|-----------|
-| Mobile App | React Native + TypeScript |
-| Backend | Node.js + Fastify + TypeScript |
-| Database | PostgreSQL 14+ |
-| Cache | Redis |
-| File Storage | Cloudflare R2 |
-| Push Notification | Firebase FCM |
-| WhatsApp | WhatsApp Business API |
-| OTA Update | Microsoft App Center (CodePush) |
-| Crash Monitoring | Firebase Crashlytics + Sentry |
-| Security | Google Play Integrity API |
+## Tech stack
 
-## 🚀 Quick Start
+| Bagian | Teknologi yang digunakan |
+| --- | --- |
+| APK Android | React Native, TypeScript, MMKV, Gradle |
+| Dashboard web | Next.js, React, TypeScript |
+| Backend | Node.js, Fastify, TypeScript, Drizzle ORM |
+| Data dan antrean | PostgreSQL, Redis, BullMQ |
+| Gateway WhatsApp | Node.js, Fastify, Baileys |
+| Push Android | Firebase Cloud Messaging |
+| Dokumen BA | `pdf-lib` dan Cloudflare R2 |
+| PWA (Draft PR #241) | React, Vite, TypeScript, Node.js untuk proxy, IndexedDB, service worker |
+| Infrastruktur dan CI | Docker Compose, Nginx, GitHub Actions |
 
-### Prerequisites
-- Node.js 18+
-- PostgreSQL 14+
-- Redis 7+
-- React Native CLI
-- Android Studio (untuk development Android)
+## Cara kerja penjemputan
 
-### Setup Backend
-```bash
-cd backend
-npm install
-cp .env.example .env
-# Edit .env dengan konfigurasi database
-npm run dev
+1. Petugas membuka tugas, memindai QR atau memasukkan kode kaleng, lalu mencatat nominal dan kondisi fisik.
+2. Catatan yang dibuat tanpa koneksi disimpan di perangkat dan dikirim saat terhubung. Backend memeriksa penugasan dan menangani kirim ulang agar satu pencatatan tidak menjadi dua transaksi.
+3. Untuk nominal positif yang memenuhi syarat, backend mengantrekan bukti penjemputan ke nomor WhatsApp pemilik melalui gateway yang dikonfigurasi. Rp0 dan **Tidak Dijemput** tidak memicu pesan bukti. **Transaksi tersimpan tidak berarti pesan sudah diterima**; status pengiriman diperiksa di WA Monitor. Notifikasi staf di aplikasi Android memakai push, bukan WhatsApp.
+
+## Menjalankan secara lokal
+
+Monorepo memakai TypeScript dan **pnpm 10.33.2**. Gunakan **Node.js 24** seperti CI, PostgreSQL dan Redis lokal, serta JDK 17 dan Android SDK bila mengembangkan APK.
+
+Dari root repo:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build:shared
+cp apps/backend/.env.example apps/backend/.env
+cp apps/web/.env.example apps/web/.env.local
 ```
 
-### Setup Mobile App
-```bash
-cd mobile
-npm install
-npx pod-install  # untuk iOS
-npm run android  # untuk Android
+Isi konfigurasi database dan Redis di `apps/backend/.env`. Untuk menjalankan backend dan web bersamaan, gunakan `PORT=3001` di backend dan `NEXT_PUBLIC_API_URL=http://localhost:3001` di web. Gunakan database uji, jangan arahkan migrasi atau tes lokal ke produksi.
+
+```sh
+pnpm --filter lazisnu-backend db:migrate
+pnpm dev:backend  # Terminal 1
+pnpm dev:web      # Terminal 2
 ```
 
-### Setup Web Dashboard
-```bash
-cd web
-npm install
-npm run dev
-```
+Untuk Android, jalankan `pnpm start:mobile` dan `pnpm android:mobile` di terminal terpisah. Gateway memiliki lockfile npm dan [petunjuk build/tes tersendiri](apps/whatsapp-gateway/README.md#build-dan-tes). PWA belum ada di branch default; ikuti [README PWA pada branch fitur](https://github.com/bagus01darmawan-wq/lazisnu/blob/d554cf17ef5c8b10dda9119cc22c171fb80eb0a4/apps/pwa/README.md) untuk menjalankannya secara lokal.
 
-## 📱 Fitur Utama
+## Dokumentasi
 
-### Mobile App (Petugas)
-- [ ] Login dengan OTP
-- [ ] Dashboard tugas penjemputan
-- [ ] Scan QR code kaleng
-- [ ] Input nominal penjemputan
-- [ ] Sinkronisasi offline
-- [ ] Notifikasi WhatsApp otomatis
-
-### Web Dashboard (Admin)
-- [ ] CRUD kaleng dan petugas
-- [ ] Generate QR code
-- [ ] Monitoring aktivitas
-- [ ] Export laporan CSV
-
-### Web Dashboard (Bendahara)
-- [ ] Laporan keuangan
-- [ ] Detail transaksi
-- [ ] Export CSV
-- [ ] Akses data operasional lengkap
-
-## 📄 Dokumentasi
-
-Lihat folder `docs/` untuk:
-- `PRD.md` - Product Requirements Document
-- `DATABASE_SCHEMA.sql` - Skema database lengkap
-- `API_DOCUMENTATION.md` - Dokumentasi semua endpoint API
-
-## 📅 Timeline Pengembangan
-
-| Phase | Durasi | Target |
-|-------|--------|--------|
-| Phase 1 (MVP) | 8-12 minggu | Fitur inti mobile + basic web |
-| Phase 2 | 4-6 minggu | Auto task generation + reporting |
-| Phase 3 | 4-6 minggu | Optimasi + iOS app |
-
-## 👥 Team Requirements
-
-| Role | Jumlah | Keterangan |
-|------|--------|------------|
-| Mobile Developer | 1-2 | React Native |
-| Backend Developer | 1-2 | Node.js + PostgreSQL |
-| UI/UX Designer | 1 | Figma |
-| QA Tester | 1 | Testing |
-
-## 📞 Kontak
-
-Untuk informasi lebih lanjut, hubungi tim development LAZISNU.
-
----
-
-*Author: MiniMax Agent*
-*Version: 1.0.0*
-*Last Updated: April 2026*
+- [Kontrak API](docs/API_DOCUMENTATION.md) dan [skema database](docs/DATABASE_SCHEMA.sql)
+- [Workflow gateway WhatsApp](docs/WORKFLOW-GATEWAY-WHATSAPP.md)
+- [Hasil uji dan batas penerimaan PWA](https://github.com/bagus01darmawan-wq/lazisnu/blob/d554cf17ef5c8b10dda9119cc22c171fb80eb0a4/docs/HASIL-UJI-PWA-12-2026-12-11.md)
+- [GitHub Actions](https://github.com/bagus01darmawan-wq/lazisnu/actions) untuk status build dan tes per commit

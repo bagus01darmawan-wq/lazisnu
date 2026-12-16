@@ -33,6 +33,7 @@ import { Errors } from '../utils/errorCatalog';
 import { insertActivityLog } from './auditLogService';
 import { notifyApproveDiminta, notifyTugasDigenerate } from './notifications';
 import { findCansWithoutAssignment, buildFirstOfficerAssignments } from './assignmentGenerator';
+import { ensureTaskIdsForAssignments } from './periodTaskService';
 import {
   buildPeriodBoundaries,
   isPeriodLocked,
@@ -224,15 +225,18 @@ export async function preparePeriodDraft(
         if (branchCans.length > 0) {
           const built = buildFirstOfficerAssignments(branchCans, year, month);
           if (built.length > 0) {
+            const taskIds = await ensureTaskIdsForAssignments(tx, built);
             const inserted = await tx
               .insert(schema.assignments)
               .values(
                 built.map((a) => ({
                   canId: a.canId!,
+                  taskId: taskIds.get(`${a.canId}:${a.periodYear}:${a.periodMonth}`),
                   officerId: a.officerId!,
                   backupOfficerId: a.backupOfficerId ?? null,
                   periodYear: year,
                   periodMonth: month,
+                  kind: 'PICKUP' as const,
                   status: 'ACTIVE' as const,
                   assignedAt: now,
                 })),
@@ -324,10 +328,10 @@ export async function preparePeriodDraft(
         .from(schema.periodDraftItems)
         .where(eq(schema.periodDraftItems.draftId, draftId));
       const presentSet = new Set(present.map((r) => r.canId));
-      const fresh = branchCans.filter((c) => !presentSet.has(c.id));
+      const freshCans = branchCans.filter((c) => !presentSet.has(c.id));
       let added = 0;
-      if (fresh.length > 0) {
-        const built = buildFirstOfficerAssignments(fresh, year, month);
+      if (freshCans.length > 0) {
+        const built = buildFirstOfficerAssignments(freshCans, year, month);
         if (built.length > 0) {
           const inserted = await tx
             .insert(schema.periodDraftItems)
@@ -337,6 +341,7 @@ export async function preparePeriodDraft(
                 canId: a.canId!,
                 officerId: a.officerId!,
                 backupOfficerId: a.backupOfficerId ?? null,
+                kind: 'PICKUP' as const,
               })),
             )
             .onConflictDoNothing({
@@ -668,15 +673,22 @@ export async function approveDraft(
 
     let created = 0;
     if (items.length > 0) {
+      const taskIds = await ensureTaskIdsForAssignments(tx, items.map((it) => ({
+        canId: it.canId,
+        periodYear: draft.periodYear,
+        periodMonth: draft.periodMonth,
+      })));
       const inserted = await tx
         .insert(schema.assignments)
         .values(
           items.map((it) => ({
             canId: it.canId,
+            taskId: taskIds.get(`${it.canId}:${draft.periodYear}:${draft.periodMonth}`),
             officerId: it.officerId,
             backupOfficerId: it.backupOfficerId ?? null,
             periodYear: draft.periodYear,
             periodMonth: draft.periodMonth,
+            kind: 'PICKUP' as const,
             status: 'ACTIVE' as const,
             assignedAt: now,
           })),
@@ -763,7 +775,7 @@ export interface ApprovalRecipient {
 /**
  * Kumpulkan penerima notifikasi approve untuk satu draft: Staf Pengumpulan +
  * Keuangan pada scope yang sama (ranting = branchId; program MWC = staf
- * distrik tanpa branchId). T11 yang mengirim (push → WA fallback); T3 hanya
+ * distrik tanpa branchId). T11 yang mengirim push aplikasi; T3 hanya
  * menyiapkan daftar.
  */
 export async function collectApprovalRecipients(draftId: string): Promise<ApprovalRecipient[]> {
