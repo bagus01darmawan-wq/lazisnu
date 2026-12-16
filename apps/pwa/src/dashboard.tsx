@@ -198,9 +198,10 @@ export function DashboardPage({ account, offline, syncing, ready, revision, peri
 
   return (
     <section className="dashboard" aria-labelledby="dashboard-title">
-      <div className="section-title">
+      <div className="section-title dashboard-heading">
+        <span className="dashboard-kicker">RUANG KERJA PETUGAS</span>
         <h1 id="dashboard-title">Beranda</h1>
-        {snapshot && <p>Data server · diperbarui {time.format(snapshot.fetchedAt)}</p>}
+        <p>{snapshot ? 'Data server · diperbarui ' + time.format(snapshot.fetchedAt) : 'Ringkasan dan tugas lapangan Anda'}</p>
       </div>
       {offline && <p className="notice">{snapshot ? 'Menampilkan ringkasan server yang tersimpan.' : 'Sambungkan internet untuk memuat ringkasan pertama.'}</p>}
       {error && <p className="alert" role="alert">{error}</p>}
@@ -238,15 +239,20 @@ export function DashboardPage({ account, offline, syncing, ready, revision, peri
       ) : loading || syncing ? (
         <p className="muted" role="status">Memuat ringkasan…</p>
       ) : null}
-      <div className="dashboard-links">
-        <button type="button" className="secondary" onClick={() => onTasks('PICKUP')}>
-          Tugas penjemputan{period && <small>{pickupCount} tersedia di perangkat</small>}
-        </button>
-        <button type="button" className="secondary" onClick={() => onTasks('VISIT')}>
-          Kunjungan kaleng{period && <small>{visitCount} tersedia di perangkat</small>}
-        </button>
-        <button type="button" className="secondary range-link" onClick={onRange}>Statistik berdasarkan tanggal</button>
-      </div>
+      <section className="dashboard-actions" aria-labelledby="dashboard-actions-title">
+        <div className="dashboard-actions-heading"><h2 id="dashboard-actions-title">Tugas Anda</h2><span>AKSES CEPAT</span></div>
+        <div className="dashboard-links">
+          <button type="button" className="secondary dashboard-action" onClick={() => onTasks('PICKUP')}>
+            <span className="action-symbol" aria-hidden="true">↗</span>
+            <span><strong>Penjemputan</strong><small>{period ? pickupCount + ' tersedia di perangkat' : 'Lihat daftar tugas'}</small></span>
+          </button>
+          <button type="button" className="secondary dashboard-action" onClick={() => onTasks('VISIT')}>
+            <span className="action-symbol" aria-hidden="true">↗</span>
+            <span><strong>Kunjungan</strong><small>{period ? visitCount + ' tersedia di perangkat' : 'Kaleng nonaktif'}</small></span>
+          </button>
+          <button type="button" className="secondary range-link" onClick={onRange}>Statistik berdasarkan tanggal <span aria-hidden="true">→</span></button>
+        </div>
+      </section>
     </section>
   );
 }

@@ -712,7 +712,7 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
         )}
       </main>
       <nav className="bottom-nav" aria-label="Navigasi petugas">
-        {tabs.map(item => <button key={item} type="button" aria-current={page !== 'profil' && tab === item ? 'page' : undefined} disabled={changingTask}
+        {tabs.map(item => <button key={item} type="button" className={item === 'Scan' ? 'nav-scan' : undefined} aria-current={page !== 'profil' && tab === item ? 'page' : undefined} disabled={changingTask}
           onClick={() => { setTab(item); setTask(undefined); setRecoveryOpen(false); setShowRange(false); setOrdering(false); setNotice(''); setError(''); }}>
           <Icon tab={item} /><span>{item}</span>
         </button>)}
