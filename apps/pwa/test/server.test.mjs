@@ -35,6 +35,17 @@ test('konfigurasi staging menolak origin non-HTTPS atau origin dengan path', () 
   }
 });
 
+test('upstream HTTP hanya untuk nama service internal, bukan host publik atau IP', () => {
+  const origin = 'https://pwa.test';
+  assert.ok(createPwaServer({ apiUrl: 'http://backend-staging:4001', origin, requireHttps: true }));
+  for (const apiUrl of ['http://backend.example.test:4001', 'http://10.0.0.5:4001', 'http://[fd00::1]:4001']) {
+    assert.throws(
+      () => createPwaServer({ apiUrl, origin, requireHttps: true }),
+      /HTTPS, loopback HTTP, atau nama service internal HTTP/,
+    );
+  }
+});
+
 test('login, profil, unggah batch, replay dan logout lewat origin PWA', async () => {
   const login = await post('login', { identifier: 'petugas-uji', password: 'uji-saja', device_id: 'pwa' });
   assert.equal(login.status, 200);

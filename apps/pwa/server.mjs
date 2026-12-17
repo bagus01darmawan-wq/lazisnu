@@ -160,8 +160,9 @@ export function createPwaServer({
   const upstream = new URL(apiUrl);
   for (const url of [publicOrigin, upstream]) {
     const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-    if (url.protocol !== 'https:' && !(loopback && url.protocol === 'http:')) {
-      throw new Error('Origin PWA dan backend harus memakai HTTPS atau loopback HTTP.');
+    const internalService = url === upstream && /^[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?$/i.test(url.hostname);
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && (loopback || internalService))) {
+      throw new Error('Origin PWA dan backend harus memakai HTTPS, loopback HTTP, atau nama service internal HTTP.');
     }
     if (url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
       throw new Error('Konfigurasi URL harus berupa origin tanpa path atau kredensial.');
