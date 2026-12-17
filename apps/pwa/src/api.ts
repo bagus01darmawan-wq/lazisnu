@@ -123,7 +123,7 @@ interface TaskDto extends Omit<Task, 'physical_condition' | 'kind'> {
 
 function fieldTask(item: TaskDto): Task | undefined {
   const { kind } = item;
-  if (kind !== 'PICKUP' || item.is_active === false) return undefined;
+  if ((kind !== 'PICKUP' && kind !== 'VISIT') || item.is_active === false) return undefined;
   if (kind === 'PICKUP' && item.condition === 'NON_AKTIF' && item.status === 'ACTIVE') return undefined;
   const condition = item.physical_condition ?? item.condition;
   return {
@@ -227,10 +227,12 @@ export const api = {
   },
 
   async sync(account: string, target?: SyncTarget) {
-    if (target && target.kind !== 'collection' && target.kind !== 'skip') return;
-    const pending = (await storage.entries(account)).filter(entry => entry.state === 'queued'
-      && !entry.visit_outcome && (!target || (target.kind === 'collection' && entry.offline_id === target.id)));
-    const assignments = pending.map(entry => entry.assignment_id);
+    const selected = (kind: SyncTarget['kind'], id: string) => !target || (target.kind === kind && target.id === id);
+    const terminal = (error: unknown): error is ApiError => error instanceof ApiError
+      && [400, 403, 404, 409, 422].includes(error.status) && error.code !== 'ACCOUNT_CHANGED';
+    const pending = (await storage.entries(account)).filter(entry =>
+      entry.state === 'queued' && selected('collection', entry.offline_id));
+    const assignments = pending.filter(entry => !entry.visit_outcome).map(entry => entry.assignment_id);
     for (let index = 0; index < assignments.length; index += BATCH_SIZE) {
       const batch = await storage.prepareBatch(account, assignments.slice(index, index + BATCH_SIZE));
       if (!batch.length) continue;
@@ -239,6 +241,65 @@ export const api = {
       });
       if (!Array.isArray(results)) throw new Error('Konfirmasi server belum lengkap. Catatan tetap dalam antrean.');
       await storage.acknowledge(account, batch, results);
+    }
+
+    // The single collection endpoint keeps the exact VISIT assignment.
+    // Do not send old prototype visits with the new payload contract.
+    for (const visit of pending.filter(entry => entry.visit_outcome === 'ISI' && entry.payload_version === 2)) {
+      const [entry] = await storage.prepareBatch(account, [visit.assignment_id]);
+      if (!entry) continue;
+      try {
+        const ack = await authenticated<{ id: string; sync_status: string; offline_id?: string }>(
+          'collections', account, toBatchItem(entry));
+        if (!ack?.id || (ack.sync_status !== 'COMPLETED'
+          && !(ack.sync_status === 'ALREADY_SYNCED' && ack.offline_id === entry.offline_id))) {
+          throw new Error('Konfirmasi kunjungan isi belum cocok. Catatan tetap tersimpan.');
+        }
+        await storage.acknowledge(account, [entry], [{
+          offline_id: entry.offline_id, status: ack.sync_status, server_id: ack.id,
+        }]);
+      } catch (error) {
+        if (!terminal(error)) throw error;
+        await storage.acknowledge(account, [entry], [{
+          offline_id: entry.offline_id, status: 'FAILED', can_retry: false, error: error.message,
+        }]);
+      }
+    }
+
+    for (const entry of await storage.visits(account)) {
+      if (entry.protocol_version !== 1 || entry.state !== 'queued' || !selected('visit', entry.offline_id)) continue;
+      try {
+        const ack = await authenticated<{ id: string; offline_id: string }>(
+          'cans/' + encodeURIComponent(entry.can_id) + '/visits', account, {
+            assignment_id: entry.assignment_id, offline_id: entry.offline_id,
+            visited_at: entry.visited_at, outcome: entry.outcome,
+          });
+        if (!ack?.id || ack.offline_id !== entry.offline_id) {
+          throw new Error('Konfirmasi kunjungan belum cocok. Catatan tetap tersimpan.');
+        }
+        await storage.finishVisit(entry, 'synced');
+      } catch (error) {
+        if (!terminal(error)) throw error;
+        await storage.finishVisit(entry, 'review', error.message);
+      }
+    }
+
+    for (const entry of await storage.corrections(account)) {
+      if (entry.protocol_version !== 1 || entry.state !== 'queued' || !selected('correction', entry.operation_id)) continue;
+      try {
+        const ack = await authenticated<{ id: string; submit_sequence: number }>(
+          'collections/' + encodeURIComponent(entry.source.id) + '/resubmit', account, {
+            nominal: entry.nominal, alasan_resubmit: entry.alasan_resubmit,
+            operation_id: entry.operation_id, corrected_at: entry.corrected_at,
+          });
+        if (!ack?.id || !Number.isInteger(ack.submit_sequence) || ack.submit_sequence <= entry.source.submit_sequence) {
+          throw new Error('Konfirmasi koreksi belum cocok. Catatan tetap tersimpan.');
+        }
+        await storage.finishCorrection(entry, { state: 'synced', server_id: ack.id, submit_sequence: ack.submit_sequence });
+      } catch (error) {
+        if (!terminal(error)) throw error;
+        await storage.finishCorrection(entry, { state: 'review', error: error.message });
+      }
     }
 
     for (const entry of await storage.skips(account)) {
@@ -257,8 +318,7 @@ export const api = {
         }
         await storage.finishSkip(entry, 'synced');
       } catch (error) {
-        if (!(error instanceof ApiError) || ![400, 403, 404, 409, 422].includes(error.status)
-          || error.code === 'ACCOUNT_CHANGED') throw error;
+        if (!terminal(error)) throw error;
         await storage.finishSkip(entry, 'review', error.message);
       }
     }

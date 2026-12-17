@@ -8,7 +8,7 @@ Akun `PETUGAS` dapat masuk dengan kata sandi atau OTP bila backend mendukungnya,
 
 `Tidak Dijemput` bisa disimpan di perangkat bila revisi tugas sudah tersinkron. Setelah koneksi pulih, PWA mengirim ID operasi dan revisi yang sama sampai menerima konfirmasi yang cocok. Jika tugas, akses, atau periode tidak lagi berlaku, catatan tetap tersimpan untuk ditinjau. Catatan dari prototipe tanpa versi kontrak tidak dikirim otomatis.
 
-Fitur ini memerlukan backend dengan migrasi `0036_assignments_skip_operation` sebelum dapat digunakan. Permintaan APK lama tanpa ID operasi tetap didukung. Kunjungan, koreksi, penyelesaian periode, setoran, pengelolaan akun, dan layar staf/admin belum termasuk; gunakan APK untuk pekerjaan di luar cakupan.
+Fitur ini memerlukan backend dengan migrasi `0036_assignments_skip_operation` sebelum dapat digunakan. Permintaan APK lama tanpa ID operasi tetap didukung. Kunjungan (isi atau tanpa nominal) dan koreksi nominal dapat dicatat di perangkat; sinkronisasinya memakai kontrak backend yang ada. Koreksi nominal positif hanya tersedia dari riwayat terkonfirmasi dalam jendela 24 jam. Penyelesaian periode, setoran, pengelolaan akun, koreksi nomor pemilik, dan layar staf/admin belum termasuk; gunakan APK untuk pekerjaan di luar cakupan.
 
 ## Demo lokal
 

@@ -24,14 +24,14 @@ export function SyncRecovery({ entries, visits, skips, corrections, online, busy
 }) {
   const items: RecoveryRow[] = [
     ...entries.map((item): RecoveryRow => ({ ...item, id: item.offline_id, kind: 'collection',
-      label: item.visit_outcome === 'ISI' ? 'Kunjungan isi' : 'Penjemputan', owner: item.owner_name, detail: rupiah.format(item.nominal) })),
+      label: item.visit_outcome === 'ISI' ? 'Kunjungan isi' : 'Penjemputan', owner: item.owner_name, detail: rupiah.format(item.nominal), supported: item.visit_outcome === 'ISI' && item.payload_version === 2 })),
     ...visits.map((item): RecoveryRow => ({ ...item, id: item.offline_id, kind: 'visit',
-      label: 'Kunjungan', owner: item.owner_name, detail: visitOutcomes[item.outcome] })),
+      label: 'Kunjungan', owner: item.owner_name, detail: visitOutcomes[item.outcome], supported: item.protocol_version === 1 })),
     ...skips.map((item): RecoveryRow => ({ ...item, id: item.operation_id, kind: 'skip',
       label: 'Tidak Dijemput', owner: item.owner_name, detail: skipReasons[item.reason_code], supported: item.protocol_version === 1 })),
     ...corrections.map((item): RecoveryRow => ({ ...item, id: item.operation_id, kind: 'correction',
       label: 'Koreksi nominal', owner: item.source.owner_name, period: item.source.period,
-      detail: rupiah.format(item.nominal), notes: item.alasan_resubmit })),
+      detail: rupiah.format(item.nominal), notes: item.alasan_resubmit, supported: item.protocol_version === 1 })),
   ];
   const unresolved = items.filter(item => item.state !== 'synced')
     .sort((a, b) => Number(b.state === 'review') - Number(a.state === 'review'));

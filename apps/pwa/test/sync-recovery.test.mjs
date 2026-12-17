@@ -151,3 +151,30 @@ test('skip offline yang revisinya ditolak tetap disimpan dan tidak dikirim ulang
   await api.sync(item.account, { kind: 'skip', id: item.operation_id });
   assert.equal(request.mock.callCount(), 1);
 });
+
+test('kunjungan dan koreksi memakai ID tetap, hanya ACK cocok mengeluarkan catatan dari antrean', async (t) => {
+  const account = 'akun-kunjungan-koreksi';
+  const visit = { ...legacyVisit, account, protocol_version: 1 };
+  const correction = { ...legacyCorrection, account, protocol_version: 1 };
+  await storage.enqueue(visit);
+  await storage.enqueueCorrection(correction);
+  const request = stubFetch(t, async (path, options) => {
+    const body = JSON.parse(options.body);
+    if (path === '/api/cans/' + visit.can_id + '/visits') {
+      assert.equal(body.assignment_id, visit.assignment_id);
+      assert.equal(body.offline_id, visit.offline_id);
+      return json({ success: true, data: { id: 'visit-confirmed', offline_id: visit.offline_id } });
+    }
+    assert.equal(path, '/api/collections/' + correction.source.id + '/resubmit');
+    assert.equal(body.operation_id, correction.operation_id);
+    assert.equal(body.corrected_at, correction.corrected_at);
+    return json({ success: true, data: { id: 'correction-confirmed', submit_sequence: 2 } });
+  });
+  await api.sync(account, { kind: 'visit', id: visit.offline_id });
+  assert.equal((await storage.visits(account))[0].state, 'synced');
+  assert.equal((await storage.corrections(account))[0].state, 'queued');
+  await api.sync(account);
+  assert.equal((await storage.corrections(account))[0].server_id, 'correction-confirmed');
+  await api.sync(account);
+  assert.equal(request.mock.callCount(), 2);
+});

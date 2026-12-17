@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { failureMessage, skipReasons } from './domain.ts';
-import type { SkipReason, Task } from './domain.ts';
+import { failureMessage, skipReasons, visitOutcomes } from './domain.ts';
+import type { SkipReason, Task, VisitOutcome } from './domain.ts';
 
 export function TaskContext({ task }: { task: Task }) {
   return (
@@ -13,11 +13,14 @@ export function TaskContext({ task }: { task: Task }) {
   );
 }
 
-export function TaskDetail({ task, onBack, onCollect, onSkip }: {
+export function TaskDetail({ task, onBack, onCollect, onSkip, onVisit }: {
   task: Task; onBack: () => void; onCollect: () => void;
   onSkip: (reason: SkipReason, notes: string) => Promise<void>;
+  onVisit: (outcome: VisitOutcome) => Promise<void>;
 }) {
   const [showSkip, setShowSkip] = useState(false);
+  const visit = task.kind === 'VISIT';
+  const [outcome, setOutcome] = useState<VisitOutcome | ''>('');
   const [reason, setReason] = useState<SkipReason | ''>('');
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
@@ -26,12 +29,13 @@ export function TaskDetail({ task, onBack, onCollect, onSkip }: {
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (!task.updated_at || !reason || saving.current) return;
+    if ((visit ? !outcome : !task.updated_at || !reason) || saving.current) return;
     saving.current = true;
     setBusy(true);
     setError('');
     try {
-      await onSkip(reason, notes.trim());
+      if (visit && outcome) await onVisit(outcome);
+      else if (!visit && reason) await onSkip(reason, notes.trim());
     } catch (failure) {
       setError(failureMessage(failure));
     } finally {
@@ -44,9 +48,21 @@ export function TaskDetail({ task, onBack, onCollect, onSkip }: {
     <button className="link back" type="button" disabled={busy} onClick={() => {
       if (showSkip) { setShowSkip(false); setError(''); } else onBack();
     }}>‹ Kembali</button>
-    <h1 id="field-task-title">Detail penjemputan</h1>
+    <h1 id="field-task-title">{visit ? 'Kunjungan kaleng' : 'Detail penjemputan'}</h1>
     <TaskContext task={task} />
-    {showSkip ? <form className="form" onSubmit={save}>
+    {visit ? <div className="field-actions">
+      <button className="primary" type="button" disabled={busy} onClick={onCollect}>Catat kaleng isi</button>
+      <form className="form" onSubmit={save}>
+        <label htmlFor="visit-outcome">Hasil kunjungan tanpa nominal</label>
+        <select id="visit-outcome" required disabled={busy} value={outcome} onChange={event => setOutcome(event.target.value as VisitOutcome | '')}>
+          <option value="">Pilih hasil</option>
+          {Object.entries(visitOutcomes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+        {outcome === 'DIKEMBALIKAN' && <p className="muted">Kaleng menunggu penerimaan admin setelah hasil tersinkron.</p>}
+        <button className="secondary" type="submit" disabled={!outcome || busy}>Simpan hasil kunjungan</button>
+        {error && <p className="alert" role="alert">{error}</p>}
+      </form>
+    </div> : showSkip ? <form className="form" onSubmit={save}>
       <label htmlFor="skip-reason">Alasan tidak dijemput</label>
       <select id="skip-reason" required disabled={busy} value={reason} onChange={event => setReason(event.target.value as SkipReason | '')}>
         <option value="">Pilih alasan</option>

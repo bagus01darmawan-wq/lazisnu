@@ -4,7 +4,7 @@ import type { FormEvent } from 'react';
 import { ApiError, api, connectionFailed, withFieldLock } from './api.ts';
 import { Login } from './auth.tsx';
 import { canRestoreOffline, failureMessage as message, isQr, parseNominal, roleNames, skipBlocksTask, time, validCollectionNominal } from './domain.ts';
-import type { CollectionEntry, Condition, CorrectionEntry, PwaUser, SkipEntry, SkipReason, SyncTarget, Task, VisitEntry, Workspace } from './domain.ts';
+import type { CollectionEntry, Condition, CorrectionEntry, PwaUser, SkipEntry, SkipReason, SyncTarget, Task, VisitEntry, VisitOutcome, Workspace } from './domain.ts';
 import { Scanner } from './scanner.tsx';
 import { CollectionHistory } from './history.tsx';
 import { DashboardPage, RangePage } from './dashboard.tsx';
@@ -294,7 +294,6 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
   }, [account, initiallyOffline, loadEntries, onSignOut, sync]);
 
   function openTask(next: Task) {
-    if (next.kind !== 'PICKUP') { setError('Kunjungan belum tersedia pada versi ini. Gunakan aplikasi mobile.'); return; }
     const skipped = skips.some(item => skipBlocksTask(item, next));
     if (entries.some(item => item.assignment_id === next.id) || visits.some(item => item.assignment_id === next.id) || skipped) {
       setTab('Riwayat');
@@ -339,22 +338,26 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
     }
   }
 
-  async function enqueueTask(outcome: { nominal: number; condition: Condition } | { reason: SkipReason; notes: string }) {
+  async function enqueueTask(outcome: { nominal: number; condition: Condition } | { reason: SkipReason; notes: string } | VisitOutcome) {
     if (!task || saveLock.current) return;
-    if (task.kind !== 'PICKUP' || !canWrite()) {
+    if (!canWrite()) {
       throw new Error('Verifikasi sesi dan tugas penjemputan sebelum menyimpan.');
     }
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
     const base = { account, assignment_id: task.id, owner_name: task.owner_name, period: task.period, state: 'queued' as const };
-    let entry: CollectionEntry | SkipEntry;
-    if ('reason' in outcome) {
-      if (!task.updated_at) throw new Error('Revisi tugas belum tersedia. Sinkronkan daftar tugas terlebih dahulu.');
+    let entry: CollectionEntry | SkipEntry | VisitEntry;
+    if (typeof outcome === 'string') {
+      if (task.kind !== 'VISIT') throw new Error('Tugas ini bukan kunjungan.');
+      entry = { ...base, protocol_version: 1, can_id: task.can_id, offline_id: id, visited_at: now, outcome };
+    } else if ('reason' in outcome) {
+      if (task.kind === 'VISIT' || !task.updated_at) throw new Error('Revisi tugas belum tersedia. Sinkronkan daftar tugas terlebih dahulu.');
       entry = { ...base, protocol_version: 1, operation_id: id, assignment_updated_at: task.updated_at,
         qr_code: task.qr_code, created_at: now, reason_code: outcome.reason, notes: outcome.notes };
     } else {
       entry = { ...base, can_id: task.can_id, offline_id: id, collected_at: now, nominal: outcome.nominal,
-        physical_condition: outcome.condition, attempted: false, payload_version: 2 };
+        physical_condition: outcome.condition, attempted: false, payload_version: 2,
+        ...(task.kind === 'VISIT' ? { visit_outcome: 'ISI' as const } : {}) };
     }
     saveLock.current = true;
     try {
@@ -373,7 +376,7 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
     if (!mounted.current) return;
     setTask(undefined);
     setTab('Riwayat');
-    setNotice(('reason_code' in entry ? 'Tidak Dijemput' : 'Penjemputan') + ' tersimpan di perangkat dan belum dikonfirmasi server.');
+    setNotice(('reason_code' in entry ? 'Tidak Dijemput' : 'outcome' in entry ? 'Kunjungan' : 'Penjemputan') + ' tersimpan di perangkat dan belum dikonfirmasi server.');
     await loadEntries().catch(() => setError('Riwayat belum dapat dibuka ulang.'));
     if (navigator.onLine) void sync();
   }
@@ -421,7 +424,7 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
   const available = (workspace?.tasks ?? []).filter(item => !recorded.has(item.id)
     && !skipByTask.get(item.id)?.some(entry => skipBlocksTask(entry, item)));
   const pickups = available.filter(item => item.kind === 'PICKUP');
-  const tasksOfKind = pickups;
+  const tasksOfKind = available;
   const orderedIds = taskOrder && taskOrder.period === period ? taskOrder.ids : undefined;
   const ranks = new Map((orderedIds ?? []).map((id, index) => [id, index]));
   const unranked = orderedIds?.length ?? 0;
@@ -460,7 +463,7 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
                   onSave={(nominal, condition) => enqueueTask({ nominal, condition })} />
               ) : (
                 <TaskDetail key={task.id} task={task} onBack={() => setTask(undefined)} onCollect={() => setCollecting(true)}
-                  onSkip={(reason, notes) => enqueueTask({ reason, notes })} />
+                  onSkip={(reason, notes) => enqueueTask({ reason, notes })} onVisit={enqueueTask} />
               )
             ) : tab === 'Beranda' ? (
               showRange ? (
@@ -512,9 +515,9 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
                           </div>
                         </div>
                       ) : (
-                        <button className="task-item" type="button" disabled={busy} onClick={() => void find(item.qr_code)}>
+                        <button className="task-item" type="button" disabled={busy} onClick={() => item.kind === 'VISIT' ? openTask(item) : void find(item.qr_code)}>
                           <span><strong>{item.owner_name}</strong><small>{item.dukuh_name || item.period}</small></span>
-                          <span className="code">{item.qr_code}</span>
+                          <span className="code">{item.kind === 'VISIT' ? 'Kunjungan · ' : ''}{item.qr_code}</span>
                         </button>
                       )}
                     </li>)}
@@ -527,7 +530,9 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
                 <Scanner busy={busy} onCode={code => void find(code)} />
               </section>
             ) : (
-              <CollectionHistory account={account} entries={entries} skips={skips} offline={offline} refreshKey={historyRevision} />
+              <CollectionHistory account={account} entries={entries} skips={skips} visits={visits} corrections={corrections}
+                offline={offline} refreshKey={historyRevision} canWrite={canWrite}
+                onCorrection={() => { void loadEntries().catch(() => setError('Riwayat perangkat belum dapat dimuat.')); if (navigator.onLine) void sync(); }} />
             )}
       </main>
       <nav className="bottom-nav" aria-label="Navigasi petugas">

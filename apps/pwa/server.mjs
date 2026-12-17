@@ -21,10 +21,13 @@ const mobileRoutes = new Map([
   ['/api/tasks/stats-range', 'GET'],
   ['/api/period-context', 'GET'],
   ['/api/collections/batch', 'POST'],
+  ['/api/collections', 'POST'],
   ['/api/history', 'GET'],
 ]);
 function mobileEndpoint(path) {
-  if (/^\/api\/assignments\/[0-9a-f-]{36}\/skip$/i.test(path)) return 'POST';
+  if (/^\/api\/assignments\/[0-9a-f-]{36}\/skip$/i.test(path)
+      || /^\/api\/cans\/[0-9a-f-]{36}\/visits$/i.test(path)
+      || /^\/api\/collections\/[0-9a-f-]{36}\/resubmit$/i.test(path)) return 'POST';
   return /^\/api\/scan\/LAZ-[A-Z0-9]+(?:-[A-Z0-9]+)+$/.test(path) ? 'GET' : mobileRoutes.get(path);
 }
 
