@@ -21,25 +21,29 @@ interface ProductivitySectionProps {
 const SLICE_FILL = {
   filled: '#1F8243',
   empty: '#EAD19B',
+  dikembalikan: '#8E6CC4',
   uncollected: '#DE6F4A',
   active: '#6B9E9F',
 };
 
 /**
  * Produktivitas PPK — agregat satu kecamatan (bukan per-PPK).
- * Donat = hasil kunjungan periode terpilih: terisi + kosong + tak dijemput
- * + berjalan (menutup genap total ditugaskan). Basis + aktif kembali tampil
- * sebagai angka pendamping (basis berbeda, bukan potongan).
- * Seluruh blok bisa diklik → halaman tabel per-PPK (pola cans/[id]).
+ * Donat = hasil kunjungan periode terpilih: terisi + kosong + dikembalikan
+ * + tak dijemput + berjalan (menutup genap total ditugaskan). Dikembalikan
+ * = penutupan oleh admin + petugas; bukan keberhasilan petugas pelaksana.
+ * Basis + aktif kembali tampil sebagai angka pendamping (basis berbeda,
+ * bukan potongan). Seluruh blok bisa diklik → halaman tabel per-PPK.
  */
 export function ProductivitySection({ productivity, activeCans, reactivated, months, year, branchId, scopeLabel }: ProductivitySectionProps) {
   const router = useRouter();
-  const { taskTotal: total, filled, empty, uncollected, active } = productivity;
-  const hasData = total > 0 || filled > 0 || empty > 0 || uncollected > 0;
+  const { taskTotal: total, filled, empty, dikembalikan, uncollected, active } = productivity;
+  const returned = dikembalikan ?? 0;
+  const hasData = total > 0 || filled > 0 || empty > 0 || returned > 0 || uncollected > 0;
 
   const data = [
     { name: 'Terisi', value: filled, fill: SLICE_FILL.filled },
     { name: 'Kosong', value: empty, fill: SLICE_FILL.empty },
+    { name: 'Dikembalikan', value: returned, fill: SLICE_FILL.dikembalikan },
     { name: 'Tak dijemput', value: uncollected, fill: SLICE_FILL.uncollected },
     { name: 'Berjalan', value: active, fill: SLICE_FILL.active },
   ];
@@ -76,7 +80,7 @@ export function ProductivitySection({ productivity, activeCans, reactivated, mon
           <div
             className="h-44 shrink-0 sm:w-56"
             role="img"
-            aria-label={`Hasil kunjungan: terisi ${filled}, kosong ${empty}, tak dijemput ${uncollected}, berjalan ${active}`}
+            aria-label={`Hasil kunjungan: terisi ${filled}, kosong ${empty}, dikembalikan ${returned}, tak dijemput ${uncollected}, berjalan ${active}`}
           >
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>

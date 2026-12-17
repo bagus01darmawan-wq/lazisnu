@@ -3,6 +3,8 @@
 Tanggal pemetaan: 4 Desember 2026  
 Sumber pembanding: `Peta perubahan dan ketergantungan(3).txt` dari Notes, status Git saat ini, diff working tree, dan PR #204 di GitHub.
 
+**Status 11 Desember 2026.** Riwayat pembagian PR di bawah merekam urutan integrasi. [Workflow Gateway WhatsApp](WORKFLOW-GATEWAY-WHATSAPP.md#5-daftar-kerja-awal) mencatat PR yang sudah masuk, status deploy staging, dan pekerjaan berikutnya untuk seluruh ID GW.
+
 ## Ringkasan
 
 Pemisahan berdasarkan hasil yang dapat ditinjau dan diuji tetap tepat:

@@ -33,6 +33,7 @@ import { Errors } from '../utils/errorCatalog';
 import { insertActivityLog } from './auditLogService';
 import { notifyApproveDiminta, notifyTugasDigenerate } from './notifications';
 import { findCansWithoutAssignment, buildFirstOfficerAssignments } from './assignmentGenerator';
+import { ensureTaskIdsForAssignments } from './periodTaskService';
 import {
   buildPeriodBoundaries,
   isPeriodLocked,
@@ -196,18 +197,12 @@ export async function preparePeriodDraft(
 
   // Hitungan generator yang sama dengan tombol manual lama — global, lalu
   // dikelompokkan per ranting agar tiap draft hanya berisi kalengnya sendiri.
-  const { cansToAssign, visitCansToAssign } = await findCansWithoutAssignment(year, month);
-  const pickupByBranch = new Map<string, typeof cansToAssign>();
+  const { cansToAssign } = await findCansWithoutAssignment(year, month);
+  const cansByBranch = new Map<string, typeof cansToAssign>();
   for (const can of cansToAssign) {
-    const list = pickupByBranch.get(can.branchId) ?? [];
+    const list = cansByBranch.get(can.branchId) ?? [];
     list.push(can);
-    pickupByBranch.set(can.branchId, list);
-  }
-  const visitByBranch = new Map<string, typeof visitCansToAssign>();
-  for (const can of visitCansToAssign) {
-    const list = visitByBranch.get(can.branchId) ?? [];
-    list.push(can);
-    visitByBranch.set(can.branchId, list);
+    cansByBranch.set(can.branchId, list);
   }
 
   const drafts: PrepareBranchResult[] = [];
@@ -221,29 +216,27 @@ export async function preparePeriodDraft(
         ),
       });
 
-      const branchPickup = pickupByBranch.get(branch.id) ?? [];
-      const branchVisit = visitByBranch.get(branch.id) ?? [];
+      const branchCans = cansByBranch.get(branch.id) ?? [];
 
       // Draft sudah APPROVED → sapuan susulan (§6 tgl 20): selisih kaleng baru
       // langsung jadi assignment (sudah disetujui manusianya), tercatat audit.
       if (existing && existing.status === 'APPROVED') {
         let direct = 0;
-        if (branchPickup.length > 0 || branchVisit.length > 0) {
-          const built = [
-            ...buildFirstOfficerAssignments(branchPickup, year, month, 'PICKUP'),
-            ...buildFirstOfficerAssignments(branchVisit, year, month, 'VISIT'),
-          ];
+        if (branchCans.length > 0) {
+          const built = buildFirstOfficerAssignments(branchCans, year, month);
           if (built.length > 0) {
+            const taskIds = await ensureTaskIdsForAssignments(tx, built);
             const inserted = await tx
               .insert(schema.assignments)
               .values(
                 built.map((a) => ({
                   canId: a.canId!,
+                  taskId: taskIds.get(`${a.canId}:${a.periodYear}:${a.periodMonth}`),
                   officerId: a.officerId!,
                   backupOfficerId: a.backupOfficerId ?? null,
                   periodYear: year,
                   periodMonth: month,
-                  kind: a.kind ?? 'PICKUP',
+                  kind: 'PICKUP' as const,
                   status: 'ACTIVE' as const,
                   assignedAt: now,
                 })),
@@ -335,14 +328,10 @@ export async function preparePeriodDraft(
         .from(schema.periodDraftItems)
         .where(eq(schema.periodDraftItems.draftId, draftId));
       const presentSet = new Set(present.map((r) => r.canId));
-      const freshPickup = branchPickup.filter((c) => !presentSet.has(c.id));
-      const freshVisit = branchVisit.filter((c) => !presentSet.has(c.id));
+      const freshCans = branchCans.filter((c) => !presentSet.has(c.id));
       let added = 0;
-      if (freshPickup.length > 0 || freshVisit.length > 0) {
-        const built = [
-          ...buildFirstOfficerAssignments(freshPickup, year, month, 'PICKUP'),
-          ...buildFirstOfficerAssignments(freshVisit, year, month, 'VISIT'),
-        ];
+      if (freshCans.length > 0) {
+        const built = buildFirstOfficerAssignments(freshCans, year, month);
         if (built.length > 0) {
           const inserted = await tx
             .insert(schema.periodDraftItems)
@@ -352,7 +341,7 @@ export async function preparePeriodDraft(
                 canId: a.canId!,
                 officerId: a.officerId!,
                 backupOfficerId: a.backupOfficerId ?? null,
-                kind: a.kind ?? 'PICKUP',
+                kind: 'PICKUP' as const,
               })),
             )
             .onConflictDoNothing({
@@ -684,16 +673,22 @@ export async function approveDraft(
 
     let created = 0;
     if (items.length > 0) {
+      const taskIds = await ensureTaskIdsForAssignments(tx, items.map((it) => ({
+        canId: it.canId,
+        periodYear: draft.periodYear,
+        periodMonth: draft.periodMonth,
+      })));
       const inserted = await tx
         .insert(schema.assignments)
         .values(
           items.map((it) => ({
             canId: it.canId,
+            taskId: taskIds.get(`${it.canId}:${draft.periodYear}:${draft.periodMonth}`),
             officerId: it.officerId,
             backupOfficerId: it.backupOfficerId ?? null,
             periodYear: draft.periodYear,
             periodMonth: draft.periodMonth,
-            kind: it.kind ?? 'PICKUP',
+            kind: 'PICKUP' as const,
             status: 'ACTIVE' as const,
             assignedAt: now,
           })),

@@ -104,4 +104,12 @@ Kedua jalur dapat dinyatakan selesai secara terpisah. Kelulusan kapasitas pesan 
 
 ## Status kalibrasi — 5 Desember 2026
 
-Tahap 6 **belum dimulai**. Belum ada uji cohort 15–20 ranting, metrik kapasitas, keputusan retensi antrean, threat model OTP, uji TTL/resend, atau satu uji OTP staging. Dukungan `kind: 'otp'` pada gateway tidak membuktikan integrasi OTP siap. Rincian: [STATUS-KALIBRASI-2026-12-05.md](./STATUS-KALIBRASI-2026-12-05.md).
+Pada 5 Desember, Tahap 6 **belum dimulai**. Belum ada uji cohort 15–20 ranting, metrik kapasitas, keputusan retensi antrean, threat model OTP, uji TTL/resend, atau satu uji OTP staging. Dukungan `kind: 'otp'` pada gateway tidak membuktikan integrasi OTP siap. Rincian: [STATUS-KALIBRASI-2026-12-05.md](./STATUS-KALIBRASI-2026-12-05.md).
+
+**Pembaruan 11 Desember 2026.** [Draf GW-15 dan hasil pilot penyimpanan](RENCANA-UJI-KAPASITAS-GW-15.md) tersedia. Target 15–20 ranting dengan dua slot
+online ialah 30–40 sesi. Pengukuran beban pada jam sibuk dan uji WA Monitor
+di lab masih terbuka. Uji kapasitas live menunggu
+[gerbang GW-14](RUNBOOK-GW-14-STAGING.md#status-penutupan). Untuk jalur OTP,
+integrasi GW-10 sudah ter-deploy ke staging melalui [PR #223](https://github.com/bagus01darmawan-wq/lazisnu/pull/223).
+Verifikasi alur OTP dengan nomor uji terkendali masih tercatat pada
+[daftar kerja](../WORKFLOW-GATEWAY-WHATSAPP.md#5-daftar-kerja-awal).

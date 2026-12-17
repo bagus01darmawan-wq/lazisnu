@@ -131,6 +131,7 @@ describe('C1-T8 rekap MWC 2 kartu (DB, R2 mock)', () => {
     const [asg] = await db.insert(schema.assignments).values({ officerId, canId, periodYear: 2026, periodMonth: 9, status: 'ACTIVE' }).returning();
     await db.transaction(async (tx) => submitCollection(tx as never, {
       assignmentId: asg.id, canId, officerId, nominal, collectedAt: new Date(2026, 8, 25, 10, 0, 0),
+      recordObservation: false,
     }, T0));
     const s = await ensurePpkSubmission(officerId, branchId, 2026, 9);
     const ppkActor = { userId: ppkUserId, role: 'PETUGAS', branchId, districtId: dt8, officerId };
@@ -165,6 +166,7 @@ describe('C1-T8 rekap MWC 2 kartu (DB, R2 mock)', () => {
     const [asg1] = await db.insert(schema.assignments).values({ officerId: p1.officerId, canId: c1, periodYear: 2026, periodMonth: 9, status: 'ACTIVE' }).returning();
     await db.transaction(async (tx) => submitCollection(tx as never, {
       assignmentId: asg1.id, canId: c1, officerId: p1.officerId, nominal: 50000, collectedAt: new Date(2026, 8, 25, 10, 0, 0),
+      recordObservation: false,
     }, T0));
     await ensurePpkSubmission(p1.officerId, r1.id, 2026, 9);
     await recordEmergencyAggregate(adminR1,

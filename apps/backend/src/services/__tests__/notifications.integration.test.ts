@@ -177,6 +177,7 @@ describe('C1-T11 dispatcher + hook + sapu (DB, fcm/WA mock)', () => {
     const [asg] = await db.insert(schema.assignments).values({ officerId: off.id, canId: can.id, periodYear: 2026, periodMonth: 9, status: 'ACTIVE' }).returning();
     await db.transaction(async (tx) => submitCollection(tx as never, {
       assignmentId: asg.id, canId: can.id, officerId: off.id, nominal: 50000, collectedAt: new Date(2026, 8, 25, 10, 0, 0),
+      recordObservation: false,
     }, T0));
     const s = await ensurePpkSubmission(off.id, bR1, 2026, 9);
     ppkSubId = s.id;

@@ -293,6 +293,7 @@ describe('Sync Service (sync.ts)', () => {
         undefined,
         '11111111-1111-4111-8111-111111111111',
         {offline_id: 'offline-visit-id', visited_at: '2026-07-15T02:00:00.000Z'},
+        undefined,
       );
       expect(actionQueue.getQueueCount()).toBe(0);
     });

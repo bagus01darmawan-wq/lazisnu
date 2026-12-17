@@ -11,12 +11,11 @@
  */
 import { db } from '../config/database';
 import * as schema from '../database/schema';
-import { and, eq, gte, lt, inArray, or, sql } from 'drizzle-orm';
+import { and, eq, gte, lt, inArray, ne, or, sql } from 'drizzle-orm';
 import { getLatestCollectionCondition } from './collectionSubmission';
 import { computeTaskMetrics } from './taskMetrics';
 import {
   ACTION_REQUIRED_CONDITIONS,
-  ASSIGNABLE_CONDITIONS,
   PLACEMENT_CONDITIONS,
 } from './conditionRules';
 import type { CanConditionValue } from './conditionRules';
@@ -502,6 +501,9 @@ export async function getReturnedCounts(scope: OverviewScopeInput, period: Overv
 export interface TaskSummary {
   task_active: number;
   task_completed: number;
+  /** Ditutup sebagai pengembalian oleh admin, bukan keberhasilan petugas. */
+  task_returned_admin: number;
+  task_returned_officer: number;
   task_uncollected: number;
   task_reassigned: number;
   /** COMPLETED + UNCOLLECTED. REASSIGNED tidak pernah masuk tugas selesai. */
@@ -518,22 +520,47 @@ export async function getTaskSummary(
   scope: OverviewScopeInput,
   period: OverviewPeriodInput,
 ): Promise<TaskSummary> {
-  const rows = await db
-    .select({
-      status: schema.assignments.status,
-      count: sql<number>`count(*)::int`,
-    })
-    .from(schema.assignments)
-    .innerJoin(schema.cans, eq(schema.assignments.canId, schema.cans.id))
-    .where(and(
-      scopeCondition(scope),
-      inAssignmentPeriod(period.year, effectiveMonths(period)),
-      eq(schema.assignments.kind, 'PICKUP'),
-    ))
-    .groupBy(schema.assignments.status);
+  const [rows, returnedAdminRow, returnedOfficerRow] = await Promise.all([
+    db
+      .select({
+        status: schema.assignments.status,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(schema.assignments)
+      .innerJoin(schema.cans, eq(schema.assignments.canId, schema.cans.id))
+      .where(and(
+        scopeCondition(scope),
+        inAssignmentPeriod(period.year, effectiveMonths(period)),
+      ))
+      .groupBy(schema.assignments.status),
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(schema.assignments)
+      .innerJoin(schema.cans, eq(schema.assignments.canId, schema.cans.id))
+      .where(and(
+        scopeCondition(scope),
+        inAssignmentPeriod(period.year, effectiveMonths(period)),
+        eq(schema.assignments.status, 'COMPLETED'),
+        eq(schema.assignments.closureOutcome, 'DIKEMBALIKAN_ADMIN'),
+      )),
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(schema.assignments)
+      .innerJoin(schema.cans, eq(schema.assignments.canId, schema.cans.id))
+      .where(and(
+        scopeCondition(scope),
+        inAssignmentPeriod(period.year, effectiveMonths(period)),
+        eq(schema.assignments.status, 'COMPLETED'),
+        eq(schema.assignments.closureOutcome, 'DIKEMBALIKAN_PETUGAS'),
+      )),
+  ]);
 
   const get = (status: string) => Number(rows.find((r) => r.status === status)?.count ?? 0);
-  const metrics = computeTaskMetrics(rows);
+  const metrics = computeTaskMetrics(
+    rows,
+    Number(returnedAdminRow[0]?.count ?? 0),
+    Number(returnedOfficerRow[0]?.count ?? 0),
+  );
 
   return {
     ...metrics,
@@ -551,7 +578,7 @@ export async function getAssignableCanCount(scope: OverviewScopeInput) {
     .where(and(
       scopeCondition(scope),
       eq(schema.cans.isActive, true),
-      inArray(schema.cans.condition, ASSIGNABLE_CONDITIONS),
+      ne(schema.cans.condition, 'DIKEMBALIKAN'),
     ));
   return Number(row?.count ?? 0);
 }
@@ -608,7 +635,7 @@ export async function getMonthlyOperationalTrend(
       .innerJoin(schema.cans, eq(schema.assignments.canId, schema.cans.id))
       .where(and(
         scopeCondition(scope),
-        eq(schema.assignments.kind, 'PICKUP'),
+        ne(schema.assignments.status, 'REASSIGNED'),
         sql`(${schema.assignments.periodYear} * 100 + ${schema.assignments.periodMonth}) between ${Number(firstKey.replace('-', ''))} and ${Number(lastKey.replace('-', ''))}`,
       ))
       .groupBy(schema.assignments.periodYear, schema.assignments.periodMonth),
@@ -667,7 +694,7 @@ export async function getBranchComparison(
       .innerJoin(schema.branches, eq(schema.cans.branchId, schema.branches.id))
       .where(and(
         eq(schema.branches.districtId, districtId),
-        eq(schema.assignments.kind, 'PICKUP'),
+        ne(schema.assignments.status, 'REASSIGNED'),
         inAssignmentPeriod(period.year, months),
       ))
       .groupBy(schema.cans.branchId),
@@ -793,6 +820,8 @@ export async function getOverview(
       task_completed: tasks.task_completed,
       task_uncollected: tasks.task_uncollected,
       task_total: tasks.task_total,
+      task_returned_admin: tasks.task_returned_admin,
+      task_returned_officer: tasks.task_returned_officer,
     },
     condition_breakdown: snapshot.legacy_breakdown,
     // Dua kelompok independen sesuai posisi pada akhir periode filter.
@@ -807,6 +836,9 @@ export async function getOverview(
       task_total: tasks.task_total,
       filled: Math.max(0, outcome.collected - outcome.empty),
       empty: outcome.empty,
+      // Dikembalikan = penutupan oleh admin + petugas; tetap bukan
+      // keberhasilan petugas pelaksana (§9 rencana tindak lanjut 2026-11-19).
+      dikembalikan: tasks.task_returned_admin + tasks.task_returned_officer,
       uncollected: tasks.task_uncollected,
       active: Math.max(0, tasks.task_total - tasks.task_closed),
     },

@@ -111,7 +111,7 @@ describe('F7 nomor BA org saat FINAL', () => {
       const [can] = await db.insert(schema.cans).values({ branchId: bR1, ownerName: `Owner ${qr}`, ownerWhatsapp: '084000001100', qrCode: qr }).returning();
       const [asg] = await db.insert(schema.assignments).values({ officerId: off, canId: can.id, periodYear: 2026, periodMonth: 9, status: 'ACTIVE' }).returning();
       await db.transaction(async (tx) => {
-        await submitCollection(tx as never, { assignmentId: asg.id, canId: can.id, officerId: off, nominal: nom, collectedAt: SEP25 }, SEP25);
+        await submitCollection(tx as never, { assignmentId: asg.id, canId: can.id, officerId: off, nominal: nom, collectedAt: SEP25, recordObservation: false }, SEP25);
       });
     }
   });

@@ -36,6 +36,7 @@ export interface QueuedVisitAction {
   period?: string;
   owner_name?: string;
   outcome: Exclude<CanVisitOutcome, 'ISI'>;
+  reason_code?: string;
   notes?: string;
   created_at: string;
   retry_attempts?: number;

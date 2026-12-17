@@ -98,6 +98,9 @@ describe('ringkasan tugas', () => {
 
   it('kalimat pendukung menyebut tugas belum ditutup dan ditutup tanpa penjemputan', () => {
     expect(taskSupportLabel(summary())).toBe('12 tugas belum ditutup • 8 ditutup tanpa penjemputan');
+    expect(taskSupportLabel(summary({ taskReturnedAdmin: 2 }))).toBe(
+      '12 tugas belum ditutup • 8 ditutup tanpa penjemputan • 2 dikembalikan admin',
+    );
     expect(taskSupportLabel(summary({ taskActive: 0, taskUncollected: 0 }))).toBe(
       'Tidak ada tugas pada periode ini',
     );
@@ -124,9 +127,9 @@ describe('tren', () => {
 describe('label kondisi', () => {
   it('setiap kondisi punya teks (informasi tidak bergantung warna)', () => {
     expect(CONDITION_LABEL.AKTIF).toBe('Baik');
-    expect(CONDITION_LABEL.NON_AKTIF).toBe('Nonaktif');
+    expect(CONDITION_LABEL.NON_AKTIF).toBe('Masa jeda');
     expect(CONDITION_LABEL.RUSAK).toBe('Rusak');
     expect(CONDITION_LABEL.HILANG).toBe('Hilang');
-    expect(CONDITION_LABEL.DIKEMBALIKAN).toBe('Dikembalikan');
+    expect(CONDITION_LABEL.DIKEMBALIKAN).toBe('Nonaktif');
   });
 });

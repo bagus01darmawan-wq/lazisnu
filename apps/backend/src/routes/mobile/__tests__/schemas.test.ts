@@ -48,6 +48,50 @@ describe('collectionSchema', () => {
     expect(result.success).toBe(false);
   });
 
+  it('menerima Kosong tanpa nominal dan menetapkan nol internal', () => {
+    const { nominal: _nominal, ...withoutNominal } = validBody;
+    const result = collectionSchema.safeParse({
+      ...withoutNominal,
+      result_outcome: 'KOSONG',
+    });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.nominal).toBe(0);
+  });
+
+  it('menerima bentuk transisi lama Kosong dengan nominal 0', () => {
+    const result = collectionSchema.safeParse({
+      ...validBody,
+      nominal: 0,
+      result_outcome: 'KOSONG',
+    });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.nominal).toBe(0);
+  });
+
+  it('menolak Kosong dengan nominal positif dan Berisi tanpa nominal positif', () => {
+    expect(collectionSchema.safeParse({
+      ...validBody,
+      nominal: 1000,
+      result_outcome: 'KOSONG',
+    }).success).toBe(false);
+
+    const { nominal: _nominal, ...withoutNominal } = validBody;
+    expect(collectionSchema.safeParse({
+      ...withoutNominal,
+      result_outcome: 'BERISI',
+    }).success).toBe(false);
+    expect(collectionSchema.safeParse({
+      ...validBody,
+      nominal: 0,
+      result_outcome: 'BERISI',
+    }).success).toBe(false);
+  });
+
+  it('menolak payload lama tanpa nominal', () => {
+    const { nominal: _nominal, ...withoutNominal } = validBody;
+    expect(collectionSchema.safeParse(withoutNominal).success).toBe(false);
+  });
+
   it('menolak assignment_id bukan UUID', () => {
     const result = collectionSchema.safeParse({
       ...validBody,

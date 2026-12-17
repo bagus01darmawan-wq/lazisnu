@@ -5,7 +5,7 @@
  */
 import { db } from '../config/database';
 import * as schema from '../database/schema';
-import { eq, desc, sql, and, inArray } from 'drizzle-orm';
+import { eq, desc, sql, and, inArray, ne } from 'drizzle-orm';
 import { getLatestCollectionCondition } from './collectionSubmission';
 import { whatsappReportStatus } from '../utils/whatsappRetention';
 
@@ -130,8 +130,15 @@ export async function getReportStats(params: {
   );
 
   const assignmentBaseConditions = branchScopeCondition
-    ? and(assignmentPeriodCondition, branchScopeCondition, eq(schema.assignments.kind, 'PICKUP'))
-    : and(assignmentPeriodCondition, eq(schema.assignments.kind, 'PICKUP'));
+    ? and(
+        assignmentPeriodCondition,
+        branchScopeCondition,
+        ne(schema.assignments.status, 'REASSIGNED'),
+      )
+    : and(
+        assignmentPeriodCondition,
+        ne(schema.assignments.status, 'REASSIGNED'),
+      );
 
   // Atribusi uang = periode assignment (bukan bulan collected_at), versi
   // submit terbaru saja. Menjaga angka "kaleng kosong/dijemput" sejalan
@@ -147,7 +154,7 @@ export async function getReportStats(params: {
     : collectionPeriod;
 
   const [
-    assignedDistinct, uncollectedRows, zeroNominalRows,
+    assignedDistinct, uncollectedRows, zeroCollectionKeys, allLatestCollectionKeys, zeroVisitKeys,
     officersTotal, collectedCans, totalAssignments,
   ] = await Promise.all([
     db.select({
@@ -161,11 +168,41 @@ export async function getReportStats(params: {
       .innerJoin(schema.cans, eq(schema.assignments.canId, schema.cans.id))
       .where(and(assignmentBaseConditions, eq(schema.assignments.status, 'UNCOLLECTED'))),
 
-    db.select({ count: sql<number>`count(*)::int` })
+    db.selectDistinct({
+      canId: schema.collections.canId,
+      periodYear: schema.assignments.periodYear,
+      periodMonth: schema.assignments.periodMonth,
+    })
       .from(schema.collections)
       .innerJoin(schema.assignments, eq(schema.collections.assignmentId, schema.assignments.id))
       .innerJoin(schema.cans, eq(schema.collections.canId, schema.cans.id))
       .where(and(collectionBaseConditions, eq(schema.collections.nominal, BigInt(0)))),
+
+    // Semua koleksi efektif (latest per assignment+kaleng) — dasar untuk
+    // menindas visit Kosong yang sudah ditautkan koreksi ke Berisi (temuan 07).
+    db.selectDistinct({
+      canId: schema.collections.canId,
+      periodYear: schema.assignments.periodYear,
+      periodMonth: schema.assignments.periodMonth,
+    })
+      .from(schema.collections)
+      .innerJoin(schema.assignments, eq(schema.collections.assignmentId, schema.assignments.id))
+      .innerJoin(schema.cans, eq(schema.collections.canId, schema.cans.id))
+      .where(collectionBaseConditions),
+
+    db.selectDistinct({
+      canId: schema.canVisits.canId,
+      periodYear: schema.canVisits.periodYear,
+      periodMonth: schema.canVisits.periodMonth,
+    })
+      .from(schema.canVisits)
+      .innerJoin(schema.cans, eq(schema.canVisits.canId, schema.cans.id))
+      .where(and(
+        branchScopeCondition,
+        eq(schema.canVisits.outcome, 'KOSONG'),
+        eq(schema.canVisits.periodYear, year),
+        inArray(schema.canVisits.periodMonth, monthList),
+      )),
 
     db.select({ count: sql<number>`count(*)::int` })
       .from(schema.officers)
@@ -184,10 +221,26 @@ export async function getReportStats(params: {
       .where(assignmentBaseConditions),
   ]);
 
+  // Koleksi Kosong (nominal 0) — terpisah dari semua koleksi efektif untuk
+  // keperluan penindasan visit Kosong.
+  const collectionKeys = new Set(
+    zeroCollectionKeys.map((row) => `${row.canId}:${row.periodYear}-${row.periodMonth}`),
+  );
+  // Semua koleksi efektif (termasuk hasil koreksi positif) menindas visit
+  // Kosong yang sama — setelah koreksi Kosong → Berisi hanya ada satu hasil.
+  const allLatestKeys = new Set(
+    allLatestCollectionKeys.map((row) => `${row.canId}:${row.periodYear}-${row.periodMonth}`),
+  );
+  let zeroNominalCount = collectionKeys.size;
+  for (const row of zeroVisitKeys) {
+    const key = `${row.canId}:${row.periodYear}-${row.periodMonth}`;
+    if (!allLatestKeys.has(key)) zeroNominalCount += 1;
+  }
+
   return {
     officers_assigned: Number(assignedDistinct[0]?.count || 0),
     officers_total: Number(officersTotal[0]?.count || 0),
-    zero_nominal_count: Number(zeroNominalRows[0]?.count || 0),
+    zero_nominal_count: zeroNominalCount,
     uncollected_count: Number(uncollectedRows[0]?.count || 0),
     total_collected_cans: Number(collectedCans[0]?.count || 0),
     total_assignments: Number(totalAssignments[0]?.count || 0),

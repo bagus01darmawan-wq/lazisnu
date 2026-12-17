@@ -124,16 +124,34 @@ const ScanScreen: React.FC = () => {
   });
 
   const [skipSheetTask, setSkipSheetTask] = useState<Task | null>(null);
+  const [skipSheetMode, setSkipSheetMode] = useState<'skip' | 'visit' | null>(null);
   const [skipping, setSkipping] = useState(false);
   const [visiting, setVisiting] = useState(false);
 
   const handleSkip = (task: Task) => {
     setSkipSheetTask(task);
+    setSkipSheetMode('skip');
+  };
+
+  const handleVisitSkip = (task: Task) => {
+    setSkipSheetTask(task);
+    setSkipSheetMode('visit');
   };
 
   const handleSkipConfirm = async (reasonCode: string, notes: string) => {
     const task = skipSheetTask;
     if (!task) return;
+    if (skipSheetMode === 'visit') {
+      setSkipping(true);
+      try {
+        setSkipSheetTask(null);
+        setSkipSheetMode(null);
+        await submitVisitOutcome(task, 'TIDAK_DIKUNJUNGI', reasonCode, notes);
+      } finally {
+        setSkipping(false);
+      }
+      return;
+    }
     setSkipping(true);
     try {
       const result = await useTasksStore.getState().skipAssignment(task.id, reasonCode, notes);
@@ -164,8 +182,12 @@ const ScanScreen: React.FC = () => {
     }
   };
 
-  const submitVisitOutcome = async (outcome: Exclude<CanVisitOutcome, 'ISI'>) => {
-    if (!scannedData) return;
+  const submitVisitOutcome = async (
+    task: Task,
+    outcome: Exclude<CanVisitOutcome, 'ISI'>,
+    reasonCode?: string,
+    notes?: string,
+  ) => {
     setVisiting(true);
     try {
       // Offline-first: kunjungan NON_AKTIF diantrekan di perangkat dan
@@ -173,14 +195,16 @@ const ScanScreen: React.FC = () => {
       const netInfo = await NetInfo.fetch();
       const isOnline = !!(netInfo.isConnected && netInfo.isInternetReachable);
       const createdAt = new Date().toISOString();
-      const assignmentId = scannedData.id.startsWith('visit-') ? undefined : scannedData.id;
+      const assignmentId = task.id.startsWith('visit-') ? undefined : task.id;
       const queued = actionQueue.enqueueVisit({
-        can_id: scannedData.can_id,
-        qr_code: scannedData.qr_code,
-        owner_name: scannedData.owner_name,
+        can_id: task.can_id,
+        qr_code: task.qr_code,
+        owner_name: task.owner_name,
         assignment_id: assignmentId,
-        period: scannedData.period,
+        period: task.period,
         outcome,
+        reason_code: reasonCode,
+        notes,
         created_at: createdAt,
       });
       if (queued.status !== 'queued') {
@@ -195,20 +219,21 @@ const ScanScreen: React.FC = () => {
       if (!isOnline) {
         Alert.alert(
           'Tersimpan di Perangkat',
-          'Tindakan kunjungan tersimpan di perangkat dan menunggu dikirim saat internet tersedia.',
+          'Tindakan tersimpan di perangkat dan menunggu dikirim saat internet tersedia.',
           [{text: 'OK', onPress: handleReset}],
         );
         return;
       }
       const result = await collectionService.recordCanVisit(
-        scannedData.can_id,
+        task.can_id,
         outcome,
-        undefined,
+        notes,
         assignmentId,
         {
           offline_id: queued.offline_id,
           visited_at: createdAt,
         },
+        reasonCode,
       );
       if (result.success && result.data?.offline_id === queued.offline_id) {
         actionQueue.acknowledgeVisit(queued.offline_id);
@@ -220,6 +245,8 @@ const ScanScreen: React.FC = () => {
       const stored = actionQueue.getQueue().find(item => item.offline_id === queued.offline_id);
       const permanentCodes = new Set([
         'ASSIGNMENT_INVALID',
+        'ASSIGNMENT_REQUIRED',
+        'ASSIGNMENT_AMBIGUOUS',
         'CAN_NOT_NON_ACTIVE',
         'CAN_NOT_FOUND',
         'FORBIDDEN',
@@ -251,6 +278,23 @@ const ScanScreen: React.FC = () => {
       setVisiting(false);
     }
   };
+  const handleReturned = (task: Task) => {
+    Alert.alert(
+      'Konfirmasi Pengembalian',
+      'Pastikan kaleng fisik sudah dibawa kembali. Setelah dikonfirmasi, kaleng menjadi Nonaktif.',
+      [
+        {text: 'Batal', style: 'cancel'},
+        {
+          text: 'Ya, Dikembalikan',
+          style: 'destructive',
+          onPress: () => {
+            submitVisitOutcome(task, 'DIKEMBALIKAN').catch(() => {});
+          },
+        },
+      ],
+    );
+  };
+
   const processQRCode = async (qrCode: string, source: QRInputSource) => {
     if (processingRef.current || imagePickerRef.current || !isScanning) {
       return;
@@ -407,8 +451,11 @@ const ScanScreen: React.FC = () => {
         <ScanResultCard
           task={scannedData}
           onSkip={handleSkip}
-          onContinue={task => navigation.navigate('Collection', {task})}
-          onVisitOutcome={outcome => submitVisitOutcome(outcome)}
+          onContinue={(task, initialOutcome) =>
+            navigation.navigate('Collection', {task, initialOutcome})
+          }
+          onReturned={handleReturned}
+          onVisitSkip={handleVisitSkip}
           visiting={visiting}
         />
       )}
@@ -417,7 +464,10 @@ const ScanScreen: React.FC = () => {
         visible={!!skipSheetTask}
         qrCode={skipSheetTask?.qr_code ?? ''}
         loading={skipping}
-        onDismiss={() => setSkipSheetTask(null)}
+        onDismiss={() => {
+          setSkipSheetTask(null);
+          setSkipSheetMode(null);
+        }}
         onConfirm={handleSkipConfirm}
       />
     </View>
