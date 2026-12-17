@@ -1,6 +1,6 @@
 # Lazisnu Petugas PWA — alur inti
 
-**Status: pratinjau untuk pengembangan dan pengujian. Ini belum siap menggantikan APK.** Basis integrasinya adalah `staging` setelah penyatuan penjemputan (#243); port ini mengambil alur inti dari draft #241 saja.
+**Status: pratinjau untuk pengembangan dan pengujian. Ini belum siap menggantikan APK.** Basis integrasinya adalah `staging` setelah penyatuan penjemputan (#243), alur inti (#253), dan Tidak Dijemput offline (#255). Tahap lanjutan mengadaptasi fitur terpilih dari #241; #241 tidak digabung ulang.
 
 ## Cakupan
 
@@ -8,7 +8,7 @@ Akun `PETUGAS` dapat masuk dengan kata sandi atau OTP bila backend mendukungnya,
 
 `Tidak Dijemput` bisa disimpan di perangkat bila revisi tugas sudah tersinkron. Setelah koneksi pulih, PWA mengirim ID operasi dan revisi yang sama sampai menerima konfirmasi yang cocok. Jika tugas, akses, atau periode tidak lagi berlaku, catatan tetap tersimpan untuk ditinjau. Catatan dari prototipe tanpa versi kontrak tidak dikirim otomatis.
 
-Fitur ini memerlukan backend dengan migrasi `0036_assignments_skip_operation` sebelum dapat digunakan. Permintaan APK lama tanpa ID operasi tetap didukung. Kunjungan, koreksi, penyelesaian periode, setoran, pengelolaan akun, dan layar staf/admin belum termasuk; gunakan APK untuk pekerjaan di luar cakupan.
+Fitur ini memerlukan backend dengan migrasi `0036_assignments_skip_operation` sebelum dapat digunakan. Permintaan APK lama tanpa ID operasi tetap didukung. Kunjungan (isi atau tanpa nominal) dan koreksi nominal dapat dicatat di perangkat; sinkronisasinya memakai kontrak backend yang ada. Koreksi nominal positif hanya tersedia dari riwayat terkonfirmasi dalam jendela 24 jam. Setoran menampilkan BA dan tanda tangan online untuk petugas dan `STAF_KEUANGAN`. Tanda tangan petugas ditahan selama periode itu masih memiliki catatan lokal yang belum dikonfirmasi; tanda tangan dan finalisasi tetap memakai aturan dan versi dokumen backend. Profil mendukung pemantauan dan pencabutan sesi perangkat lain. Petugas dapat mengatur sandi melalui OTP ke nomor yang ditentukan backend. Koreksi nomor pemilik hanya online, dari penjemputan milik petugas yang memenuhi batas 24 jam; perubahan profil berlaku untuk transaksi berikutnya dan tidak menimpa snapshot atau mengirim ulang pesan lama. Staf Pengumpulan dapat melihat dan menyetujui draf; Admin Ranting dan Kecamatan membaca rekap dalam cakupannya. Penyelesaian periode dan tindakan finalisasi admin tidak ditambahkan di PR ini.
 
 ## Demo lokal
 
@@ -35,4 +35,5 @@ Gunakan data uji dan sesuaikan port backend. Tidak ada konfigurasi deploy baru d
 - Catatan baru mengirim `result_outcome` eksplisit; `KOSONG` menghilangkan `nominal` dari payload. Catatan lama yang mungkin pernah dikirim mempertahankan format awalnya agar percobaan ulang tidak mengubah identitas payload.
 - CI memeriksa tipe, tes, dan build PWA. Job backend menjalankan tes integrasi batch dengan serializer PWA yang sebenarnya dan Postgres/Redis: hasil Kosong, kegagalan parsial, serta replay tanpa koleksi ganda.
 - CI backend juga menguji penolakan lintas akun dan perubahan periode/revisi, pengiriman ulang identik, penolakan setelah tugas dibuka kembali, serta kompatibilitas APK lama. Tes PWA mencakup koneksi gagal, konfirmasi yang tidak cocok, dan penolakan permanen yang tetap tercatat.
+- Sebelum membuka fitur tahap lanjutan untuk operasional, gunakan akun uji terpisah untuk petugas, bendahara, staf pengumpulan, admin ranting, dan admin kecamatan. Verifikasi tanda tangan dua peran dan versi BA, penolakan lintas peran/wilayah, pencabutan sesi lain, serta perubahan kontak tanpa perubahan nominal atau pengiriman ulang.
 - Sebelum menggantikan APK, buktikan **Tidak Dijemput offline dan pemulihan sinkronisasi di iPhone fisik**, di Safari dan dari Layar Utama. Gunakan staging HTTPS serta akun/data uji yang disetujui. Catat saat mode pesawat, tutup dan buka kembali, pulihkan koneksi, lalu cocokkan satu perubahan di server dengan satu konfirmasi di riwayat. Ulangi dengan respons hilang dan tugas yang berubah, lalu pastikan tidak ada duplikasi dan penolakan tetap terlihat. Jangan menyimpulkan kesiapan rilis dari CI atau simulasi browser saja.

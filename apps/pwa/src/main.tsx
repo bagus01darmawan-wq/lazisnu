@@ -4,16 +4,20 @@ import type { FormEvent } from 'react';
 import { ApiError, api, connectionFailed, withFieldLock } from './api.ts';
 import { Login } from './auth.tsx';
 import { canRestoreOffline, failureMessage as message, isQr, parseNominal, roleNames, skipBlocksTask, time, validCollectionNominal } from './domain.ts';
-import type { CollectionEntry, Condition, CorrectionEntry, PwaUser, SkipEntry, SkipReason, SyncTarget, Task, VisitEntry, Workspace } from './domain.ts';
+import type { CollectionEntry, Condition, CorrectionEntry, PwaUser, SkipEntry, SkipReason, SyncTarget, Task, VisitEntry, VisitOutcome, Workspace } from './domain.ts';
 import { Scanner } from './scanner.tsx';
 import { CollectionHistory } from './history.tsx';
 import { DashboardPage, RangePage } from './dashboard.tsx';
 import { TaskContext, TaskDetail } from './field-tasks.tsx';
 import { SyncRecovery } from './sync-recovery.tsx';
-import { fieldPages, fieldTab, navigateTo, useRequestedPage } from './navigation.ts';
+import { fieldPages, fieldTab, navigateTo, pageForRole, useRequestedPage } from './navigation.ts';
 import type { FieldTab, PwaPage } from './navigation.ts';
 import { InstallGuide, UpdateNotice, usePwaUpdate } from './pwa-controls.tsx';
 import { storage } from './storage.ts';
+import { SetoranPage } from './setoran.tsx';
+import { AccountProfile } from './account-profile.tsx';
+import { ApprovalPage } from './approvals.tsx';
+import { AdminRecapPage } from './admin-recap.tsx';
 import './styles.css';
 
 const markerKey = 'lazisnu.pwa.petugas';
@@ -56,9 +60,36 @@ function finishLogout(): Promise<void> {
 function AppHeader({ user, onLogout }: { user: PwaUser; onLogout: () => void }) {
   return <header className="app-header"><div className="header-inner">
     <img src="/logo.png" alt="Lazisnu" />
-    <div className="account"><strong>{user.full_name}</strong><span>{user.branch_name ?? roleNames[user.role]}</span></div>
+    <button className="account account-link" type="button" aria-label="Buka profil akun" onClick={() => navigateTo('profil')}>
+      <strong>{user.full_name}</strong><span>{user.branch_name ?? roleNames[user.role]}</span>
+    </button>
     <button className="link" type="button" onClick={onLogout}>Keluar</button>
   </div></header>;
+}
+
+function OfficeApp({ user, page, onLogout }: { user: PwaUser; page: PwaPage; onLogout: () => void }) {
+  const [offline, setOffline] = useState(!navigator.onLine);
+  useEffect(() => {
+    const update = () => setOffline(!navigator.onLine);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
+  }, []);
+  const home = pageForRole(user.role);
+  const label = home === 'persetujuan' ? 'Persetujuan' : home === 'rekap' ? 'Rekap' : 'Setoran';
+  return <div className="field-app">
+    <AppHeader user={user} onLogout={onLogout} />
+    <main className="app-content">
+      {page === 'profil' ? <AccountProfile user={user} offline={offline} />
+        : user.role === 'STAF_KEUANGAN' ? <SetoranPage user={user} offline={offline} />
+        : user.role === 'STAF_PENGUMPULAN' ? <ApprovalPage account={user.id} offline={offline} />
+        : <AdminRecapPage account={user.id} district={user.role === 'ADMIN_KECAMATAN'} offline={offline} />}
+    </main>
+    <nav className="bottom-nav office-nav" aria-label="Navigasi akun">
+      <button type="button" aria-current={page === home ? 'page' : undefined} onClick={() => navigateTo(home)}>{label}</button>
+      <button type="button" aria-current={page === 'profil' ? 'page' : undefined} onClick={() => navigateTo('profil')}>Profil</button>
+    </nav>
+  </div>;
 }
 
 function Icon({ tab }: { tab: FieldTab }) {
@@ -68,6 +99,7 @@ function Icon({ tab }: { tab: FieldTab }) {
     {tab === 'Tugas' && <path d="M8 5H5v16h14V5h-3M9 3h6v4H9zM8 12h8m-8 4h8" />}
     {tab === 'Scan' && <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M3 12h18" />}
     {tab === 'Riwayat' && <path d="M3 12a9 9 0 1 1 2.6 6.4M3 8v4h4m5-5v5l3 2" />}
+    {tab === 'Setoran' && <path d="M5 4h14v16l-3-2-4 2-4-2-3 2zM8 8h8m-8 4h8" />}
   </svg>;
 }
 
@@ -294,7 +326,6 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
   }, [account, initiallyOffline, loadEntries, onSignOut, sync]);
 
   function openTask(next: Task) {
-    if (next.kind !== 'PICKUP') { setError('Kunjungan belum tersedia pada versi ini. Gunakan aplikasi mobile.'); return; }
     const skipped = skips.some(item => skipBlocksTask(item, next));
     if (entries.some(item => item.assignment_id === next.id) || visits.some(item => item.assignment_id === next.id) || skipped) {
       setTab('Riwayat');
@@ -339,22 +370,26 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
     }
   }
 
-  async function enqueueTask(outcome: { nominal: number; condition: Condition } | { reason: SkipReason; notes: string }) {
+  async function enqueueTask(outcome: { nominal: number; condition: Condition } | { reason: SkipReason; notes: string } | VisitOutcome) {
     if (!task || saveLock.current) return;
-    if (task.kind !== 'PICKUP' || !canWrite()) {
+    if (!canWrite()) {
       throw new Error('Verifikasi sesi dan tugas penjemputan sebelum menyimpan.');
     }
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
     const base = { account, assignment_id: task.id, owner_name: task.owner_name, period: task.period, state: 'queued' as const };
-    let entry: CollectionEntry | SkipEntry;
-    if ('reason' in outcome) {
-      if (!task.updated_at) throw new Error('Revisi tugas belum tersedia. Sinkronkan daftar tugas terlebih dahulu.');
+    let entry: CollectionEntry | SkipEntry | VisitEntry;
+    if (typeof outcome === 'string') {
+      if (task.kind !== 'VISIT') throw new Error('Tugas ini bukan kunjungan.');
+      entry = { ...base, protocol_version: 1, can_id: task.can_id, offline_id: id, visited_at: now, outcome };
+    } else if ('reason' in outcome) {
+      if (task.kind === 'VISIT' || !task.updated_at) throw new Error('Revisi tugas belum tersedia. Sinkronkan daftar tugas terlebih dahulu.');
       entry = { ...base, protocol_version: 1, operation_id: id, assignment_updated_at: task.updated_at,
         qr_code: task.qr_code, created_at: now, reason_code: outcome.reason, notes: outcome.notes };
     } else {
       entry = { ...base, can_id: task.can_id, offline_id: id, collected_at: now, nominal: outcome.nominal,
-        physical_condition: outcome.condition, attempted: false, payload_version: 2 };
+        physical_condition: outcome.condition, attempted: false, payload_version: 2,
+        ...(task.kind === 'VISIT' ? { visit_outcome: 'ISI' as const } : {}) };
     }
     saveLock.current = true;
     try {
@@ -373,7 +408,7 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
     if (!mounted.current) return;
     setTask(undefined);
     setTab('Riwayat');
-    setNotice(('reason_code' in entry ? 'Tidak Dijemput' : 'Penjemputan') + ' tersimpan di perangkat dan belum dikonfirmasi server.');
+    setNotice(('reason_code' in entry ? 'Tidak Dijemput' : 'outcome' in entry ? 'Kunjungan' : 'Penjemputan') + ' tersimpan di perangkat dan belum dikonfirmasi server.');
     await loadEntries().catch(() => setError('Riwayat belum dapat dibuka ulang.'));
     if (navigator.onLine) void sync();
   }
@@ -402,6 +437,11 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
     }
   }
 
+  function pendingForPeriod(period: string) {
+    return [...entries, ...visits, ...skips].filter(item => item.period === period && item.state !== 'synced').length
+      + corrections.filter(item => item.source.period === period && item.state !== 'synced').length;
+  }
+
   const queued = entries.filter(entry => entry.state === 'queued').length
     + corrections.filter(entry => entry.state === 'queued').length
     + visits.filter(entry => entry.state === 'queued').length
@@ -421,7 +461,7 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
   const available = (workspace?.tasks ?? []).filter(item => !recorded.has(item.id)
     && !skipByTask.get(item.id)?.some(entry => skipBlocksTask(entry, item)));
   const pickups = available.filter(item => item.kind === 'PICKUP');
-  const tasksOfKind = pickups;
+  const tasksOfKind = available;
   const orderedIds = taskOrder && taskOrder.period === period ? taskOrder.ids : undefined;
   const ranks = new Map((orderedIds ?? []).map((id, index) => [id, index]));
   const unranked = orderedIds?.length ?? 0;
@@ -450,7 +490,7 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
             )}
             {notice && <p className="notice" role="status">{notice}</p>}
             {error && <p className="alert" role="alert">{error}</p>}
-            {recoveryOpen ? (
+            {page === 'profil' ? <AccountProfile user={user} offline={offline} /> : recoveryOpen ? (
               <SyncRecovery entries={entries} visits={visits} skips={skips} corrections={corrections}
                 online={navigator.onLine} busy={working} onClose={() => setRecoveryOpen(false)}
                 onRetry={target => void sync(target)} />
@@ -460,7 +500,7 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
                   onSave={(nominal, condition) => enqueueTask({ nominal, condition })} />
               ) : (
                 <TaskDetail key={task.id} task={task} onBack={() => setTask(undefined)} onCollect={() => setCollecting(true)}
-                  onSkip={(reason, notes) => enqueueTask({ reason, notes })} />
+                  onSkip={(reason, notes) => enqueueTask({ reason, notes })} onVisit={enqueueTask} />
               )
             ) : tab === 'Beranda' ? (
               showRange ? (
@@ -512,9 +552,9 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
                           </div>
                         </div>
                       ) : (
-                        <button className="task-item" type="button" disabled={busy} onClick={() => void find(item.qr_code)}>
+                        <button className="task-item" type="button" disabled={busy} onClick={() => item.kind === 'VISIT' ? openTask(item) : void find(item.qr_code)}>
                           <span><strong>{item.owner_name}</strong><small>{item.dukuh_name || item.period}</small></span>
-                          <span className="code">{item.qr_code}</span>
+                          <span className="code">{item.kind === 'VISIT' ? 'Kunjungan · ' : ''}{item.qr_code}</span>
                         </button>
                       )}
                     </li>)}
@@ -526,12 +566,16 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
                 <h1>Pindai kaleng</h1>
                 <Scanner busy={busy} onCode={code => void find(code)} />
               </section>
+            ) : tab === 'Setoran' ? (
+              <SetoranPage user={user} offline={offline} pendingForPeriod={pendingForPeriod} refreshKey={historyRevision} />
             ) : (
-              <CollectionHistory account={account} entries={entries} skips={skips} offline={offline} refreshKey={historyRevision} />
+              <CollectionHistory account={account} entries={entries} skips={skips} visits={visits} corrections={corrections}
+                offline={offline} refreshKey={historyRevision} canWrite={canWrite}
+                onCorrection={() => { void loadEntries().catch(() => setError('Riwayat perangkat belum dapat dimuat.')); if (navigator.onLine) void sync(); }} />
             )}
       </main>
       <nav className="bottom-nav" aria-label="Navigasi petugas">
-        {tabs.map(item => <button key={item} type="button" aria-current={tab === item ? 'page' : undefined}
+        {tabs.map(item => <button key={item} type="button" aria-current={page !== 'profil' && tab === item ? 'page' : undefined}
           onClick={() => { setTab(item); setTask(undefined); setRecoveryOpen(false); setShowRange(false); setOrdering(false); setNotice(''); setError(''); }}>
           <Icon tab={item} /><span>{item}</span>
         </button>)}
@@ -575,7 +619,7 @@ function App() {
         if (active) verify(user);
       } catch (failure) {
         if (!active) return;
-        if (connectionFailed(failure) && cached && !localStorage.getItem(logoutKey) && canRestoreOffline(cached.verifiedAt)) {
+        if (connectionFailed(failure) && cached?.user.role === 'PETUGAS' && !localStorage.getItem(logoutKey) && canRestoreOffline(cached.verifiedAt)) {
           setInitiallyOffline(true);
           setSession(cached);
         } else if (cached) {
@@ -606,7 +650,7 @@ function App() {
     };
   }, [verify]);
 
-  const destination = requested ?? 'beranda';
+  const destination = session ? pageForRole(session.user.role, requested) : 'beranda';
 
   return (
     <>
@@ -617,6 +661,8 @@ function App() {
         ) : session?.user.role === 'PETUGAS' ? (
           <FieldApp key={session.user.id} session={session} page={destination} onSignOut={signOut}
             onVerify={verify} initiallyOffline={initiallyOffline} />
+        ) : session ? (
+          <OfficeApp key={session.user.id + ':' + session.user.role} user={session.user} page={destination} onLogout={() => signOut()} />
         ) : (
           <>
             {notice && <p className="session-notice" role="status">{notice}</p>}

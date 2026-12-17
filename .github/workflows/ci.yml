@@ -383,8 +383,12 @@ jobs:
       - name: Integration test
         run: pnpm --filter lazisnu-backend test:integration
 
-      - name: PWA payload against the mobile batch API
-        run: pnpm --filter lazisnu-backend exec jest --runInBand --runTestsByPath src/routes/mobile/__tests__/batch-isolation.integration.test.ts
+      - name: PWA contracts against the mobile API
+        run: >-
+          pnpm --filter lazisnu-backend exec jest --runInBand --runTestsByPath
+          src/routes/mobile/__tests__/batch-isolation.integration.test.ts
+          src/routes/mobile/__tests__/nonaktif-visit.integration.test.ts
+          src/routes/mobile/__tests__/unified-result.integration.test.ts
 
   # ─── Test mobile ─────────────────────────────────────────────────────────
   test-mobile:

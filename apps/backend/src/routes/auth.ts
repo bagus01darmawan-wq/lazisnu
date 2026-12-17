@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { db } from '../config/database';
 import { users, officers, userSessions, branches } from '../database/schema';
 import { eq, or, and, isNull } from 'drizzle-orm';
-import { generateTokens, getRefreshTtlSeconds } from '../middleware/auth';
+import { authenticate, generateTokens, getRefreshTtlSeconds } from '../middleware/auth';
 import { otpService } from '../services/otp';
 import { storeDeviceSession, isDeviceRevoked, revokeDeviceSession, revokeAllUserSessions, clearDeviceRevocation } from '../services/tokenService';
 import { createSession, getUserSessions } from '../services/sessionService';
@@ -60,6 +60,17 @@ async function branchNameById(branchId: string | null | undefined): Promise<stri
     .where(eq(branches.id, branchId));
   return res[0]?.name ?? null;
 }
+
+const accountSession = {
+  preHandler: async (request: FastifyRequest, reply: FastifyReply) => {
+    await authenticate(request, reply);
+    if (reply.sent) return;
+    const user = request.currentUser!;
+    if (user.did && await isDeviceRevoked(user.userId, user.did)) {
+      return sendError(reply, 401, 'SESSION_REVOKED', 'Sesi perangkat sudah dicabut. Silakan masuk kembali.');
+    }
+  },
+};
 
 export async function authRoutes(fastify: FastifyInstance) {
   // POST /auth/login
@@ -806,10 +817,9 @@ export async function authRoutes(fastify: FastifyInstance) {
   // petugas sekaligus jalur pemulihan, karena email petugas sintetis.
 
   // GET /auth/password/status — apakah sandi sudah pernah dibuat user sendiri.
-  fastify.get('/password/status', async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/password/status', accountSession, async (request: FastifyRequest, reply: FastifyReply) => {
     try {
-      await request.jwtVerify();
-      const decoded = request.user as any;
+      const decoded = request.currentUser!;
 
       const userRes = await db
         .select({ passwordSetAt: users.passwordSetAt })
@@ -821,11 +831,22 @@ export async function authRoutes(fastify: FastifyInstance) {
         return sendError(reply, 404, 'USER_NOT_FOUND', 'User tidak ditemukan');
       }
 
+      const { include_otp_phone } = request.query as { include_otp_phone?: string };
+      let otpPhone: string | null = null;
+      if (include_otp_phone === '1' && decoded.role === 'PETUGAS' && decoded.officerId) {
+        const officer = await db.query.officers.findFirst({
+          where: and(eq(officers.id, decoded.officerId), eq(officers.userId, decoded.userId), eq(officers.isActive, true)),
+          columns: { phone: true },
+        });
+        if (officer) otpPhone = normalizePhoneTo62(officer.phone);
+      }
+
       return sendSuccess(reply, {
         password_set: userRes[0].passwordSetAt != null,
         password_set_at: userRes[0].passwordSetAt
           ? userRes[0].passwordSetAt.toISOString()
           : null,
+        ...(include_otp_phone === '1' ? { otp_phone: otpPhone } : {}),
       });
     } catch (error: unknown) {
       if (isJwtErrorLike(error) && (error.statusCode === 401 || error.code?.includes('JWT'))) {
@@ -839,10 +860,9 @@ export async function authRoutes(fastify: FastifyInstance) {
   // Tidak ada batas panjang/karakter sandi (kebijakan 2026-10-27) dan tidak
   // ada rate limit baru; percobaan OTP dibatasi penghitung OTP yang sudah ada
   // (5 kali, sama dengan verify-otp).
-  fastify.post('/password', async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/password', accountSession, async (request: FastifyRequest, reply: FastifyReply) => {
     try {
-      await request.jwtVerify();
-      const decoded = request.user as any;
+      const decoded = request.currentUser!;
 
       // OTP dikirim ke nomor di tabel officers (request-otp melakukan lookup
       // officers). Akun tansa officer tidak punya jalur OTP → tolak.
@@ -982,19 +1002,19 @@ export async function authRoutes(fastify: FastifyInstance) {
   // ============ Session Management ============
 
   // GET /auth/sessions — daftar sesi aktif
-  fastify.get('/sessions', async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/sessions', accountSession, async (request: FastifyRequest, reply: FastifyReply) => {
     try {
-      await request.jwtVerify();
-      const decoded = request.user as any;
+      const decoded = request.currentUser!;
 
       const sessions = await getUserSessions(decoded.userId);
 
-      return sendSuccess(reply, sessions.map((s: any) => ({
+      return sendSuccess(reply, sessions.map(s => ({
         id: s.id,
         device_label: s.deviceLabel,
         ip_address: s.ipAddress,
         last_used_at: s.lastUsedAt,
         created_at: s.createdAt,
+        is_current: !!decoded.did && (s.deviceId ?? s.jti) === decoded.did,
       })));
     } catch (error: unknown) {
       if (isJwtErrorLike(error) && (error.statusCode === 401 || error.code?.includes('JWT'))) {
@@ -1005,10 +1025,9 @@ export async function authRoutes(fastify: FastifyInstance) {
   });
 
   // DELETE /auth/sessions/:id — cabut 1 sesi
-  fastify.delete('/sessions/:id', async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/sessions/:id', accountSession, async (request: FastifyRequest, reply: FastifyReply) => {
     try {
-      await request.jwtVerify();
-      const decoded = request.user as any;
+      const decoded = request.currentUser!;
       const { id } = request.params as { id: string };
 
       // Cari session untuk mendapatkan jti dan deviceId
@@ -1023,13 +1042,16 @@ export async function authRoutes(fastify: FastifyInstance) {
       // Revoke di Redis (FIX P0-2: sebelumnya hanya set revokedAt di DB, Redis tidak disentuh)
       // Target = device milik sesi yang dicabut; JANGAN pakai decoded.did
       // (itu device pemanggil saat ini).
-      const sessionDeviceId = (session as any).deviceId || session.jti;
+      const sessionDeviceId = session.deviceId || session.jti;
       await revokeDeviceSession(decoded.userId, sessionDeviceId);
 
-      // Tandai revokedAt di DB
       await db.update(userSessions)
-        .set({ revokedAt: new Date() } as any)
-        .where(eq(userSessions.id, id));
+        .set({ revokedAt: new Date() })
+        .where(and(
+          eq(userSessions.userId, decoded.userId),
+          isNull(userSessions.revokedAt),
+          session.deviceId ? eq(userSessions.deviceId, session.deviceId) : eq(userSessions.id, id),
+        ));
 
       return sendSuccess(reply, { message: 'Sesi berhasil dicabut' });
     } catch (error: unknown) {
@@ -1041,12 +1063,12 @@ export async function authRoutes(fastify: FastifyInstance) {
   });
 
   // DELETE /auth/sessions — cabut semua sesi lain (logout other devices)
-  fastify.delete('/sessions', async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/sessions', accountSession, async (request: FastifyRequest, reply: FastifyReply) => {
     try {
-      await request.jwtVerify();
-      const decoded = request.user as any;
+      const decoded = request.currentUser!;
 
-      const currentDeviceId = decoded.did || decoded.jti;
+      const { jti } = request.user as { jti?: string };
+      const currentDeviceId = decoded.did || jti;
       const revokedDeviceIds = await revokeAllUserSessions(decoded.userId, currentDeviceId);
 
       // Tandai revokedAt di DB untuk semua device yang di-revoke

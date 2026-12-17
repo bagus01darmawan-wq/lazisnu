@@ -15,16 +15,55 @@ const authRoutes = new Map([
   ['/api/logout', '/v1/auth/logout'],
 ]);
 const pickupRoles = ['PETUGAS'];
+const financeRoles = ['STAF_KEUANGAN'];
+const setoranRoles = [...pickupRoles, ...financeRoles];
+const collectingRoles = ['STAF_PENGUMPULAN'];
+const districtRoles = ['ADMIN_KECAMATAN'];
+const reportingRoles = ['ADMIN_RANTING', ...districtRoles];
+const pwaRoles = [...setoranRoles, ...collectingRoles, ...reportingRoles];
+const sessionIdRoute = /^\/api\/account\/sessions\/[0-9a-f-]{36}$/i;
+
+function accountEndpoint(path, method) {
+  if (path === '/api/account/sessions' && (method === 'GET' || method === 'DELETE')) return [method, pwaRoles];
+  if (sessionIdRoute.test(path)) return ['DELETE', pwaRoles];
+  if (path === '/api/account/password/status') return ['GET', pickupRoles];
+  if (path === '/api/account/password/otp' || path === '/api/account/password') return ['POST', pickupRoles];
+}
+function officeEndpoint(path) {
+  if (path === '/api/staf/ringkasan' || path === '/api/admin/period-drafts') return ['GET', collectingRoles];
+  const draft = path.match(/^\/api\/admin\/period-drafts\/[0-9a-f-]{36}(\/approve)?$/i);
+  if (draft) return [draft[1] ? 'POST' : 'GET', collectingRoles];
+  if (path === '/api/admin/laporan-mwc') return ['GET', districtRoles];
+  if (path === '/api/admin/branch-submissions'
+      || /^\/api\/admin\/branch-submissions\/[0-9a-f-]{36}\/(?:berita-acara|pdf|pdf-versions)$/i.test(path)) return ['GET', reportingRoles];
+}
+const submissionRoutes = new Map([
+  ['/api/submissions', ['GET', pickupRoles]],
+  ['/api/submissions/signed-history', ['GET', pickupRoles]],
+  ['/api/keuangan/inbox', ['GET', financeRoles]],
+  ['/api/keuangan/history', ['GET', financeRoles]],
+  ['/api/period-context', ['GET', pwaRoles]],
+]);
+
+function submissionEndpoint(path) {
+  if (submissionRoutes.has(path)) return submissionRoutes.get(path);
+  const action = path.match(/^\/api\/submissions\/[0-9a-f-]{36}\/(sign|countersign|berita-acara|pdf|pdf-versions)$/i)?.[1];
+  if (action === 'sign') return ['POST', pickupRoles];
+  if (action === 'countersign') return ['POST', financeRoles];
+  if (action) return ['GET', setoranRoles];
+}
 const mobileRoutes = new Map([
   ['/api/tasks', 'GET'],
   ['/api/dashboard', 'GET'],
   ['/api/tasks/stats-range', 'GET'],
-  ['/api/period-context', 'GET'],
   ['/api/collections/batch', 'POST'],
+  ['/api/collections', 'POST'],
   ['/api/history', 'GET'],
 ]);
 function mobileEndpoint(path) {
-  if (/^\/api\/assignments\/[0-9a-f-]{36}\/skip$/i.test(path)) return 'POST';
+  if (/^\/api\/assignments\/[0-9a-f-]{36}\/skip$/i.test(path)
+      || /^\/api\/cans\/[0-9a-f-]{36}\/visits$/i.test(path)
+      || /^\/api\/collections\/[0-9a-f-]{36}\/resubmit$/i.test(path)) return 'POST';
   return /^\/api\/scan\/LAZ-[A-Z0-9]+(?:-[A-Z0-9]+)+$/.test(path) ? 'GET' : mobileRoutes.get(path);
 }
 
@@ -60,7 +99,7 @@ function claimsOf(token) {
 }
 
 function sessionUser(user) {
-  if (!user || !pickupRoles.includes(user.role) || typeof user.id !== 'string' || !user.id) {
+  if (!user || !pwaRoles.includes(user.role) || typeof user.id !== 'string' || !user.id) {
     throw new RequestError(403, 'ROLE_UNSUPPORTED', 'Peran akun ini belum tersedia di Lazisnu PWA.');
   }
   return {
@@ -228,6 +267,46 @@ export function createPwaServer({
     return send(response, 200, { success: true, data: user });
   }
 
+  async function handleAccount(request, response, path, token, claims) {
+    const method = request.method;
+    if (path === '/api/account/sessions' || sessionIdRoute.test(path)) {
+      if (method === 'DELETE' && !claims.did) {
+        throw new RequestError(409, 'DEVICE_SESSION_REQUIRED', 'Masuk kembali untuk mengenali perangkat ini.');
+      }
+      if (sessionIdRoute.test(path)) {
+        const list = await requestUpstream('/v1/auth/sessions', { token });
+        if (!list.body.success) return send(response, list.status, list.body);
+        const session = list.body.data.find(item => item.id === path.split('/').at(-1));
+        if (!session) throw new RequestError(404, 'SESSION_NOT_FOUND', 'Sesi tidak ditemukan.');
+        if (session.is_current !== false) throw new RequestError(409, 'SESSION_NOT_OTHER', 'Gunakan Keluar untuk perangkat ini.');
+      }
+      const result = await requestUpstream('/v1/auth' + path.slice('/api/account'.length), { method, token });
+      if (method === 'GET' && result.body.success) {
+        const data = result.body.data.map(({ id, device_label, last_used_at, created_at, is_current }) =>
+          ({ id, device_label, last_used_at, created_at, is_current }));
+        return send(response, result.status, { success: true, data });
+      }
+      return send(response, result.status, result.body);
+    }
+
+    const status = await requestUpstream('/v1/auth/password/status', { token, search: '?include_otp_phone=1' });
+    if (!status.body.success) return send(response, status.status, status.body);
+    const { password_set, password_set_at, otp_phone } = status.body.data;
+    const phone = typeof otp_phone === 'string' && /^[0-9]{10,15}$/.test(otp_phone) ? otp_phone : null;
+    if (method === 'GET') {
+      const masked_phone = phone ? phone.slice(0, 4) + '••••' + phone.slice(-3) : null;
+      return send(response, 200, { success: true, data: { password_set, password_set_at, masked_phone } });
+    }
+    if (!phone) throw new RequestError(409, 'OTP_PHONE_UNAVAILABLE', 'Nomor penerima OTP tidak tersedia.');
+    const input = await readJson(request);
+    const requesting = path.endsWith('/otp');
+    const result = await requestUpstream(requesting ? '/v1/auth/request-otp' : '/v1/auth/password', {
+      method, token,
+      body: requesting ? { phone } : { phone, otp: input.otp, new_password: input.new_password },
+    });
+    return send(response, result.status, result.body);
+  }
+
   return createServer(async (request, response) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Referrer-Policy', 'same-origin');
@@ -282,7 +361,13 @@ export function createPwaServer({
         return send(response, 200, { success: true, data: sessionUser(result.body.data) });
       }
 
-      const method = mobileEndpoint(path);
+      const account = path.startsWith('/api/account/');
+      const admin = path.startsWith('/api/admin/');
+      const ownerContact = /^\/api\/collections\/[0-9a-f-]{36}\/owner-whatsapp$/i.test(path)
+        && ['GET', 'POST'].includes(request.method);
+      const endpoint = (account ? accountEndpoint(path, request.method) : officeEndpoint(path))
+        ?? submissionEndpoint(path) ?? [ownerContact ? request.method : mobileEndpoint(path), pickupRoles];
+      const [method, allowedRoles] = endpoint;
       if (!method || method !== request.method) {
         throw new RequestError(404, 'NOT_FOUND', 'Rute tidak tersedia.');
       }
@@ -292,11 +377,16 @@ export function createPwaServer({
       if (claims.userId !== request.headers['x-pwa-account'] || !claims.userId) {
         throw new RequestError(403, 'ACCOUNT_CHANGED', 'Akun aktif telah berubah. Buka ulang aplikasi.');
       }
-      if (!pickupRoles.includes(claims.role)) {
+      if (!allowedRoles.includes(claims.role)) {
         throw new RequestError(403, 'FORBIDDEN', 'Peran ini tidak dapat mengakses layanan tersebut.');
       }
-      const target = '/v1/mobile' + path.slice(4);
-      const body = method === 'POST' ? await readJson(request) : undefined;
+      if (account) return await handleAccount(request, response, path, tokens.access, claims);
+      const target = (admin ? '/v1' : '/v1/mobile') + path.slice(4);
+      const signing = path.endsWith('/sign') || path.endsWith('/countersign');
+      const body = method === 'POST' ? await readJson(request, signing ? 70 * 1024 : undefined) : undefined;
+      if (admin && method === 'POST' && Object.keys(body).length) {
+        throw new RequestError(400, 'INVALID_REQUEST', 'Persetujuan tidak menerima parameter tambahan.');
+      }
       const result = await requestUpstream(target, { method, body, token: tokens.access, search: url.search });
       return send(response, result.status, result.body);
     } catch (error) {

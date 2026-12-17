@@ -108,6 +108,7 @@ export interface VisitEntry {
   owner_name: string;
   period: string;
   outcome: VisitOutcome;
+  protocol_version?: 1;
   state: CollectionEntry['state'];
   error?: string;
 }
@@ -206,6 +207,7 @@ export interface CorrectionEntry {
   account: string;
   operation_id: string;
   source: HistoryItem;
+  protocol_version?: 1;
   nominal: number;
   alasan_resubmit: string;
   corrected_at: string;
