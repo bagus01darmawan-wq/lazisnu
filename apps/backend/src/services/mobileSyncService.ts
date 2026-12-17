@@ -12,6 +12,7 @@ import { type ExtractTablesWithRelations } from 'drizzle-orm';
 import { type PgTransaction } from 'drizzle-orm/pg-core';
 import {
   validateAssignmentForSubmit,
+  assertVisitAssignmentRevision,
   submitCollection,
   assertCollectedAtInWindow,
   hashCollectionOperationPayload,
@@ -20,6 +21,7 @@ import {
 } from './collectionSubmission';
 import { isOrdinaryBatchCondition, type CanConditionValue } from './conditionRules';
 import { ensurePeriodCanTask } from './periodTaskService';
+import { lockCanRow } from './canStateHistory';
 import { evaluateEmptyStreakForCan } from './conditionProposalService';
 import { getErrorMessage, getPostgresError } from '../utils/error-guards';
 import { Errors } from '../utils/errorCatalog';
@@ -41,6 +43,7 @@ export interface BatchCollectionItem {
   condition: Extract<CanConditionValue, 'AKTIF' | 'RUSAK' | 'HILANG'>;
   physical_condition?: 'BAIK' | 'RUSAK' | 'HILANG';
   visit_outcome?: 'ISI';
+  assignment_updated_at?: string;
   result_outcome?: 'BERISI' | 'KOSONG';
   device_info?: {
     model: string;
@@ -115,6 +118,13 @@ async function getOrCreateTaskAssignment(
   });
   if (!officer?.branchId || officer.branchId !== can.branchId) {
     throw Errors.FORBIDDEN('Kaleng ini bukan wilayah Anda');
+  }
+  // The fallback can insert an assignment (and take a FK lock on the can).
+  // Acquire the can lock first, before touching any assignment rows.
+  const lockedCan = await lockCanRow(tx, canId);
+  if (lockedCan.branchId !== officer.branchId) throw Errors.FORBIDDEN('Kaleng ini bukan wilayah Anda');
+  if (lockedCan.condition !== 'NON_AKTIF') {
+    throw Errors.VALIDATION_ERROR('Tugas on-demand hanya dapat dibuat untuk kaleng Masa jeda');
   }
 
   const now = new Date();
@@ -191,17 +201,33 @@ async function resolveTaskAssignment(
   officerId: string,
   period: PeriodRef,
 ) {
-  const sent = await tx.query.assignments.findFirst({
-    where: and(
-      eq(schema.assignments.id, item.assignment_id),
-      eq(schema.assignments.canId, item.can_id),
-      eq(schema.assignments.officerId, officerId),
-      eq(schema.assignments.status, 'ACTIVE'),
-    ),
-    columns: { id: true },
-  });
-  if (sent) return sent;
-
+  const ownTarget = and(
+    eq(schema.assignments.id, item.assignment_id),
+    eq(schema.assignments.canId, item.can_id),
+    eq(schema.assignments.officerId, officerId),
+  );
+  if (item.visit_outcome === 'ISI') {
+    // Inspect the original assignment even if it is no longer ACTIVE. A
+    // versioned or reopened operation must never move to another period.
+    const probe = await tx.query.assignments.findFirst({ where: ownTarget, columns: { id: true } });
+    if (probe) {
+      await lockCanRow(tx, item.can_id);
+      const [original] = await tx.select().from(schema.assignments).where(ownTarget).for('update');
+      if (!original) throw Errors.ASSIGNMENT_INVALID();
+      if (original.requiresVisitRevision || item.assignment_updated_at) {
+        assertVisitAssignmentRevision(original, item.assignment_updated_at, item.offline_id);
+        if (original.status !== 'ACTIVE') throw Errors.ASSIGNMENT_INVALID();
+      }
+      if (original.status === 'ACTIVE') return original;
+    }
+    if (item.assignment_updated_at) throw Errors.ASSIGNMENT_INVALID();
+  } else {
+    const sent = await tx.query.assignments.findFirst({
+      where: and(ownTarget, eq(schema.assignments.status, 'ACTIVE')),
+      columns: { id: true },
+    });
+    if (sent) return sent;
+  }
   return getOrCreateTaskAssignment(tx, item.can_id, officerId, period);
 }
 
@@ -327,6 +353,7 @@ async function processSyncItem(
       item.can_id,
       officerId,
     );
+    if (item.visit_outcome === 'ISI') assertVisitAssignmentRevision(assignment, item.assignment_updated_at, item.offline_id);
 
     try {
       assertCollectedAtInWindow(new Date(item.collected_at), assignment.periodYear, assignment.periodMonth);

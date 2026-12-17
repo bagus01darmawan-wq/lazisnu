@@ -43,6 +43,7 @@ const submissionRoutes = new Map([
   ['/api/keuangan/inbox', ['GET', financeRoles]],
   ['/api/keuangan/history', ['GET', financeRoles]],
   ['/api/period-context', ['GET', pwaRoles]],
+  ['/api/period-info', ['GET', setoranRoles]],
 ]);
 
 function submissionEndpoint(path) {
@@ -59,9 +60,12 @@ const mobileRoutes = new Map([
   ['/api/collections/batch', 'POST'],
   ['/api/collections', 'POST'],
   ['/api/history', 'GET'],
+  ['/api/visits', 'GET'],
+  ['/api/periods/complete', 'POST'],
 ]);
 function mobileEndpoint(path) {
-  if (/^\/api\/assignments\/[0-9a-f-]{36}\/skip$/i.test(path)
+  if (/^\/api\/assignments\/[0-9a-f-]{36}\/(?:field-state|can-details|proposal-status)$/i.test(path)) return 'GET';
+  if (/^\/api\/assignments\/[0-9a-f-]{36}\/(?:skip|reopen)$/i.test(path)
       || /^\/api\/cans\/[0-9a-f-]{36}\/visits$/i.test(path)
       || /^\/api\/collections\/[0-9a-f-]{36}\/resubmit$/i.test(path)) return 'POST';
   return /^\/api\/scan\/LAZ-[A-Z0-9]+(?:-[A-Z0-9]+)+$/.test(path) ? 'GET' : mobileRoutes.get(path);
@@ -146,15 +150,19 @@ function errorResponse(response, error) {
 }
 
 export function createPwaServer({
-  apiUrl, origin, dist = fileURLToPath(new URL('./dist', import.meta.url)), revision = 'local',
+  apiUrl, origin, dist = fileURLToPath(new URL('./dist', import.meta.url)), revision = 'local', requireHttps = false,
 }) {
   if (!apiUrl) throw new Error('Set LAZISNU_API_URL ke origin backend Lazisnu.');
   const publicOrigin = new URL(origin);
+  if (requireHttps && (publicOrigin.protocol !== 'https:' || origin !== publicOrigin.origin)) {
+    throw new Error('PWA_ORIGIN harus origin HTTPS kanonis tanpa path.');
+  }
   const upstream = new URL(apiUrl);
   for (const url of [publicOrigin, upstream]) {
     const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-    if (url.protocol !== 'https:' && !(loopback && url.protocol === 'http:')) {
-      throw new Error('Origin PWA dan backend harus memakai HTTPS atau loopback HTTP.');
+    const internalService = url === upstream && /^[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?$/i.test(url.hostname);
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && (loopback || internalService))) {
+      throw new Error('Origin PWA dan backend harus memakai HTTPS, loopback HTTP, atau nama service internal HTTP.');
     }
     if (url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
       throw new Error('Konfigurasi URL harus berupa origin tanpa path atau kredensial.');
@@ -407,6 +415,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     origin,
     apiUrl: process.env.LAZISNU_API_URL,
     revision: process.env.PWA_REVISION,
+    requireHttps: process.env.PWA_REQUIRE_HTTPS === '1',
   })
     .listen(port, process.env.PWA_HOST ?? '127.0.0.1', () => {
       console.log('Lazisnu PWA siap di ' + origin);

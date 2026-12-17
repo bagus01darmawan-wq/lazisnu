@@ -37,9 +37,10 @@ function collectionStats(items) {
 }
 
 export function createFixture({ freshTask = false, waitingFor } = {}) {
-  const task = freshTask ? { ...demoTask, id: randomUUID() } : demoTask;
+  const task = { ...demoTask, ...(freshTask ? { id: randomUUID() } : {}) };
   const saved = new Map();
   const skipped = new Map();
+  const submissions = new Map();
   let ownerWhatsapp = task.owner_whatsapp;
   const sessions = new Set();
   const requests = [];
@@ -61,6 +62,7 @@ export function createFixture({ freshTask = false, waitingFor } = {}) {
       return { user: person, access_token: token('access', person.id, person.role),
         refresh_token: token('refresh', person.id, person.role) };
     };
+    if (path === '/health/ready') return send(200, { status: 'ready' });
     if (path === '/v1/auth/login') {
       if (input.password !== 'uji-saja') return send(401, error('INVALID_CREDENTIALS'));
       if (input.identifier === 'petugas-uji') return send(200, ok(session()));
@@ -95,8 +97,26 @@ export function createFixture({ freshTask = false, waitingFor } = {}) {
       return send(200, ok([]));
     }
     if (/^\/v1\/admin\/period-drafts\/[0-9a-f-]{36}\/approve$/.test(path)) return send(200, ok({ created_assignments: 1 }));
-    if (/^\/v1\/mobile\/submissions\/[0-9a-f-]{36}\/(?:sign|countersign)$/.test(path)) {
-      return send(200, ok({ status: path.endsWith('/countersign') ? 'FINAL' : 'PPK_SIGNED', version: input.expected_version + 1 }));
+    const submissionRoute = path.match(/^\/v1\/mobile\/submissions\/([0-9a-f-]{36})\/(sign|countersign|berita-acara|pdf|pdf-versions)$/);
+    if (submissionRoute) {
+      const [, id, action] = submissionRoute;
+      const state = submissions.get(id) ?? { id, status: 'DRAFT', version: 1 };
+      if (action === 'berita-acara') return send(200, ok({ kind: 'ppk', period: task.period,
+        ba_number: state.status === 'FINAL' ? '001/BA/XII/2026' : null, draft_warning: state.status === 'FINAL' ? null : 'Draf' }));
+      if (action === 'pdf-versions') return send(200, ok([{ ...state, is_current: true }]));
+      if (action === 'pdf') return state.status === 'FINAL'
+        ? send(200, ok({ download_url: 'https://signed.example.invalid/ba.pdf?fixture=only', expires_in_seconds: 300 }))
+        : send(409, error('CONFLICT'));
+      if (state.version !== input.expected_version || (action === 'sign' ? state.status !== 'DRAFT' : state.status !== 'PPK_SIGNED')) {
+        return send(409, error('CONFLICT'));
+      }
+      const signature = Buffer.from(input.signature_png ?? '', 'base64');
+      if (input.consent !== true || signature.length > 50 * 1024 || signature.subarray(0, 4).toString('hex') !== '89504e47') {
+        return send(400, error('VALIDATION_ERROR'));
+      }
+      const result = { ...state, status: action === 'countersign' ? 'FINAL' : 'PPK_SIGNED' };
+      submissions.set(id, result);
+      return send(200, ok(result));
     }
     if (path === '/v1/mobile/period-context') return send(200, ok({
       display_period: { year: 2026, month: 12 },
@@ -106,6 +126,9 @@ export function createFixture({ freshTask = false, waitingFor } = {}) {
       period: task.period, period_status: 'TOLERANCE', due_date: '2026-12-27T16:59:59.999Z',
       tolerance_end: '2027-01-09T16:59:59.999Z', days_to_due: 0, days_to_lock: 2,
     }));
+    if (path === '/v1/mobile/assignments/' + task.id + '/proposal-status') {
+      return send(200, ok({ assignment_id: task.id, can_id: task.can_id, proposal: null }));
+    }
     if (path === '/v1/mobile/assignments/' + task.id + '/can-details') {
       const { id, can_id, qr_code, owner_whatsapp, owner_address, rt, rw } = task;
       if (saved.size || skipped.size) return send(404, error('ASSIGNMENT_NOT_FOUND'));
@@ -145,12 +168,28 @@ export function createFixture({ freshTask = false, waitingFor } = {}) {
     }
     if (path === '/v1/mobile/tasks') {
       const items = searchParams.get('status') === 'UNCOLLECTED'
-        ? [...skipped.values()].map(item => ({ ...task, status: 'UNCOLLECTED', skip_reason_code: item.reason_code }))
+        ? [...skipped.values()].map(item => ({ ...task, status: 'UNCOLLECTED', skip_reason_code: item.reason_code, skip_operation_id: item.operation_id }))
         : saved.size || skipped.size ? [] : [task];
       return send(200, ok({ items, pagination: { total_pages: 1 } }));
     }
     if (path === '/v1/mobile/scan/' + task.qr_code) {
       return saved.size || skipped.size ? send(409, error('QR_ALREADY_SUBMITTED')) : send(200, ok(task));
+    }
+    if (path === '/v1/mobile/visits') return send(200, ok({ items: [], pagination: { total: 0 } }));
+    if (path === '/v1/mobile/assignments/' + task.id + '/field-state') {
+      return send(200, ok({ id: task.id, status: saved.size ? 'COMPLETED' : skipped.size ? 'UNCOLLECTED' : 'ACTIVE',
+        updated_at: task.updated_at, skip_operation_id: skipped.get(task.id)?.operation_id ?? null }));
+    }
+    if (path === '/v1/mobile/assignments/' + task.id + '/reopen') {
+      if (!skipped.has(task.id) || input.assignment_updated_at !== task.updated_at) return send(409, error('ASSIGNMENT_CHANGED'));
+      skipped.delete(task.id);
+      task.updated_at = new Date(Date.parse(task.updated_at) + 1).toISOString();
+      return send(200, ok({ id: task.id, status: 'ACTIVE' }));
+    }
+    if (path === '/v1/mobile/periods/complete') {
+      const active = !saved.size && !skipped.size;
+      if (active) skipped.set(task.id, {});
+      return send(200, ok({ period: task.period, skipped_count: Number(active), expired_closed_count: 0 }));
     }
     if (path === '/v1/mobile/assignments/' + task.id + '/skip') {
       const previous = skipped.get(task.id);

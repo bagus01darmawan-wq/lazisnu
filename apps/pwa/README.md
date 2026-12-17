@@ -30,6 +30,10 @@ PORT=4173 PWA_ORIGIN=http://127.0.0.1:4173 LAZISNU_API_URL=http://127.0.0.1:3001
 
 Gunakan data uji dan sesuaikan port backend. Tidak ada konfigurasi deploy baru di PR ini.
 
+## Staging HTTPS
+
+Lihat [runbook staging](../../docs/PWA-STAGING-LAZISNU.md) untuk build image, smoke lokal, aktivasi manual dari digest, dan rollback yang mempertahankan antrean IndexedDB v5. Build/publikasi image bukan deploy.
+
 ## Kontrak dan gerbang penerimaan
 
 - Catatan baru mengirim `result_outcome` eksplisit; `KOSONG` menghilangkan `nominal` dari payload. Catatan lama yang mungkin pernah dikirim mempertahankan format awalnya agar percobaan ulang tidak mengubah identitas payload.

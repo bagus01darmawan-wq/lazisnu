@@ -4,7 +4,7 @@ import type { FormEvent } from 'react';
 import { ApiError, api, connectionFailed, withFieldLock } from './api.ts';
 import { Login } from './auth.tsx';
 import { canRestoreOffline, failureMessage as message, isQr, parseNominal, roleNames, skipBlocksTask, time, validCollectionNominal } from './domain.ts';
-import type { CollectionEntry, Condition, CorrectionEntry, PwaUser, SkipEntry, SkipReason, SyncTarget, Task, VisitEntry, VisitOutcome, Workspace } from './domain.ts';
+import type { CollectionEntry, Condition, CorrectionEntry, PwaUser, SkipEntry, SkipReason, SyncTarget, Task, UncollectedHistoryItem, VisitEntry, VisitOutcome, Workspace } from './domain.ts';
 import { Scanner } from './scanner.tsx';
 import { CollectionHistory } from './history.tsx';
 import { DashboardPage, RangePage } from './dashboard.tsx';
@@ -193,6 +193,8 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
   const [collecting, setCollecting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [working, setWorking] = useState(false);
+  const [changingTasks, setChangingTasks] = useState(false);
+  const changingTasksLock = useRef(false);
   const [ready, setReady] = useState(false);
   const [offline, setOffline] = useState(initiallyOffline);
   const [notice, setNotice] = useState('');
@@ -259,8 +261,8 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
       setOffline(false);
       await withFieldLock(account, async () => {
         await api.sync(account, target);
-        await loadEntries();
         const result = await api.workspace(account);
+        await loadEntries();
         if (mounted.current) {
           setWorkspace(result);
           setHistoryRevision(value => value + 1);
@@ -327,7 +329,7 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
 
   function openTask(next: Task) {
     const skipped = skips.some(item => skipBlocksTask(item, next));
-    if (entries.some(item => item.assignment_id === next.id) || visits.some(item => item.assignment_id === next.id) || skipped) {
+    if (entries.some(item => item.assignment_id === next.id) || visits.some(item => !item.archived && item.assignment_id === next.id) || skipped) {
       setTab('Riwayat');
       setError('Tugas ini sudah dicatat di perangkat. Periksa Riwayat atau Tinjau antrean.');
       return;
@@ -379,9 +381,13 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
     const now = new Date().toISOString();
     const base = { account, assignment_id: task.id, owner_name: task.owner_name, period: task.period, state: 'queued' as const };
     let entry: CollectionEntry | SkipEntry | VisitEntry;
+    if (task.kind === 'VISIT' && !task.updated_at) {
+      throw new Error('Revisi tugas belum tersedia. Sinkronkan daftar tugas terlebih dahulu.');
+    }
     if (typeof outcome === 'string') {
       if (task.kind !== 'VISIT') throw new Error('Tugas ini bukan kunjungan.');
-      entry = { ...base, protocol_version: 1, can_id: task.can_id, offline_id: id, visited_at: now, outcome };
+      entry = { ...base, protocol_version: 1, can_id: task.can_id, offline_id: id, visited_at: now, outcome,
+        assignment_updated_at: task.updated_at };
     } else if ('reason' in outcome) {
       if (task.kind === 'VISIT' || !task.updated_at) throw new Error('Revisi tugas belum tersedia. Sinkronkan daftar tugas terlebih dahulu.');
       entry = { ...base, protocol_version: 1, operation_id: id, assignment_updated_at: task.updated_at,
@@ -389,7 +395,7 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
     } else {
       entry = { ...base, can_id: task.can_id, offline_id: id, collected_at: now, nominal: outcome.nominal,
         physical_condition: outcome.condition, attempted: false, payload_version: 2,
-        ...(task.kind === 'VISIT' ? { visit_outcome: 'ISI' as const } : {}) };
+        ...(task.kind === 'VISIT' ? { visit_outcome: 'ISI' as const, assignment_updated_at: task.updated_at } : {}) };
     }
     saveLock.current = true;
     try {
@@ -437,6 +443,59 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
     }
   }
 
+  async function changeTasks(action: () => Promise<'acknowledged' | 'reconciled'>,
+    affects: (item: Task) => boolean, notices: [string, string]) {
+    if (changingTasksLock.current || offline || !navigator.onLine) return;
+    changingTasksLock.current = true;
+    setChangingTasks(true);
+    setNotice('');
+    setError('');
+    try {
+      await withFieldLock(account, async () => {
+        if (!navigator.onLine || !canWrite()) throw new Error('Hubungkan internet dan verifikasi sesi sebelum mengubah tugas.');
+        try {
+          const result = await action();
+          if (mounted.current) setNotice(notices[result === 'acknowledged' ? 0 : 1]);
+        } catch (failure) {
+          if (mounted.current) setError(message(failure));
+        }
+        try {
+          const next = await api.workspace(account);
+          if (mounted.current) setWorkspace(next);
+        } catch {
+          // Do not present an affected cached task as current if the write
+          // may have succeeded but we could not fetch authoritative state.
+          await storage.removeCachedTasks(account, affects).catch(() => {});
+          if (mounted.current) {
+            setWorkspace(previous => previous && { ...previous, tasks: previous.tasks.filter(item => !affects(item)) });
+            setError(previous => (previous ? previous + ' ' : '') + 'Daftar tugas belum dapat dimuat ulang.');
+          }
+        }
+        await loadEntries();
+        if (mounted.current) setHistoryRevision(value => value + 1);
+      });
+    } catch (failure) {
+      if (mounted.current) setError(message(failure));
+    } finally {
+      changingTasksLock.current = false;
+      if (mounted.current) setChangingTasks(false);
+    }
+  }
+
+  function reopenTask(item: UncollectedHistoryItem) {
+    if (offline || !navigator.onLine || item.period !== period
+      || !window.confirm(`Buka kembali tugas ${item.owner_name} untuk periode ${item.period}?`)) return;
+    void changeTasks(() => api.reopenAssignment(account, item), task => task.id === item.id,
+      ['Tugas dibuka kembali.', 'Server menampilkan tugas ini sebagai Aktif.']);
+  }
+
+  function finishPeriod() {
+    if (!period || offline || !navigator.onLine || !window.confirm(
+      `Selesaikan periode ${period}? Semua tugas Aktif pada periode ini dan periode sebelumnya akan ditandai Tidak Dijemput. Aksi ini tidak menandatangani BA. Pastikan catatan di perangkat lain sudah disinkronkan.`)) return;
+    void changeTasks(() => api.completePeriod(account, period), item => item.period <= period,
+      ['Penutupan periode dikonfirmasi server.', 'Server tidak lagi menampilkan tugas Aktif dalam cakupan penutupan.']);
+  }
+
   function pendingForPeriod(period: string) {
     return [...entries, ...visits, ...skips].filter(item => item.period === period && item.state !== 'synced').length
       + corrections.filter(item => item.source.period === period && item.state !== 'synced').length;
@@ -450,7 +509,7 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
     + corrections.filter(entry => entry.state === 'review').length
     + visits.filter(entry => entry.state === 'review').length
     + skips.filter(entry => entry.state === 'review').length;
-  const recorded = new Set([...entries, ...visits].map(entry => entry.assignment_id));
+  const recorded = new Set([...entries, ...visits.filter(entry => !entry.archived)].map(entry => entry.assignment_id));
   const query = ordering ? '' : search.trim().toLocaleLowerCase('id');
   const skipByTask = new Map<string, SkipEntry[]>();
   for (const entry of skips) {
@@ -499,7 +558,7 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
                 <CollectionForm key={task.id} task={task} onBack={() => setCollecting(false)}
                   onSave={(nominal, condition) => enqueueTask({ nominal, condition })} />
               ) : (
-                <TaskDetail key={task.id} task={task} onBack={() => setTask(undefined)} onCollect={() => setCollecting(true)}
+                <TaskDetail key={task.id} account={account} offline={!online} task={task} onBack={() => setTask(undefined)} onCollect={() => setCollecting(true)}
                   onSkip={(reason, notes) => enqueueTask({ reason, notes })} onVisit={enqueueTask} />
               )
             ) : tab === 'Beranda' ? (
@@ -509,7 +568,7 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
                 <>
                   <DashboardPage account={account} offline={!online} ready={ready} syncing={working} revision={historyRevision}
                     period={period} pickupCount={pickups.length} onTasks={showTaskList}
-                    onRange={() => setShowRange(true)} />
+                    onRange={() => setShowRange(true)} onSetoran={() => setTab('Setoran')} />
                   <InstallGuide />
                 </>
               )
@@ -519,6 +578,10 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
                   <h1>Tugas lapangan</h1>
                   {workspace && <p>Periode {workspace.period} · diperbarui {time.format(workspace.fetchedAt)}</p>}
                 </div>
+                {period && <div className="notice">
+                  <p>Selesai Periode {period} mencakup tugas Aktif periode ini dan sebelumnya. Antrean perangkat lain yang masih offline tidak terlihat di sini.</p>
+                  <button className="secondary" type="button" disabled={offline || working || changingTasks} onClick={finishPeriod}>Selesai Periode</button>
+                </div>}
                 <div className="task-list-controls">
                   {!ordering && (
                     <>
@@ -571,6 +634,8 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
             ) : (
               <CollectionHistory account={account} entries={entries} skips={skips} visits={visits} corrections={corrections}
                 offline={offline} refreshKey={historyRevision} canWrite={canWrite}
+                period={period} busy={working || changingTasks} onReopen={reopenTask}
+                onEdit={() => { void loadEntries().catch(() => setError('Riwayat perangkat belum dapat dimuat.')); }}
                 onCorrection={() => { void loadEntries().catch(() => setError('Riwayat perangkat belum dapat dimuat.')); if (navigator.onLine) void sync(); }} />
             )}
       </main>

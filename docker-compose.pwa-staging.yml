@@ -1,0 +1,26 @@
+name: lazisnu-pwa-staging
+
+services:
+  pwa-staging:
+    image: "${PWA_STAGING_IMAGE:?Set PWA_STAGING_IMAGE to an approved commit tag or digest}"
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      PWA_ORIGIN: "${PWA_STAGING_ORIGIN:?Set PWA_STAGING_ORIGIN to the stable HTTPS origin}"
+      PWA_REQUIRE_HTTPS: "1"
+      LAZISNU_API_URL: http://backend-staging:4001
+    networks: [proxy]
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  proxy:
+    external: true
+    # Override only for isolated checks (Nginx and backend-staging use this network).
+    name: "${PWA_STAGING_NETWORK:-lazisnu_default}"

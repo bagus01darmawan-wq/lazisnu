@@ -267,6 +267,7 @@ export const assignments = pgTable('assignments', {
   skipReasonCode: varchar('skip_reason_code', { length: 40 }),
   skipOperationId: uuid('skip_operation_id'),
   skipBaseRevision: varchar('skip_base_revision', { length: 24 }),
+  requiresVisitRevision: boolean('requires_visit_revision').default(false).notNull(),
   notes: text('notes'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),

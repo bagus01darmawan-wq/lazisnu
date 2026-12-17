@@ -1,4 +1,5 @@
 import { syncCollectionsBatch } from '../mobileSyncService';
+import * as schema from '../../database/schema';
 import { AppError } from '../../utils/AppError';
 import { db } from '../../config/database';
 import { logger } from '../../config/logger';
@@ -35,6 +36,7 @@ jest.mock('../collectionSubmission', () => ({
   submitCollection: jest.fn(),
   // C1-T2: mobileSyncService kini memanggil assertCollectedAtInWindow.
   assertCollectedAtInWindow: jest.fn(),
+  assertVisitAssignmentRevision: jest.requireActual('../collectionSubmission').assertVisitAssignmentRevision,
   hashCollectionOperationPayload: jest.requireActual('../collectionSubmission').hashCollectionOperationPayload,
   readCommittedCollection: jest.requireActual('../collectionSubmission').readCommittedCollection,
   CollectionConfirmationError: jest.requireActual('../collectionSubmission').CollectionConfirmationError,
@@ -232,7 +234,10 @@ describe('mobileSyncService syncCollectionsBatch', () => {
   });
 
   it('memakai assignment kunjungan yang sudah dibuat klien (periode aksi), bukan membuat ulang', async () => {
-    const clientAssignment = { id: 'client-visit-assignment', periodYear: 2026, periodMonth: 10 };
+    const clientAssignment = {
+      id: 'client-visit-assignment', periodYear: 2026, periodMonth: 10,
+      status: 'ACTIVE', requiresVisitRevision: false,
+    };
     const tx = {
       query: {
         cans: { findFirst: jest.fn() },
@@ -240,6 +245,15 @@ describe('mobileSyncService syncCollectionsBatch', () => {
         assignments: { findFirst: jest.fn().mockResolvedValue(clientAssignment) },
       },
       insert: jest.fn(() => ({ values: jest.fn().mockResolvedValue(undefined) })),
+      select: jest.fn(() => ({
+        from: jest.fn((table: unknown) => ({
+          where: jest.fn(() => ({
+            for: jest.fn().mockResolvedValue(table === schema.cans
+              ? [{ id: validItem.can_id, branchId: 'branch-1', condition: 'AKTIF' }]
+              : [clientAssignment]),
+          })),
+        })),
+      })),
     };
 
     (db.query.collections.findFirst as jest.Mock).mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'srv-visit-1' });
@@ -275,16 +289,11 @@ describe('mobileSyncService syncCollectionsBatch', () => {
     const onConflictDoNothing = jest.fn(() => ({ returning }));
     const values = jest.fn(() => ({ onConflictDoNothing }));
     const taskLimit = jest.fn().mockResolvedValue([{ id: 'task-1' }]);
-    const taskWhere = jest.fn(() => ({ limit: taskLimit }));
-    const taskFrom = jest.fn(() => ({ where: taskWhere }));
+    const can = { id: validItem.can_id, branchId: 'branch-1', condition: 'NON_AKTIF' };
     const tx = {
       query: {
         cans: {
-          findFirst: jest.fn().mockResolvedValue({
-            id: validItem.can_id,
-            branchId: 'branch-1',
-            condition: 'NON_AKTIF',
-          }),
+          findFirst: jest.fn().mockResolvedValue(can),
         },
         officers: {
           findFirst: jest.fn().mockResolvedValue({ branchId: 'branch-1' }),
@@ -294,7 +303,13 @@ describe('mobileSyncService syncCollectionsBatch', () => {
         },
       },
       insert: jest.fn(() => ({ values })),
-      select: jest.fn(() => ({ from: taskFrom })),
+      select: jest.fn(() => ({
+        from: jest.fn((table: unknown) => ({
+          where: jest.fn(() => table === schema.cans
+            ? { for: jest.fn().mockResolvedValue([can]) }
+            : { limit: taskLimit }),
+        })),
+      })),
     };
 
     (db.query.collections.findFirst as jest.Mock).mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'srv-visit-2' });

@@ -21,6 +21,7 @@ import {
   type CanConditionValue,
 } from './conditionRules';
 import { insertActivityLog } from './auditLogService';
+import { lockPpkSubmissionIdentity } from './ppkSubmissionLock';
 import {
   CAN_STATE_SOURCE,
   appendCanStateEvent,
@@ -205,7 +206,7 @@ export async function assertSubmissionOpen(
 ): Promise<void> {
   // Kunci identitas setoran lebih dulu agar finalisasi dan setiap mutasi
   // target (officer, periode) terserialisasi — aman meskipun baris belum ada.
-  await dbOrTx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`ppk-submission:${officerId}:${year}:${month}`}, 0))`);
+  await lockPpkSubmissionIdentity(dbOrTx, officerId, year, month);
   const sub = await dbOrTx.query.ppkSubmissions.findFirst({
     where: and(
       eq(schema.ppkSubmissions.officerId, officerId),
@@ -285,34 +286,39 @@ export async function validateAssignmentForSubmit(
   officerId: string,
   _now: Date = new Date()
 ) {
-  const assignment = await tx
-    .select({
-      id: schema.assignments.id,
-      canId: schema.assignments.canId,
-      officerId: schema.assignments.officerId,
-      status: schema.assignments.status,
-      periodYear: schema.assignments.periodYear,
-      periodMonth: schema.assignments.periodMonth,
-    })
-    .from(schema.assignments)
-    .where(eq(schema.assignments.id, assignmentId))
-    .for('update');
+  const lookup = () => tx.select({
+    id: schema.assignments.id,
+    canId: schema.assignments.canId,
+    officerId: schema.assignments.officerId,
+    status: schema.assignments.status,
+    periodYear: schema.assignments.periodYear,
+    periodMonth: schema.assignments.periodMonth,
+    updatedAt: schema.assignments.updatedAt,
+    requiresVisitRevision: schema.assignments.requiresVisitRevision,
+  }).from(schema.assignments).where(eq(schema.assignments.id, assignmentId));
+  type Assignment = Awaited<ReturnType<typeof lookup>>[number];
+  function check(row: Assignment | undefined): Assignment {
+    if (!row || row.officerId !== officerId || row.status !== 'ACTIVE') throw Errors.ASSIGNMENT_INVALID();
+    if (row.canId !== canId) throw Errors.CAN_ID_MISMATCH();
+    return row;
+  }
+  // Do not take locks for an unauthorized or mismatched assignment. For a
+  // valid target use the same order as skip/visit: can → assignment → PPK.
+  check((await lookup())[0]);
+  await lockCanRow(tx, canId);
+  return check((await lookup().for('update'))[0]);
+}
 
-  const row = assignment[0];
-  if (!row) {
-    throw Errors.ASSIGNMENT_INVALID();
+/** Call under the assignment row lock, after the committed replay check. */
+export function assertVisitAssignmentRevision(
+  assignment: { updatedAt: Date; requiresVisitRevision: boolean }, revision?: string, offlineId?: string,
+) {
+  if (assignment.requiresVisitRevision && offlineId && !revision) {
+    throw new AppError('VISIT_REVISION_REQUIRED', 'Tugas sudah dibuka kembali. Sinkronkan versi aplikasi/daftar tugas dan tinjau catatan lama.', 409);
   }
-  if (row.officerId !== officerId) {
-    throw Errors.ASSIGNMENT_INVALID();
+  if (revision && assignment.updatedAt.toISOString() !== revision) {
+    throw new AppError('VISIT_ASSIGNMENT_CHANGED', 'Tugas kunjungan sudah berubah. Tinjau catatan perangkat.', 409);
   }
-  if (row.status !== 'ACTIVE') {
-    throw Errors.ASSIGNMENT_INVALID();
-  }
-  if (row.canId !== canId) {
-    throw Errors.CAN_ID_MISMATCH();
-  }
-
-  return row;
 }
 
 /**

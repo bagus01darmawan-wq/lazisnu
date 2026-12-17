@@ -509,6 +509,22 @@ pdf_hash, reused }`. Idempoten: versi sama + berkas sudah ada → `reused: true`
 
 ---
 
+### 3.9 Koreksi nomor HP / WhatsApp pemilik dari riwayat
+
+- `GET /v1/mobile/collections/:id/owner-whatsapp` membaca nomor saat ini.
+- `POST /v1/mobile/collections/:id/owner-whatsapp` menerima `{"owner_whatsapp":"08…","expected_owner_whatsapp":"628…"}`. `expected_owner_whatsapp` wajib berisi nilai persis dari GET (termasuk string kosong bila belum ada nomor).
+- Kedua rute hanya untuk petugas aktif pemilik penjemputan `COMPLETED` versi terbaru pada lingkup rantingnya, dalam 24 jam sejak `collected_at`. Respons `data` berisi `{ "owner_whatsapp": "628…" }`; nomor baru dinormalisasi oleh server. Header `Cache-Control: no-store`; jangan simpan ke antrean/cache offline.
+- `400 VALIDATION_ERROR` untuk input tidak valid, `400 CORRECTION_WINDOW_EXPIRED` di luar jendela, `403 FORBIDDEN` untuk peran yang tidak memenuhi syarat, `404 COLLECTION_NOT_FOUND` untuk riwayat yang tidak dapat dikoreksi di scope pemanggil, `409 CONFLICT` bila nomor telah berubah. Muat ulang setelah konflik. Jika nilai sudah sama dengan permintaan, replay berhasil tanpa menulis ulang. Aksi memperbarui profil kaleng, bukan transaksi, nominal, atau nomor penerima yang sudah dibekukan untuk riwayat notifikasi.
+
+### 3.10 Aksi dan rekonsiliasi tugas PWA
+
+- `GET /v1/mobile/tasks?status=UNCOLLECTED` memberi daftar resmi milik petugas, termasuk `updated_at` dan `skip_operation_id`; `GET /v1/mobile/visits?exclude_collected=true` memberi riwayat kunjungan tanpa penjemputan. Gunakan identitas operasi/offline untuk menyatukan respons dengan catatan perangkat.
+- Untuk kunjungan offline, PWA menyertakan `assignment_updated_at` dari tugas saat mencatat: `POST /v1/mobile/cans/:canId/visits` dan `POST /v1/mobile/collections` untuk hasil kunjungan `ISI`. Operasi baru dengan revisi yang sudah berubah mendapat `409 VISIT_ASSIGNMENT_CHANGED`; operasi identik yang sudah dicatat mengembalikan ACK lama. Antrean PWA lama tanpa revisi boleh memakai `replay_only: true` untuk meminta ACK yang sudah tercatat; jika belum ada, server mengembalikan `409 VISIT_REVISION_REQUIRED` tanpa menulis data. Guard persisten dari migrasi `0037_assignment_reopen_revision_guard` juga menolak operasi offline baru tanpa revisi pada tugas yang pernah di-reopen, walaupun bundle lama tidak mengirim flag `replay_only`; ACK yang sudah tercatat tetap idempoten. Operasi APK lama tanpa revisi tetap mengikuti kontrak lama kecuali mutasi offline baru pada tugas yang pernah di-reopen. Pembacaan/replay ini tetap memerlukan identitas operasi dan data aslinya.
+- `GET /v1/mobile/assignments/:id/field-state` mengembalikan `id`, `status`, `updated_at` dan `skip_operation_id` hanya kepada pemilik tugas, dengan `Cache-Control: no-store`. Gunakan untuk rekonsiliasi ACK hilang tanpa mengulangi mutasi.
+- `POST /v1/mobile/assignments/:id/reopen` hanya mengubah `UNCOLLECTED` menjadi `ACTIVE` pada periode aksi petugas dan jika setoran belum `FINAL`. Klien PWA menyertakan `assignment_updated_at` dari daftar resmi; jika berubah, `409 ASSIGNMENT_CHANGED`. Body kosong tetap didukung untuk klien lama.
+- `POST /v1/mobile/periods/complete?year=YYYY&month=MM` menargetkan periode aksi; tanpa keduanya backend memilihnya. Input cacat menghasilkan `400 VALIDATION_ERROR`, periode lain `409 PERIOD_CLOSED`, dan konflik setoran FINAL `409 QR_ALREADY_SUBMITTED`. Penutupan mencakup tugas `ACTIVE` periode aksi dan sebelumnya milik petugas, tidak menandatangani BA. Respons mencakup `period`, `skipped_count`, `expired_closed_count`, `message`, `display_period`.
+- `GET /v1/mobile/assignments/:id/can-details` memerlukan tugas aktif, petugas aktif pemilik dan wilayah yang sah; respons `no-store` berisi identitas tugas/kaleng, kontak, alamat, RT/RW, serta penjemputan terakhir versi efektif. `GET /v1/mobile/assignments/:id/proposal-status` memberikan status usulan pada tugas milik petugas di wilayahnya. Cocokkan identitas respons sebelum menampilkan; jangan cache data sensitif.
+
 ## 4. Web API (Admin & Bendahara)
 
 ### 4.1 Dashboard Admin Ranting

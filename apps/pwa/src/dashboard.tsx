@@ -6,6 +6,7 @@ import { failureMessage, rupiah, time } from './domain.ts';
 import type { DashboardSnapshot } from './domain.ts';
 import { formatPeriod } from './period-controls.tsx';
 import { storage } from './storage.ts';
+import { PeriodReminders } from './field-information.tsx';
 
 const jakartaDate = new Intl.DateTimeFormat('id-ID', {
   timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -146,11 +147,12 @@ export function RangePage({ account, offline, revision, onBack }: {
 }
 
 export function DashboardPage({ account, offline, syncing, ready, revision, period, pickupCount,
-  onTasks, onRange }: {
+  onTasks, onRange, onSetoran }: {
   account: string; offline: boolean; syncing: boolean; ready: boolean; revision: number; period?: string;
   pickupCount: number;
   onTasks: () => void;
   onRange: () => void;
+  onSetoran: () => void;
 }) {
   const [snapshot, setSnapshot] = useState<DashboardSnapshot>();
   const [summaryRange, setSummaryRange] = useState<'today' | 'week'>('today');
@@ -233,6 +235,8 @@ export function DashboardPage({ account, offline, syncing, ready, revision, peri
       ) : loading || syncing ? (
         <p className="muted" role="status">Memuat ringkasan…</p>
       ) : null}
+      {!offline && !syncing && period && <PeriodReminders key={`${account}:${period}:${revision}`} account={account}
+        role="PETUGAS" period={period} onSetoran={onSetoran} />}
       <div className="dashboard-links">
         <button type="button" className="secondary" onClick={onTasks}>
           Tugas penjemputan{period && <small>{pickupCount} tersedia di perangkat</small>}

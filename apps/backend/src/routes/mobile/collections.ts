@@ -14,6 +14,7 @@ import { readCollectionOwnerContact, updateCollectionOwnerContact } from '../../
 
 import {
   validateAssignmentForSubmit,
+  assertVisitAssignmentRevision,
   submitCollection,
   resubmitCollection,
   getLatestCollectionCondition,
@@ -226,6 +227,10 @@ export async function collectionsRoutes(fastify: FastifyInstance) {
         }
       }
 
+      if (body.replay_only) {
+        return sendError(reply, 409, 'VISIT_REVISION_REQUIRED', 'Kunjungan lama belum dikonfirmasi dan tidak memiliki revisi tugas. Tinjau catatan sebelum melanjutkan.');
+      }
+
       const collectionId = await db.transaction(async (tx) => {
         let assignment;
         try {
@@ -237,6 +242,7 @@ export async function collectionsRoutes(fastify: FastifyInstance) {
           }
           throw appErr;
         }
+        if (body.visit_outcome === 'ISI') assertVisitAssignmentRevision(assignment, body.assignment_updated_at, body.offline_id);
 
         // C1-T2 (§14.3): collected_at (klaim HP) wajib dalam jendela periode
         // milik assignment. Pelanggaran → tolak + audit (bukan diam-diam).

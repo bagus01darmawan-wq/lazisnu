@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
 import { createPwaServer } from '../server.mjs';
 import { createFixture, listen } from './fixture.mjs';
+import signatureFixture from './signature-fixture.cjs';
 
 const fixture = createFixture();
 const origin = 'http://127.0.0.1';
@@ -27,6 +28,23 @@ function post(route, body, headers = {}) {
 function cookieHeader(response) {
   return response.headers.getSetCookie().map(line => line.split(';')[0]).join('; ');
 }
+
+test('konfigurasi staging menolak origin non-HTTPS atau origin dengan path', () => {
+  for (const origin of ['http://pwa.test', 'https://pwa.test/pwa', 'https://name@pwa.test']) {
+    assert.throws(() => createPwaServer({ apiUrl: 'http://backend-staging:4001', origin, requireHttps: true }), /origin HTTPS kanonis/);
+  }
+});
+
+test('upstream HTTP hanya untuk nama service internal, bukan host publik atau IP', () => {
+  const origin = 'https://pwa.test';
+  assert.ok(createPwaServer({ apiUrl: 'http://backend-staging:4001', origin, requireHttps: true }));
+  for (const apiUrl of ['http://backend.example.test:4001', 'http://10.0.0.5:4001', 'http://[fd00::1]:4001']) {
+    assert.throws(
+      () => createPwaServer({ apiUrl, origin, requireHttps: true }),
+      /HTTPS, loopback HTTP, atau nama service internal HTTP/,
+    );
+  }
+});
 
 test('login, profil, unggah batch, replay dan logout lewat origin PWA', async () => {
   const login = await post('login', { identifier: 'petugas-uji', password: 'uji-saja', device_id: 'pwa' });
@@ -73,11 +91,11 @@ test('scope peran, origin permintaan, dan daftar route', async () => {
   const privateRoute = await fetch(host + '/api/admin/config');
   assert.equal(privateRoute.status, 404);
   const reopen = await post('assignments/' + fixture.task.id + '/reopen', {});
-  assert.equal(reopen.status, 404);
+  assert.equal(reopen.status, 401);
   assert.equal(fixture.requests.length, count);
 });
 
-test('tanda tangan petugas dan bendahara hanya diteruskan untuk perannya sendiri', async () => {
+test('BA dan PDF: peran, versi dan payload PNG mendekati batas via proxy', async () => {
   const petugas = await post('login', { identifier: 'petugas-uji', password: 'uji-saja' });
   const finance = await post('login', { identifier: 'keuangan-uji', password: 'uji-saja' });
   assert.equal(petugas.status, 200);
@@ -85,15 +103,54 @@ test('tanda tangan petugas dan bendahara hanya diteruskan untuk perannya sendiri
   const field = { Cookie: cookieHeader(petugas), 'X-PWA-Account': (await petugas.json()).data.id };
   const office = { Cookie: cookieHeader(finance), 'X-PWA-Account': (await finance.json()).data.id };
   const route = 'submissions/' + crypto.randomUUID();
-  const input = { signature_png: 'data:image/png;base64,' + 'a'.repeat(100), consent: true, expected_version: 1 };
+  const png = signatureFixture.syntheticSignature();
+  const input = { signature_png: png.toString('base64'), consent: true, expected_version: 1 };
+  assert.ok(png.length <= 50 * 1024);
+  assert.ok(Buffer.byteLength(JSON.stringify(input)) > 64 * 1024);
   const before = fixture.requests.length;
   assert.equal((await post(route + '/countersign', input, field)).status, 403);
   assert.equal((await post(route + '/sign', input, office)).status, 403);
   assert.equal((await post('collections/batch', { collections: [] }, office)).status, 403);
+  const assignment = 'assignments/' + fixture.task.id;
+  assert.equal((await post(assignment + '/reopen', {}, office)).status, 403);
+  assert.equal((await post('periods/complete?year=2026&month=12', {}, office)).status, 403);
+  assert.equal((await fetch(host + '/api/visits', { headers: office })).status, 403);
+  assert.equal((await fetch(host + '/api/' + assignment + '/can-details', { headers: office })).status, 403);
+  assert.equal((await fetch(host + '/api/' + assignment + '/proposal-status', { headers: office })).status, 403);
   assert.equal(fixture.requests.length, before);
-  assert.equal((await (await post(route + '/sign', input, field)).json()).data.status, 'PPK_SIGNED');
-  assert.equal((await (await post(route + '/countersign', { ...input, expected_version: 2 }, office)).json()).data.status, 'FINAL');
-  assert.deepEqual(fixture.requests.at(-1).input, { ...input, expected_version: 2 });
+  const proposal = await fetch(host + '/api/' + assignment + '/proposal-status', { headers: field });
+  assert.equal(proposal.status, 200);
+  assert.equal(proposal.headers.get('cache-control'), 'no-store');
+  assert.equal((await proposal.json()).data.assignment_id, fixture.task.id);
+  const calendar = await fetch(host + '/api/period-info?year=2026&month=12', { headers: office });
+  assert.equal(calendar.status, 200);
+  assert.equal(calendar.headers.get('cache-control'), 'no-store');
+  const state = await fetch(host + '/api/' + assignment + '/field-state', { headers: field });
+  assert.equal(state.status, 200);
+  assert.equal(state.headers.get('cache-control'), 'no-store');
+  assert.equal((await state.json()).data.id, fixture.task.id);
+  assert.equal((await post(assignment + '/reopen', { assignment_updated_at: fixture.task.updated_at }, field)).status, 409);
+  assert.equal(fixture.requests.at(-1).path, '/v1/mobile/' + assignment + '/reopen');
+  assert.equal((await post('periods/complete?year=2026&month=12', {}, field)).status, 200);
+  assert.equal(fixture.requests.at(-1).url, '/v1/mobile/periods/complete?year=2026&month=12');
+  const read = (path, headers = field) => fetch(host + '/api/' + route + '/' + path, { headers });
+  assert.equal((await (await read('berita-acara')).json()).data.draft_warning, 'Draf');
+  assert.equal((await read('pdf')).status, 409);
+  const signed = await post(route + '/sign', input, field);
+  assert.equal(signed.status, 200);
+  assert.deepEqual(fixture.requests.at(-1).input, input);
+  assert.equal((await signed.json()).data.status, 'PPK_SIGNED');
+  assert.equal((await post(route + '/countersign', { ...input, expected_version: 2 }, office)).status, 409);
+  const final = await post(route + '/countersign', input, office);
+  assert.equal(final.status, 200);
+  assert.deepEqual(fixture.requests.at(-1).input, input);
+  assert.equal((await final.json()).data.status, 'FINAL');
+  assert.equal((await (await read('berita-acara', office)).json()).data.draft_warning, null);
+  const pdf = await read('pdf', office);
+  assert.equal(pdf.status, 200);
+  assert.equal(pdf.headers.get('cache-control'), 'no-store');
+  assert.equal(new URL((await pdf.json()).data.download_url).protocol, 'https:');
+  assert.deepEqual((await (await read('pdf-versions')).json()).data.map(item => [item.version, item.status, item.is_current]), [[1, 'FINAL', true]]);
 });
 
 test('persetujuan dan rekap punya izin terpisah; admin ranting tidak dapat membuka rekap MWC', async () => {

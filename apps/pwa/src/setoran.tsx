@@ -4,6 +4,7 @@ import { storage } from './storage.ts';
 import { failureMessage, rupiah } from './domain.ts';
 import type { PwaUser } from './domain.ts';
 import { PeriodControls } from './period-controls.tsx';
+import { PeriodReminders } from './field-information.tsx';
 import { SignatureForm } from './signature.tsx';
 import { submissionApi } from './submissions-api.ts';
 import type { BaArchive, BaText, BaVersion, FinanceItem, SigningAction, Submission } from './submissions-api.ts';
@@ -274,6 +275,8 @@ export function SetoranPage({ user, offline, pendingForPeriod, refreshKey }: {
           })}>Buka Berita Acara</button>
         </div>
       )}
+      {!offline && !loading && content?.kind === 'keuangan' && <PeriodReminders key={`${account}:${content.period}:${revision}`} account={account}
+        role={role} period={content.period} />}
       {!offline && content?.kind === 'keuangan' && (
         <div className="setoran-section">
           <PeriodControls period={content.period} disabled={loading} onChange={setPeriod} />

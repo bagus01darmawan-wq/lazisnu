@@ -10,6 +10,8 @@ import {
   assertSubmissionOpen,
   sumCollectionsByPeriod,
   submitCollection,
+  validateAssignmentForSubmit,
+  assertVisitAssignmentRevision,
 } from '../../services/collectionSubmission';
 import { skipAssignmentSchema, canVisitSchema, canVisitSubmitSchema } from './schemas';
 import { AppError, isAppError } from '../../utils/AppError';
@@ -29,7 +31,7 @@ import { assertCanAccess } from '../../services/canService';
 import { insertActivityLog } from '../../services/auditLogService';
 import { completeOfficerPeriod } from '../../services/periodComplete';
 import { getPeriodState, resolveDisplayPeriod } from '../../services/periodState';
-import { ensurePeriodCanTask, closeActiveAssignmentsForCan } from '../../services/periodTaskService';
+import { ensurePeriodCanTask, closeActiveAssignmentsForCan, lockActiveAssignmentsForCan } from '../../services/periodTaskService';
 import { currentOperationalPeriod } from '../../utils/operationalTimeZone';
 import { ErrorCode, Errors } from '../../utils/errorCatalog';
 import {
@@ -571,7 +573,8 @@ export async function tasksRoutes(fastify: FastifyInstance) {
           orderBy: [
             status === 'COMPLETED'
               ? desc(schema.assignments.completedAt)
-              : asc(schema.assignments.assignedAt),
+              : status === 'UNCOLLECTED' ? desc(schema.assignments.updatedAt) : asc(schema.assignments.assignedAt),
+            asc(schema.assignments.id),
           ],
           offset: skip,
           limit,
@@ -627,6 +630,7 @@ export async function tasksRoutes(fastify: FastifyInstance) {
           : null,
         status: a.status,
         skip_reason_code: a.skipReasonCode,
+        skip_operation_id: a.skipOperationId,
         updated_at: a.updatedAt,
         assigned_at: a.assignedAt,
         period: `${a.periodYear}-${String(a.periodMonth).padStart(2, '0')}`,
@@ -1021,6 +1025,25 @@ export async function tasksRoutes(fastify: FastifyInstance) {
     }
   });
 
+  // Minimal online state for reconciling a field mutation without replaying it.
+  fastify.get('/assignments/:id/field-state', async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const { id } = request.params as { id: string };
+      const { officerId } = request.currentUser!;
+      if (!officerId) return sendError(reply, 403, 'FORBIDDEN', 'Bukan akun petugas');
+      const row = await db.query.assignments.findFirst({
+        where: and(eq(schema.assignments.id, id), eq(schema.assignments.officerId, officerId)),
+        columns: { id: true, status: true, updatedAt: true, skipOperationId: true },
+      });
+      if (!row) return sendError(reply, 403, 'ASSIGNMENT_INVALID', 'Tugas tidak valid atau bukan milik Anda');
+      return reply.header('Cache-Control', 'no-store').send({
+        success: true, data: { id: row.id, status: row.status, updated_at: row.updatedAt, skip_operation_id: row.skipOperationId },
+      });
+    } catch (error) {
+      return sendInternalError(reply, error, fastify.log);
+    }
+  });
+
   // POST /mobile/assignments/:id/reopen
   //
   // Membuka kembali tugas yang ditandai UNCOLLECTED pada periode operasional
@@ -1028,17 +1051,17 @@ export async function tasksRoutes(fastify: FastifyInstance) {
   // pikiran sehari setelah petugas menandai "tidak dijemput". Aturan:
   //   - hanya tugas milik petugas sendiri (officerId dari token);
   //   - hanya dari status UNCOLLECTED (ACTIVE/COMPLETED/REASSIGNED ditolak);
-  //   - hanya periode berjalan — bulan ganti = tertutup permanen karena
-  //     scheduler membuat tugas baru pada periode berikutnya;
+  //   - hanya untuk periode aksi dari server dan setoran yang belum FINAL;
   //   - transaksi + kunci baris assignment: dua reopen bersamaan tidak
   //     menghasilkan dobel;
   //   - jejak audit before/after wajib (pola perubahan penugasan admin);
   //   - skipReasonCode dipertahankan sebagai riwayat; catatan penandaan
   //     reopen ditambahkan ke `notes`; completedAt dikosongkan.
-  // Ledger tidak tersentuh — skip/reopen tidak melibatkan setoran.
+  // Ledger tidak diubah; kunci setoran hanya mengamankan mutasi tugas.
   fastify.post('/assignments/:id/reopen', async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const { id } = request.params as { id: string };
+      const body = z.object({ assignment_updated_at: z.string().datetime().optional() }).strict().parse(request.body ?? {});
       const user = request.currentUser!;
       const officerId = user.officerId;
 
@@ -1046,6 +1069,8 @@ export async function tasksRoutes(fastify: FastifyInstance) {
         return sendError(reply, 403, 'FORBIDDEN', 'Bukan akun petugas');
       }
 
+      const now = new Date();
+      const actionPeriod = (await resolveDisplayPeriod(user, now)) ?? currentOperationalPeriod(now);
       const updated = await db.transaction(async (tx) => {
         // Kunci baris assignment agar dua reopen bersamaan terserialisasi;
         // pemeriksaan status dilakukan ulang pada snapshot yang terkunci.
@@ -1066,12 +1091,21 @@ export async function tasksRoutes(fastify: FastifyInstance) {
           );
         }
 
+        if (body.assignment_updated_at && body.assignment_updated_at !== existing.updatedAt.toISOString()) {
+          throw new AppError('ASSIGNMENT_CHANGED', 'Tugas berubah. Muat ulang riwayat sebelum membuka kembali.', 409);
+        }
+        await assertSubmissionOpen(tx, officerId, existing.periodYear, existing.periodMonth);
+        if (existing.periodYear !== actionPeriod.year || existing.periodMonth !== actionPeriod.month) {
+          throw new AppError('PERIOD_CLOSED', 'Tugas hanya bisa dibuka kembali pada periode aksi Anda', 409);
+        }
+
         const reopenNote = `Diaktifkan kembali oleh petugas pada ${new Date().toISOString()}`;
         return tx
           .update(schema.assignments)
           .set({
             status: 'ACTIVE',
             completedAt: null,
+            requiresVisitRevision: true,
             updatedAt: new Date(Math.max(Date.now(), existing.updatedAt.getTime() + 1)),
             notes: existing.notes ? `${existing.notes} | ${reopenNote}` : reopenNote,
           })
@@ -1099,9 +1133,47 @@ export async function tasksRoutes(fastify: FastifyInstance) {
         message: 'Tugas diaktifkan kembali',
       });
     } catch (error) {
+      if (error instanceof z.ZodError) return sendError(reply, 400, 'VALIDATION_ERROR', 'Revisi tugas tidak valid');
       if (error instanceof AppError || isAppError(error)) {
         return sendError(reply, (error as AppError).statusCode, (error as AppError).code, (error as AppError).message);
       }
+      return sendInternalError(reply, error, fastify.log);
+    }
+  });
+
+  // Detail sensitif hanya untuk tugas aktif milik petugas di rantingnya.
+  fastify.get('/assignments/:id/can-details', async (request: FastifyRequest, reply: FastifyReply) => {
+    reply.header('Cache-Control', 'no-store');
+    try {
+      const { id } = request.params as { id: string };
+      const user = request.currentUser!;
+      if (user.role !== 'PETUGAS' || !user.officerId) return sendError(reply, 403, 'FORBIDDEN', 'Bukan akun petugas');
+      if (!z.string().uuid().safeParse(id).success) return sendError(reply, 400, 'VALIDATION_ERROR', 'ID tugas tidak valid');
+      const assignment = await db.query.assignments.findFirst({
+        where: and(eq(schema.assignments.id, id), eq(schema.assignments.officerId, user.officerId), eq(schema.assignments.status, 'ACTIVE')),
+        columns: { canId: true },
+        with: {
+          officer: { columns: { userId: true, isActive: true, branchId: true } },
+          can: { columns: { branchId: true, isActive: true, qrCode: true, ownerWhatsapp: true, ownerAddress: true, rt: true, rw: true } },
+        },
+      });
+      const can = assignment?.can;
+      if (!assignment || !can?.isActive || !assignment.officer?.isActive || assignment.officer.userId !== user.userId
+        || assignment.officer.branchId !== can.branchId) {
+        return sendError(reply, 404, 'ASSIGNMENT_NOT_FOUND', 'Detail tugas aktif tidak tersedia');
+      }
+      await assertCanAccess(user, can);
+      const [last] = await db.select({ nominal: schema.collections.nominal, date: schema.collections.collectedAt })
+        .from(schema.collections).where(and(eq(schema.collections.canId, assignment.canId),
+          eq(schema.collections.syncStatus, 'COMPLETED'), getLatestCollectionCondition()))
+        .orderBy(desc(schema.collections.collectedAt), desc(schema.collections.createdAt), desc(schema.collections.id)).limit(1);
+      return sendSuccess(reply, {
+        assignment_id: id, can_id: assignment.canId, qr_code: can.qrCode,
+        owner_whatsapp: can.ownerWhatsapp, owner_address: can.ownerAddress, rt: can.rt, rw: can.rw,
+        last_collection: last ? { nominal: Number(last.nominal), date: last.date } : null,
+      });
+    } catch (error) {
+      if (isAppError(error)) return sendError(reply, error.statusCode, error.code, error.message);
       return sendInternalError(reply, error, fastify.log);
     }
   });
@@ -1114,14 +1186,16 @@ export async function tasksRoutes(fastify: FastifyInstance) {
   // usulan untuk tugasnya sendiri. Proyeksi status saja, bukan detail penuh
   // admin (lihat getCanDetail di canService).
   fastify.get('/assignments/:id/proposal-status', async (request: FastifyRequest, reply: FastifyReply) => {
+    reply.header('Cache-Control', 'no-store');
     try {
       const { id } = request.params as { id: string };
       const user = request.currentUser!;
       const officerId = user.officerId;
 
-      if (!officerId) {
+      if (!officerId || user.role !== 'PETUGAS') {
         return sendError(reply, 403, 'FORBIDDEN', 'Bukan akun petugas');
       }
+      if (!z.string().uuid().safeParse(id).success) return sendError(reply, 400, 'VALIDATION_ERROR', 'ID tugas tidak valid');
 
       const assignment = await db.query.assignments.findFirst({
         where: and(
@@ -1129,13 +1203,18 @@ export async function tasksRoutes(fastify: FastifyInstance) {
           eq(schema.assignments.officerId, officerId),
         ),
         columns: { id: true, canId: true },
+        with: {
+          officer: { columns: { userId: true, isActive: true, branchId: true } },
+          can: { columns: { branchId: true } },
+        },
       });
 
-      if (!assignment) {
+      if (!assignment?.can || !assignment.officer?.isActive || assignment.officer.userId !== user.userId
+        || assignment.officer.branchId !== assignment.can.branchId) {
         return sendError(reply, 403, 'ASSIGNMENT_INVALID', 'Assignment tidak valid atau bukan milik Anda');
       }
-
-      const proposal = assignment.canId ? await getLatestProposalForCan(assignment.canId) : null;
+      await assertCanAccess(user, assignment.can);
+      const proposal = await getLatestProposalForCan(assignment.canId);
 
       return sendSuccess(reply, {
         assignment_id: id,
@@ -1152,6 +1231,7 @@ export async function tasksRoutes(fastify: FastifyInstance) {
         } : null,
       });
     } catch (error) {
+      if (isAppError(error)) return sendError(reply, error.statusCode, error.code, error.message);
       return sendInternalError(reply, error, fastify.log);
     }
   });
@@ -1170,16 +1250,20 @@ export async function tasksRoutes(fastify: FastifyInstance) {
         return sendError(reply, 403, 'FORBIDDEN', 'Bukan akun petugas');
       }
 
-      const query = request.query as { year?: string; month?: string };
-      const qYear = parseInt(query.year || '');
-      const qMonth = parseInt(query.month || '');
-      const explicit = Number.isInteger(qYear) && qYear >= 2020 && qYear <= 2100
-        && Number.isInteger(qMonth) && qMonth >= 1 && qMonth <= 12
-        ? { year: qYear, month: qMonth }
-        : null;
-      const target = explicit
-        ?? (await resolveDisplayPeriod(user))
-        ?? currentOperationalPeriod();
+      const query = request.query as { year?: unknown; month?: unknown };
+      const now = new Date();
+      const target = (await resolveDisplayPeriod(user, now)) ?? currentOperationalPeriod(now);
+      if (query.year !== undefined || query.month !== undefined) {
+        if (typeof query.year !== 'string' || !/^\d{4}$/.test(query.year)
+          || typeof query.month !== 'string' || !/^\d{1,2}$/.test(query.month)
+          || Number(query.year) < 2020 || Number(query.year) > 2100
+          || Number(query.month) < 1 || Number(query.month) > 12) {
+          return sendError(reply, 400, 'VALIDATION_ERROR', 'Tahun dan bulan penutupan harus valid dan diisi bersama');
+        }
+        if (Number(query.year) !== target.year || Number(query.month) !== target.month) {
+          return sendError(reply, 409, 'PERIOD_CLOSED', 'Hanya periode aksi Anda yang dapat ditutup');
+        }
+      }
 
       const result = await completeOfficerPeriod(
         {
@@ -1188,12 +1272,15 @@ export async function tasksRoutes(fastify: FastifyInstance) {
           ipAddress: request.ip,
           userAgent: request.headers['user-agent'] || null,
         },
-        new Date(),
+        now,
         target,
       );
       const display = (await resolveDisplayPeriod(user)) ?? currentOperationalPeriod();
       return sendSuccess(reply, { ...result, display_period: display });
     } catch (error) {
+      if (error instanceof AppError || isAppError(error)) {
+        return sendError(reply, (error as AppError).statusCode, (error as AppError).code, (error as AppError).message);
+      }
       return sendInternalError(reply, error, fastify.log);
     }
   });
@@ -1331,6 +1418,14 @@ export async function tasksRoutes(fastify: FastifyInstance) {
         });
         if (existing) return replayOperation(existing);
       }
+      if (body.replay_only) {
+        const committed = await db.transaction(async tx => {
+          await lockCanRow(tx, canId);
+          return tx.query.canVisits.findFirst({ where: eq(schema.canVisits.offlineId, body.offline_id!) });
+        });
+        if (committed) return replayOperation(committed);
+        return sendError(reply, 409, 'VISIT_REVISION_REQUIRED', 'Kunjungan lama belum dikonfirmasi dan tidak memiliki revisi tugas. Tinjau catatan sebelum melanjutkan.');
+      }
 
       const current = can.condition as CanConditionValue;
       if (current !== 'NON_AKTIF') {
@@ -1420,18 +1515,12 @@ export async function tasksRoutes(fastify: FastifyInstance) {
         }
         // Baca ulang setelah lock: transfer dapat mengubah pemilik/status
         // di antara pengecekan awal dan transaksi.
-        const [lockedAssignment] = await tx
-          .select({
-            id: schema.assignments.id,
-            status: schema.assignments.status,
-            officerId: schema.assignments.officerId,
-            canId: schema.assignments.canId,
-            periodYear: schema.assignments.periodYear,
-            periodMonth: schema.assignments.periodMonth,
-          })
-          .from(schema.assignments)
-          .where(eq(schema.assignments.id, targetAssignment.id))
-          .for('update');
+        // Returned cans close multiple periods, so acquire the entire set in
+        // the same order as period completion, not the action-period row first.
+        const returningRows = body.outcome === 'DIKEMBALIKAN' ? await lockActiveAssignmentsForCan(tx, canId) : undefined;
+        const lockedAssignment = returningRows
+          ? returningRows.find(row => row.id === targetAssignment.id)
+          : (await tx.select().from(schema.assignments).where(eq(schema.assignments.id, targetAssignment.id)).for('update'))[0];
         if (
           !lockedAssignment
           || lockedAssignment.status !== 'ACTIVE'
@@ -1446,13 +1535,10 @@ export async function tasksRoutes(fastify: FastifyInstance) {
             409,
           );
         }
-        // Setoran FINAL mengunci seluruh mutasi tugas terkait sampai reopen.
-        await assertSubmissionOpen(
-          tx,
-          officerId,
-          lockedAssignment.periodYear,
-          lockedAssignment.periodMonth,
-        );
+        assertVisitAssignmentRevision(lockedAssignment, body.assignment_updated_at, body.offline_id);
+        // Multi-period returns acquire all submission locks in a shared
+        // order in closeActiveAssignmentsForCan before committing any writes.
+        if (!returningRows) await assertSubmissionOpen(tx, officerId, lockedAssignment.periodYear, lockedAssignment.periodMonth);
 
         const currentState: CanState = {
           lifecycleStatus: locked.lifecycleStatus,
@@ -1514,7 +1600,7 @@ export async function tasksRoutes(fastify: FastifyInstance) {
             sourceId: inserted[0].id,
             closedBy: user.userId ?? null,
             reasonCode: body.reason_code ?? 'RETURNED_PHYSICAL',
-          });
+          }, returningRows);
         } else if (targetAssignment) {
           // Kosong / tidak dikunjungi: tutup tugas VISIT bulan ini supaya
           // APK tidak menampilkan kartu yang sama sampai periode berikutnya.
@@ -1524,7 +1610,7 @@ export async function tasksRoutes(fastify: FastifyInstance) {
               skipReasonCode:
                 body.outcome === 'TIDAK_DIKUNJUNGI' ? (body.reason_code ?? 'OTHER') : null,
               completedAt: new Date(),
-              updatedAt: new Date(),
+              updatedAt: new Date(Math.max(Date.now(), lockedAssignment.updatedAt.getTime() + 1)),
             })
             .where(eq(schema.assignments.id, targetAssignment.id));
         }
@@ -1588,16 +1674,8 @@ export async function tasksRoutes(fastify: FastifyInstance) {
 
       const visitedAt = new Date(body.collected_at);
       const [collection, visit] = await db.transaction(async (tx) => {
-        const assignment = await tx.query.assignments.findFirst({
-          where: and(
-            eq(schema.assignments.id, body.assignment_id),
-            eq(schema.assignments.canId, canId),
-            eq(schema.assignments.officerId, officerId),
-            eq(schema.assignments.status, 'ACTIVE'),
-          ),
-          columns: { id: true, periodYear: true, periodMonth: true },
-        });
-        if (!assignment) throw Errors.ASSIGNMENT_INVALID();
+        const assignment = await validateAssignmentForSubmit(tx, body.assignment_id, canId, officerId);
+        assertVisitAssignmentRevision(assignment, body.assignment_updated_at, body.offline_id);
 
         const submitted = await submitCollection(tx, {
           assignmentId: assignment.id,

@@ -119,35 +119,37 @@ test('Tidak Dijemput dari prototipe tanpa versi kontrak tetap lokal', async (t) 
   assert.equal(request.mock.callCount(), 0);
 });
 
-test('skip offline: respons hilang, ACK salah, kemudian replay yang cocok', async (t) => {
+test('skip offline: ACK hilang direkonsiliasi dari operasi server tanpa replay', async (t) => {
   const item = { ...skip('akun-skip-baru'), protocol_version: 1, operation_id: crypto.randomUUID() };
   await storage.enqueue(item);
   const sent = [];
   stubFetch(t, async (path, options) => {
+    if (path.endsWith('/field-state')) return json({ success: true, data: { id: item.assignment_id,
+      status: sent.length ? 'UNCOLLECTED' : 'ACTIVE', updated_at: sent.length ? later : time,
+      skip_operation_id: sent.length ? item.operation_id : null } });
     assert.equal(path, '/api/assignments/' + item.assignment_id + '/skip');
-    const body = JSON.parse(options.body);
-    sent.push(body);
-    if (sent.length === 1) throw new Error('Respons hilang');
-    return json({ success: true, data: { id: item.assignment_id, status: 'UNCOLLECTED',
-      reason_code: item.reason_code, operation_id: sent.length === 2 ? crypto.randomUUID() : item.operation_id } });
+    sent.push(JSON.parse(options.body));
+    throw new Error('Respons hilang setelah commit');
   });
   await assert.rejects(api.sync(item.account), /Koneksi/);
-  await assert.rejects(api.sync(item.account), /Konfirmasi Tidak Dijemput belum lengkap/);
   assert.deepEqual(await storage.skips(item.account), [item]);
   await api.sync(item.account);
   assert.deepEqual(await storage.skips(item.account), [{ ...item, state: 'synced', error: undefined }]);
-  assert.deepEqual(sent, Array(3).fill({ operation_id: item.operation_id,
-    assignment_updated_at: item.assignment_updated_at, reason_code: item.reason_code, notes: item.notes }));
+  assert.deepEqual(sent, [{ operation_id: item.operation_id,
+    assignment_updated_at: item.assignment_updated_at, reason_code: item.reason_code, notes: item.notes }]);
 });
 
 test('skip offline yang revisinya ditolak tetap disimpan dan tidak dikirim ulang', async (t) => {
   const item = { ...skip('akun-skip-review'), protocol_version: 1, operation_id: crypto.randomUUID() };
   await storage.enqueue(item);
-  const request = stubFetch(t, async () => json({ success: false, error: {
-    code: 'SKIP_ASSIGNMENT_CHANGED', message: 'Tugas telah berubah.',
-  } }, 409));
+  const request = stubFetch(t, async (path, opts) => {
+    assert.equal(opts.method, 'GET');
+    assert.match(path, /field-state$/);
+    return json({ success: true, data: { id: item.assignment_id, status: 'ACTIVE', updated_at: later,
+      skip_operation_id: item.operation_id } });
+  });
   await api.sync(item.account);
-  assert.deepEqual(await storage.skips(item.account), [{ ...item, state: 'review', error: 'Tugas telah berubah.' }]);
+  assert.deepEqual(await storage.skips(item.account), [{ ...item, state: 'review', error: 'Status atau revisi tugas berubah. Catatan lama tidak dikirim ulang.' }]);
   await api.sync(item.account, { kind: 'skip', id: item.operation_id });
   assert.equal(request.mock.callCount(), 1);
 });

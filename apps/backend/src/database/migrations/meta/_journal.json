@@ -253,6 +253,13 @@
       "when": 1796927236000,
       "tag": "0036_assignments_skip_operation",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796927237000,
+      "tag": "0037_assignment_reopen_revision_guard",
+      "breakpoints": true
     }
   ]
 }

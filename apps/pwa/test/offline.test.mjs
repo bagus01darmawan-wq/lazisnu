@@ -82,6 +82,16 @@ test('batas nominal berlaku sebelum masuk antrean, dan Rp0 hanya berlaku untuk p
   assert.equal((await storage.entries(account))[0].nominal, MAX_COLLECTION_NOMINAL);
 });
 
+test('nominal lokal bisa diubah sebelum percobaan pertama, bukan saat ACK belum diketahui', async () => {
+  const item = { ...entry('nominal-local', 'tugas-edit'), collected_at: new Date().toISOString(), attempted: false };
+  await storage.enqueue(item);
+  assert.equal(await storage.updatePendingNominal(item.account, item.assignment_id, 9000), true);
+  const [sent] = await storage.prepareBatch(item.account, [item.assignment_id]);
+  assert.equal(sent.nominal, 9000);
+  assert.equal(await storage.updatePendingNominal(item.account, item.assignment_id, 10000), false);
+  assert.deepEqual(await storage.entries(item.account), [{ ...item, nominal: 9000, attempted: true }]);
+});
+
 test('sesi offline perlu bukti verifikasi yang masih berlaku', () => {
   assert.equal(canRestoreOffline(1, OFFLINE_SESSION_AGE), true);
   assert.equal(canRestoreOffline(1, OFFLINE_SESSION_AGE + 1), false);

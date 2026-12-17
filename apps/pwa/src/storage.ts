@@ -74,15 +74,36 @@ async function read<T>(
   return request.result;
 }
 
+type StoredVisit = VisitEntry & { history_assignment_id?: string };
+
 export const storage = {
   workspace(account: string): Promise<Workspace | undefined> {
     return read('workspaces', store => store.get(account));
   },
 
-  async putWorkspace(workspace: Workspace) {
+  async putWorkspace(workspace: Workspace, authoritative = false) {
     const db = await database();
-    const transaction = db.transaction('workspaces', 'readwrite');
+    const transaction = db.transaction(authoritative ? ['workspaces', 'visits'] : ['workspaces'], 'readwrite');
     transaction.objectStore('workspaces').put(workspace);
+    if (authoritative) {
+      const visits = transaction.objectStore('visits');
+      for (const task of workspace.tasks) {
+        const revision = task.updated_at;
+        if (!revision) continue;
+        const key = [workspace.account, task.id];
+        const request = visits.get(key);
+        request.onsuccess = () => {
+          const visit = request.result as StoredVisit | undefined;
+          if (visit?.state !== 'synced' || visit.outcome !== 'TIDAK_DIKUNJUNGI'
+            || (visit.assignment_updated_at && visit.assignment_updated_at >= revision)) return;
+          // Preserve the whole acknowledged record while freeing the v5
+          // assignment key. Older v5 bundles can still display this synced row.
+          const archived: StoredVisit = { ...visit, history_assignment_id: task.id, assignment_id: 'visit-history:' + visit.offline_id };
+          visits.put(archived);
+          visits.delete(key);
+        };
+      }
+    }
     await waitForTransaction(transaction);
   },
 
@@ -133,8 +154,11 @@ export const storage = {
     return read('collections', store => store.index('account').getAll(account));
   },
 
-  visits(account: string): Promise<VisitEntry[]> {
-    return read('visits', store => store.index('account').getAll(account));
+  async visits(account: string): Promise<VisitEntry[]> {
+    const rows = await read<StoredVisit[]>('visits', store => store.index('account').getAll(account));
+    return rows.map(({ history_assignment_id, ...row }) => history_assignment_id
+      ? { ...row, assignment_id: history_assignment_id, archived: true }
+      : row);
   },
 
   skips(account: string): Promise<SkipEntry[]> {

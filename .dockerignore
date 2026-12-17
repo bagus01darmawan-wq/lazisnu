@@ -10,6 +10,7 @@ docs/analisis-*
 gateway-staging-data
 !.env.example
 .pnpm-store
+.pi
 *.log
 dist
 .next
