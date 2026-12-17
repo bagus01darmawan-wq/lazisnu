@@ -1,0 +1,40 @@
+# Include inside http {} on the Docker Nginx proxy. Replace ALL occurrences
+# of pwa-staging.example.invalid with the approved staging hostname.
+# Enable HTTPS only after the certificate is installed; never change origin
+# across a deployment or rollback while there are local field queues.
+server {
+    listen 80;
+    server_name pwa-staging.example.invalid;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+    location / {
+        return 308 https://pwa-staging.example.invalid$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    server_name pwa-staging.example.invalid;
+
+    ssl_certificate /etc/letsencrypt/live/pwa-staging.example.invalid/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/pwa-staging.example.invalid/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    add_header Strict-Transport-Security "max-age=300" always;
+    client_max_body_size 128k;
+
+    # Docker embedded DNS: resolve again after recreating the PWA service.
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $pwa_staging http://pwa-staging:4173;
+    location / {
+        proxy_pass $pwa_staging;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Connection "";
+        proxy_cache off;
+        proxy_redirect off;
+        proxy_next_upstream off;
+    }
+}

@@ -156,10 +156,17 @@ const collectionFields = {
   result_outcome: z.enum(['BERISI', 'KOSONG']).optional(),
 } as const;
 
-const collectionBaseSchema = z.object(collectionFields).strict();
+const collectionBaseSchema = z.object({
+  ...collectionFields,
+  assignment_updated_at: z.string().datetime().optional(),
+  replay_only: z.literal(true).optional(),
+}).strict();
 
 export const collectionSchema = collectionBaseSchema
   .superRefine((body, ctx) => {
+    if ((body.assignment_updated_at || body.replay_only) && (!body.visit_outcome || !body.offline_id)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['offline_id'], message: 'Revisi/replay memerlukan operasi kunjungan Kaleng Isi' });
+    }
     refineConditionPair(body, ctx, true);
     refineResultAndNominal(body, ctx);
   })
@@ -190,6 +197,7 @@ const batchItemBaseSchema = z.object({
   physical_condition: physicalConditionSchema.optional(),
   /** Penanda satu-satunya jalur NOMINAL untuk NON_AKTIF. */
   visit_outcome: z.literal('ISI').optional(),
+  assignment_updated_at: z.string().datetime().optional(),
   /** Kontrak baru: hasil eksplisit. Kosong tidak mengirim nominal. */
   result_outcome: z.enum(['BERISI', 'KOSONG']).optional(),
 }).strict();
@@ -266,7 +274,7 @@ export const reopenSubmissionSchema = z.object({
   expected_version: z.number().int().min(1).optional(),
 }).strict();
 
-export const canVisitSubmitSchema = collectionBaseSchema.extend({
+export const canVisitSubmitSchema = collectionBaseSchema.omit({ replay_only: true }).extend({
   outcome: z.literal('ISI'),
   notes: z.string().max(255).optional(),
 }).strict()
@@ -292,6 +300,8 @@ export const canVisitSchema = z.object({
   physical_condition: physicalConditionSchema.optional(),
   /** Tugas VISIT yang sedang dikerjakan (wajib untuk APK baru). */
   assignment_id: z.string().uuid().optional(),
+  assignment_updated_at: z.string().datetime().optional(),
+  replay_only: z.literal(true).optional(),
   offline_id: z.string().min(1).max(100).optional(),
   visited_at: z.string().datetime().optional(),
   reason_code: z.enum([
@@ -302,6 +312,9 @@ export const canVisitSchema = z.object({
   ]).optional(),
   notes: z.string().max(255).optional(),
 }).strict().superRefine((body, ctx) => {
+  if ((body.assignment_updated_at || body.replay_only) && (!body.assignment_id || !body.offline_id || !body.visited_at)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['assignment_id'], message: 'Revisi/replay memerlukan identitas tugas, operasi dan waktu kunjungan' });
+  }
   if (body.outcome === 'ISI') {
     refineConditionPair(body, ctx, true);
     return;

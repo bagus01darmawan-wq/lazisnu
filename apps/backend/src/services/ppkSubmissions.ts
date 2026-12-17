@@ -33,6 +33,7 @@ import {
 } from '../utils/c1Math';
 import { periodKey, REOPEN_WINDOW_HOURS } from './periodCalendar';
 import { nextBaNumber } from './baNumbering';
+import { lockPpkSubmissionIdentity } from './ppkSubmissionLock';
 import { notifyBaSiapBranch, notifyPpkFinal } from './notifications';
 
 export interface SubmissionActor {
@@ -122,9 +123,7 @@ export async function ensurePpkSubmissionTx(
 ) {
   // Protokol identitas: lock stabil {officer}:{periode} — setoran tidak boleh
   // tertimpa total basi dari balapan diluar finalisasi.
-  await tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${`ppk-submission:${officerId}:${year}:${month}`}, 0))`,
-  );
+  await lockPpkSubmissionIdentity(tx, officerId, year, month);
   const totals = await computePpkTotals(tx, officerId, year, month);
   const existing = await tx.query.ppkSubmissions.findFirst({
     where: and(
@@ -336,7 +335,7 @@ export async function finalizePpkSubmission(actor: SubmissionActor, input: PpkFi
       columns: { officerId: true, periodYear: true, periodMonth: true },
     });
     if (!probe) throw Errors.VALIDATION_ERROR('Setoran PPK tidak ditemukan');
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`ppk-submission:${probe.officerId}:${probe.periodYear}:${probe.periodMonth}`}, 0))`);
+    await lockPpkSubmissionIdentity(tx, probe.officerId, probe.periodYear, probe.periodMonth);
 
     const sub = await tx.query.ppkSubmissions.findFirst({
       where: eq(schema.ppkSubmissions.id, input.submissionId),

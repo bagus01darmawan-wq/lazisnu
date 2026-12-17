@@ -7,6 +7,7 @@ import { db, closeDbConnection } from '../../config/database';
 import * as schema from '../../database/schema';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { PDFDocument } from 'pdf-lib';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { ErrorCode } from '../../utils/errorCatalog';
 import {
@@ -23,20 +24,26 @@ import { submitCollection } from '../collectionSubmission';
 import {
   countersignPpkSubmission,
   getBaDownload,
+  getPpkBeritaAcara,
   signPpkSubmission,
 } from '../cosign';
 import { reopenPpkSubmission } from '../reopen';
+import { uploadToR2 } from '../r2';
 
-jest.mock('../r2', () => ({
-  uploadToR2: jest.fn(async (p: { key: string }) => ({ success: true, key: p.key })),
-  getSignedDownloadUrl: jest.fn(async () => 'https://signed.test/ba.pdf'),
-  deleteFromR2: jest.fn(async () => true),
-  downloadFromR2: jest.fn(async () =>
-    Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-      'base64',
-    )),
-}));
+jest.mock('../r2', () => {
+  const objects = new Map<string, Buffer>();
+  return {
+    uploadToR2: jest.fn(async (p: { key: string; body: Buffer }) => {
+      objects.set(p.key, p.body);
+      return { success: true, key: p.key };
+    }),
+    getSignedDownloadUrl: jest.fn(async () => 'https://signed.test/ba.pdf'),
+    deleteFromR2: jest.fn(async (key: string) => objects.delete(key)),
+    downloadFromR2: jest.fn(async (key: string) => objects.get(key) ?? null),
+  };
+});
+
+const { syntheticSignature }: { syntheticSignature: () => Buffer } = require('../../../../pwa/test/signature-fixture.cjs');
 
 const TINY_PNG_B64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -179,7 +186,7 @@ describe('C1-T9 peran mobile server (DB, R2 mock)', () => {
     const sPpk = await ensurePpkSubmission(off.id, bR1, 2026, 9);
     ppkSubId = sPpk.id;
     const ppkActor = { userId: uPpk, role: 'PETUGAS', branchId: bR1, districtId: dt9, officerId: off.id };
-    await signPpkSubmission(ppkActor, { submissionId: ppkSubId, signaturePng: TINY_PNG_B64, consent: true }, CTX, T0);
+    await signPpkSubmission(ppkActor, { submissionId: ppkSubId, signaturePng: syntheticSignature().toString('base64'), consent: true, expectedVersion: 1 }, CTX, T0);
 
     // Legacy branch report remains only for its read-only PDF history test.
     const sBr = await ensureBranchSubmission(bR1, 2026, 9);
@@ -348,9 +355,18 @@ describe('C1-T9 peran mobile server (DB, R2 mock)', () => {
     expect(liveOnly[0].verify_url).toContain('/v1/verify/ba?type=ppk');
     expect('pdf_key' in liveOnly[0]).toBe(false);
 
-    // Reopen butuh FINAL — FINAL-kan R1 PPK via countersign, unduh PDF, reopen.
-    await countersignPpkSubmission(keuActor, { submissionId: ppkSubId, signaturePng: TINY_PNG_B64, consent: true }, CTX, T0);
-    await getBaDownload(keuActor, 'ppk', ppkSubId, CTX);
+    // Tanda tangan dekat batas di-render dari byte yang betul-betul tersimpan, bukan PNG mungil pengganti.
+    const png = syntheticSignature();
+    await countersignPpkSubmission(keuActor, { submissionId: ppkSubId, signaturePng: png.toString('base64'), consent: true, expectedVersion: 1 }, CTX, T0);
+    const ba = await getPpkBeritaAcara(keuActor, ppkSubId);
+    expect(ba).toMatchObject({ draft_warning: null, signatures: { ppk: { filled: true }, bendahara: { filled: true } } });
+    expect(ba.ba_number).toBeTruthy();
+    const download = await getBaDownload(keuActor, 'ppk', ppkSubId, CTX);
+    expect(download.download_url).toBe('https://signed.test/ba.pdf');
+    const stored = jest.mocked(uploadToR2).mock.calls.map(([input]) => input)
+      .find(input => input.contentType === 'application/pdf' && input.metadata?.submissionId === ppkSubId);
+    expect(stored?.body).toBeDefined();
+    expect((await PDFDocument.load(stored!.body)).getPageCount()).toBeGreaterThan(0);
     await reopenPpkSubmission(
       { userId: uAdmR1, role: 'ADMIN_RANTING', branchId: bR1, districtId: dt9 },
       { submissionId: ppkSubId, reason: 'uji riwayat versi arsip T9' }, T0,

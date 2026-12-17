@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { failureMessage, skipReasons, visitOutcomes } from './domain.ts';
 import type { SkipReason, Task, VisitOutcome } from './domain.ts';
+import { TaskInformation } from './field-information.tsx';
 
 export function TaskContext({ task }: { task: Task }) {
   return (
@@ -13,8 +14,8 @@ export function TaskContext({ task }: { task: Task }) {
   );
 }
 
-export function TaskDetail({ task, onBack, onCollect, onSkip, onVisit }: {
-  task: Task; onBack: () => void; onCollect: () => void;
+export function TaskDetail({ account, task, offline, onBack, onCollect, onSkip, onVisit }: {
+  account: string; task: Task; offline: boolean; onBack: () => void; onCollect: () => void;
   onSkip: (reason: SkipReason, notes: string) => Promise<void>;
   onVisit: (outcome: VisitOutcome) => Promise<void>;
 }) {
@@ -50,6 +51,8 @@ export function TaskDetail({ task, onBack, onCollect, onSkip, onVisit }: {
     }}>‹ Kembali</button>
     <h1 id="field-task-title">{visit ? 'Kunjungan kaleng' : 'Detail penjemputan'}</h1>
     <TaskContext task={task} />
+    {offline ? <p className="muted">Informasi kaleng dan status usulan tersedia saat online.</p>
+      : <TaskInformation key={`${account}:${task.id}:${task.can_id}:${task.updated_at}`} account={account} task={task} />}
     {visit ? <div className="field-actions">
       <button className="primary" type="button" disabled={busy} onClick={onCollect}>Catat kaleng isi</button>
       <form className="form" onSubmit={save}>

@@ -26,6 +26,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { Errors } from '../utils/errorCatalog';
 import { insertActivityLog } from './auditLogService';
 import { deleteFromR2, getSignedDownloadUrl, uploadToR2 } from './r2';
+import { lockPpkSubmissionIdentity } from './ppkSubmissionLock';
 import { ensureBranchBaPdf, ensurePpkBaPdf, signerDisplayNames } from './baPdfService';
 import {
   buildBranchBaText,
@@ -278,6 +279,14 @@ export async function countersignPpkSubmission(
   let outcome;
   try {
     outcome = await db.transaction(async (tx) => {
+    const identity = await tx.query.ppkSubmissions.findFirst({
+      where: eq(schema.ppkSubmissions.id, input.submissionId),
+      columns: { officerId: true, periodYear: true, periodMonth: true },
+    });
+    if (!identity) throw Errors.VALIDATION_ERROR('Setoran PPK tidak ditemukan');
+    // Serialize the active-task check and FINAL write with reopen/skip/submit.
+    // Read submission state again after acquiring the lock.
+    await lockPpkSubmissionIdentity(tx, identity.officerId, identity.periodYear, identity.periodMonth);
     const sub = await tx.query.ppkSubmissions.findFirst({
       where: eq(schema.ppkSubmissions.id, input.submissionId),
     });

@@ -6,9 +6,9 @@
  */
 import { db } from '../config/database';
 import * as schema from '../database/schema';
-import { and, eq, lt, or, sql } from 'drizzle-orm';
-import { AppError } from '../utils/AppError';
+import { and, eq, inArray, lt, or } from 'drizzle-orm';
 import { insertActivityLog } from './auditLogService';
+import { assertSubmissionOpen } from './collectionSubmission';
 import { currentOperationalPeriod } from '../utils/operationalTimeZone';
 import type { PeriodRef } from './periodState';
 
@@ -44,90 +44,46 @@ export async function completeOfficerPeriod(
     ),
   );
 
-  const [activeCount, expiredCount] = await Promise.all([
-    db.$count(schema.assignments, currentWhere),
-    db.$count(schema.assignments, expiredWhere),
-  ]);
-
-  if (activeCount === 0 && expiredCount === 0) {
-    return { period, skipped_count: 0, expired_closed_count: 0, message: 'Tidak ada tugas yang perlu ditandai' };
-  }
-
-  const stamp = new Date();
-
-  // Periode yang terdampak (berjalan + kedaluwarsa): dilarang ditutup bila
-  // salah satu sudah FINAL — butuh reopen sah (temuan 04).
-  const affectedRows = await db
-    .selectDistinct({
+  const result = await db.transaction(async (tx) => {
+    // Sama dengan skip/reopen/submit: kunci assignment sebelum setoran.
+    // Hanya ubah baris yang betul-betul terkunci dan diperiksa; tugas yang
+    // baru aktif di tengah penutupan tidak boleh ikut sweep tanpa guard.
+    const rows = await tx.select({
+      id: schema.assignments.id,
       periodYear: schema.assignments.periodYear,
       periodMonth: schema.assignments.periodMonth,
-    })
-    .from(schema.assignments)
-    .where(or(currentWhere, expiredWhere));
-  const affectedPeriods = affectedRows
-    .map((row) => `${row.periodYear}-${String(row.periodMonth).padStart(2, '0')}`)
-    .sort();
-  if (affectedPeriods.length > 0) {
-    for (const row of affectedRows) {
-      const [sub] = await db
-        .select({ status: schema.ppkSubmissions.status })
-        .from(schema.ppkSubmissions)
-        .where(and(
-          eq(schema.ppkSubmissions.officerId, input.officerId),
-          eq(schema.ppkSubmissions.periodYear, row.periodYear),
-          eq(schema.ppkSubmissions.periodMonth, row.periodMonth),
-        ))
-        .limit(1);
-      if (sub?.status === 'FINAL') {
-        throw new AppError(
-          'QR_ALREADY_SUBMITTED',
-          `Setoran periode ${row.periodYear}-${String(row.periodMonth).padStart(2, '0')} sudah FINAL — reopen sah diperlukan sebelum Selesai Periode.`,
-          409,
-        );
-      }
-    }
-  }
+    }).from(schema.assignments).where(or(currentWhere, expiredWhere))
+      .orderBy(schema.assignments.periodYear, schema.assignments.periodMonth, schema.assignments.id)
+      .for('update');
+    if (rows.length === 0) return { closedCurrent: 0, closedExpired: 0 };
 
-  const result = await db.transaction(async (tx) => {
-    // Serialisasi identitas (petugas, periode) — protokol finalisasi yang sama.
-    for (const row of [...affectedRows].sort((a, b) => a.periodYear - b.periodYear || a.periodMonth - b.periodMonth)) {
-      await tx.execute(
-        sql`select pg_advisory_xact_lock(hashtextextended(${`ppk-submission:${input.officerId}:${row.periodYear}:${row.periodMonth}`}, 0))`,
-      );
-      const [sub] = await tx
-        .select({ status: schema.ppkSubmissions.status })
-        .from(schema.ppkSubmissions)
-        .where(and(
-          eq(schema.ppkSubmissions.officerId, input.officerId),
-          eq(schema.ppkSubmissions.periodYear, row.periodYear),
-          eq(schema.ppkSubmissions.periodMonth, row.periodMonth),
-        ))
-        .limit(1);
-      if (sub?.status === 'FINAL') {
-        throw new AppError(
-          'QR_ALREADY_SUBMITTED',
-          `Setoran periode ${row.periodYear}-${String(row.periodMonth).padStart(2, '0')} sudah FINAL — reopen sah diperlukan sebelum Selesai Periode.`,
-          409,
-        );
+    let lastPeriod = '';
+    let closedCurrent = 0;
+    for (const row of rows) {
+      const key = `${row.periodYear}-${row.periodMonth}`;
+      if (lastPeriod !== key) {
+        await assertSubmissionOpen(tx, input.officerId, row.periodYear, row.periodMonth);
+        lastPeriod = key;
       }
+      if (row.periodYear === periodYear && row.periodMonth === periodMonth) closedCurrent += 1;
     }
 
-    const closedCurrent = activeCount > 0
-      ? await tx.update(schema.assignments)
-          .set({ status: 'UNCOLLECTED', updatedAt: stamp, completedAt: stamp })
-          .where(and(currentWhere, eq(schema.assignments.status, 'ACTIVE')))
-          .returning({ id: schema.assignments.id })
-      : [];
-    const closedExpired = expiredCount > 0
-      ? await tx.update(schema.assignments)
-          .set({ status: 'UNCOLLECTED', updatedAt: stamp, completedAt: stamp })
-          .where(and(expiredWhere, eq(schema.assignments.status, 'ACTIVE')))
-          .returning({ id: schema.assignments.id })
-      : [];
-    return { closedCurrent: closedCurrent.length, closedExpired: closedExpired.length };
+    const stamp = new Date();
+    await tx.update(schema.assignments)
+      .set({
+        status: 'UNCOLLECTED', updatedAt: stamp, completedAt: stamp,
+        // Penutupan periode adalah kejadian baru, bukan ACK skip sebelumnya.
+        // Pertahankan notes historis; metadata ini hanya identitas status terkini.
+        skipReasonCode: null, skipOperationId: null, skipBaseRevision: null,
+      })
+      .where(inArray(schema.assignments.id, rows.map(row => row.id)));
+    return { closedCurrent, closedExpired: rows.length - closedCurrent };
   });
   const updatedCurrentCount = result.closedCurrent;
   const updatedExpiredCount = result.closedExpired;
+  if (updatedCurrentCount === 0 && updatedExpiredCount === 0) {
+    return { period, skipped_count: 0, expired_closed_count: 0, message: 'Tidak ada tugas yang perlu ditandai' };
+  }
 
   try {
     await insertActivityLog({

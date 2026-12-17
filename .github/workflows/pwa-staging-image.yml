@@ -1,0 +1,70 @@
+name: PWA staging image
+
+on:
+  pull_request:
+    branches: [staging, main, master]
+    paths:
+      - 'apps/pwa/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'patches/**'
+      - '.dockerignore'
+      - 'docker-compose.pwa-staging.yml'
+      - 'nginx/pwa-staging.conf.example'
+      - 'scripts/test-pwa-staging-image.sh'
+      - '.github/workflows/pwa-staging-image.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Build PWA image without pushing
+        run: docker build -f apps/pwa/Dockerfile --build-arg "PWA_REVISION=$GITHUB_SHA" -t lazisnu-pwa:smoke .
+      - name: Validate Compose, image, TLS, origin and asset/backend health
+        run: bash scripts/test-pwa-staging-image.sh lazisnu-pwa:smoke "$GITHUB_SHA"
+      - name: Save validated image for manual publication
+        if: github.event_name == 'workflow_dispatch'
+        run: docker save lazisnu-pwa:smoke | gzip > pwa-image.tar.gz
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: pwa-validated-image
+          path: pwa-image.tar.gz
+          retention-days: 1
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/staging'
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: pwa-validated-image
+      - name: Publish tested image for this commit (no deploy)
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/pwa:sha-$GITHUB_SHA"
+          docker load < pwa-image.tar.gz
+          docker image inspect lazisnu-pwa:smoke --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' | grep -Fx "$GITHUB_SHA"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag lazisnu-pwa:smoke "$image"
+          docker push "$image"
+          digest=$(docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}')
+          printf 'PWA staging: `%s`\n\nPin for deploy: `%s@%s`\n' "$image" "${image%:*}" "$digest" >> "$GITHUB_STEP_SUMMARY"

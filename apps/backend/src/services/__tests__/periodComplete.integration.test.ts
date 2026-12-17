@@ -7,6 +7,7 @@ import { db, closeDbConnection } from '../../config/database';
 import * as schema from '../../database/schema';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { completeOfficerPeriod } from '../periodComplete';
+import { submitCollection, validateAssignmentForSubmit } from '../collectionSubmission';
 
 const EMAILS = ['ppk-pc@test.com'];
 const BRANCHES = ['BT-PC-R1'];
@@ -35,11 +36,15 @@ async function cleanupFixtures() {
     const cans = await db.select({ id: schema.cans.id }).from(schema.cans).where(inArray(schema.cans.branchId, bIds));
     const cIds = cans.map((c) => c.id);
     if (cIds.length > 0) {
+      await db.delete(schema.collections).where(inArray(schema.collections.canId, cIds));
       await db.delete(schema.assignments).where(inArray(schema.assignments.canId, cIds));
       await db.delete(schema.cans).where(inArray(schema.cans.id, cIds));
     }
     const officers = await db.select({ id: schema.officers.id }).from(schema.officers).where(inArray(schema.officers.branchId, bIds));
-    for (const o of officers) await db.delete(schema.officers).where(eq(schema.officers.id, o.id));
+    for (const o of officers) {
+      await db.delete(schema.ppkSubmissions).where(eq(schema.ppkSubmissions.officerId, o.id));
+      await db.delete(schema.officers).where(eq(schema.officers.id, o.id));
+    }
   }
   await db.delete(schema.users).where(inArray(schema.users.email, EMAILS));
   if (bIds.length > 0) await db.delete(schema.branches).where(inArray(schema.branches.id, bIds));
@@ -102,5 +107,43 @@ describe('completeOfficerPeriod', () => {
     );
     expect(res.skipped_count).toBe(0);
     expect(res.expired_closed_count).toBe(0);
+  });
+
+  test('penutupan menunggu assignment yang sedang disinkronkan dan tidak menimpa hasil submit', async () => {
+    const [row] = await db.update(schema.assignments).set({ status: 'ACTIVE' }).where(and(
+      eq(schema.assignments.officerId, off1), eq(schema.assignments.periodMonth, 10),
+    )).returning();
+    const input = { officerId: off1, userId: uPpk1, ipAddress: null, userAgent: 'jest' };
+    let close: ReturnType<typeof completeOfficerPeriod> | undefined;
+    await db.transaction(async tx => {
+      await validateAssignmentForSubmit(tx, row.id, row.canId, off1);
+      close = completeOfficerPeriod(input, OCT5);
+      // Handler rejection is attached immediately even if the transaction below fails.
+      void close.catch(() => {});
+      await submitCollection(tx, {
+        assignmentId: row.id, canId: row.canId, officerId: off1, actorUserId: uPpk1,
+        nominal: 1000, collectedAt: OCT5, resultOutcome: 'BERISI', physicalCondition: 'BAIK',
+      });
+    });
+    expect(await close).toMatchObject({ skipped_count: 0, expired_closed_count: 0 });
+    expect((await db.query.assignments.findFirst({ where: eq(schema.assignments.id, row.id) }))?.status).toBe('COMPLETED');
+  });
+
+  test('penutupan membaca ulang FINAL setelah kunci identitas setoran dilepas', async () => {
+    const [row] = await db.update(schema.assignments).set({ status: 'ACTIVE' }).where(and(
+      eq(schema.assignments.officerId, off1), eq(schema.assignments.periodMonth, 9),
+    )).returning();
+    const [officer] = await db.select().from(schema.officers).where(eq(schema.officers.id, off1));
+    let close: ReturnType<typeof completeOfficerPeriod> | undefined;
+    await db.transaction(async tx => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`ppk-submission:${off1}:2026:9`}, 0))`);
+      close = completeOfficerPeriod({ officerId: off1, userId: uPpk1, ipAddress: null, userAgent: 'jest' }, OCT5);
+      void close.catch(() => {});
+      await tx.insert(schema.ppkSubmissions).values({
+        officerId: off1, branchId: officer.branchId, periodYear: 2026, periodMonth: 9, status: 'FINAL',
+      });
+    });
+    await expect(close).rejects.toMatchObject({ code: 'QR_ALREADY_SUBMITTED', statusCode: 409 });
+    expect((await db.query.assignments.findFirst({ where: eq(schema.assignments.id, row.id) }))?.status).toBe('ACTIVE');
   });
 });

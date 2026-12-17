@@ -1,6 +1,7 @@
 import { beginWrite } from './app-activity.ts';
-import { BATCH_SIZE, toBatchItem } from './domain.ts';
-import type { BatchResult, HistoryItem, PwaUser, SyncTarget, Task, Workspace } from './domain.ts';
+import { BATCH_SIZE, pendingCloseCount, toBatchItem } from './domain.ts';
+import type { BatchResult, CanDetails, HistoryItem, PwaUser, SyncTarget, Task, UncollectedHistoryItem, VisitHistoryItem, Workspace } from './domain.ts';
+import { matchesTask, signatureReminder } from './online-view.ts';
 import { storage } from './storage.ts';
 
 export class ApiError extends Error {
@@ -119,6 +120,14 @@ interface TaskDto extends Omit<Task, 'physical_condition' | 'kind'> {
   is_active?: boolean;
   kind: string;
   status: string;
+  skip_operation_id?: string | null;
+}
+
+interface FieldState {
+  id: string;
+  status: string;
+  updated_at: string;
+  skip_operation_id?: string | null;
 }
 
 function fieldTask(item: TaskDto): Task | undefined {
@@ -142,20 +151,44 @@ function fieldTask(item: TaskDto): Task | undefined {
 
 type PeriodRef = { year: number; month: number };
 const periodKey = ({ year, month }: PeriodRef) => year + '-' + String(month).padStart(2, '0');
-const getPeriodContext = (account: string) => authenticated<{ display_period: PeriodRef }>('period-context', account);
+const getPeriodContext = (account: string) => authenticated<{
+  display_period: PeriodRef; awaiting_signature?: { period: string; waiting_for: string }[];
+}>('period-context', account);
+
+interface CalendarInfo { period: string; due_date: string; tolerance_end: string }
 
 function readTasks(account: string, query: URLSearchParams) {
   return authenticated<{ items: TaskDto[]; pagination: { total_pages: number } }>('tasks?' + query, account);
 }
 
+const fieldPending = new Map<string, Promise<unknown>>();
 export async function withFieldLock<T>(account: string, work: () => Promise<T>): Promise<T> {
   const finishWrite = beginWrite();
   try {
     if (navigator.locks) return await navigator.locks.request('lazisnu-sync-' + account, work);
-    return await work();
+    const current = (fieldPending.get(account) ?? Promise.resolve()).then(work, work);
+    fieldPending.set(account, current);
+    try { return await current; }
+    finally { if (fieldPending.get(account) === current) fieldPending.delete(account); }
   } finally {
     finishWrite();
   }
+}
+
+function fieldState(account: string, id: string) {
+  return authenticated<FieldState>('assignments/' + encodeURIComponent(id) + '/field-state', account);
+}
+
+// HTTP 2xx with a missing/foreign acknowledgement and network loss are
+// both ambiguous. Verify from the server without replaying the action.
+async function reconcileWrite(write: () => Promise<boolean>, verify: () => Promise<boolean>) {
+  try {
+    if (await write()) return 'acknowledged';
+  } catch (error) {
+    if (!connectionFailed(error) && !(error instanceof ApiError && (error.status >= 500 || error.status === 200))) throw error;
+  }
+  try { if (await verify()) return 'reconciled'; } catch { /* still unknown */ }
+  throw new Error('Hasil tindakan belum dapat dipastikan. Muat ulang dari server sebelum mencoba lagi. Catatan lokal tetap tersimpan.');
 }
 
 export const api = {
@@ -202,7 +235,7 @@ export const api = {
     const workspace = {
       account, period, fetchedAt: Date.now(), tasks: [...tasks.values()],
     };
-    await storage.putWorkspace(workspace);
+    await storage.putWorkspace(workspace, true);
     return workspace;
   },
 
@@ -221,6 +254,96 @@ export const api = {
     return authenticated<{ owner_whatsapp: string }>(
       'collections/' + encodeURIComponent(id) + '/owner-whatsapp', account,
       { owner_whatsapp: number, expected_owner_whatsapp: expected });
+  },
+
+  async taskCanDetails(account: string, task: Task) {
+    const result = await authenticated<CanDetails & { assignment_id: string; can_id: string }>(
+      'assignments/' + encodeURIComponent(task.id) + '/can-details', account);
+    if (!matchesTask(task, result)) throw new Error('Detail yang diterima bukan milik tugas ini.');
+    return result;
+  },
+
+  async proposalStatus(account: string, task: Task) {
+    const result = await authenticated<{ assignment_id: string; can_id: string; proposal: ConditionProposal | null }>(
+      'assignments/' + encodeURIComponent(task.id) + '/proposal-status', account);
+    if (!matchesTask(task, result)) throw new Error('Status usulan yang diterima bukan milik tugas ini.');
+    return result.proposal;
+  },
+
+  async periodReminders(account: string, role: PwaUser['role'], period: string) {
+    if (role !== 'PETUGAS' && role !== 'STAF_KEUANGAN') return undefined;
+    const context = await getPeriodContext(account);
+    const serverPeriod = periodKey(context.display_period);
+    if (serverPeriod !== period) return undefined;
+    const waitingFor = signatureReminder(role, period, serverPeriod, context.awaiting_signature ?? []);
+    const [year, month] = period.split('-');
+    const calendar = await authenticated<CalendarInfo>('period-info?' + new URLSearchParams({ year, month }), account).catch(() => undefined);
+    return { waitingFor, calendar: calendar?.period === period ? calendar : undefined };
+  },
+
+  async fieldHistory(account: string, page: number, visitLimit = 50) {
+    const [tasks, visits] = await Promise.all([
+      readTasks(account, new URLSearchParams({ status: 'UNCOLLECTED', page: String(page), limit: '30' })),
+      authenticated<{ items: VisitHistoryItem[]; pagination: { total: number } }>(
+        'visits?' + new URLSearchParams({ limit: String(visitLimit), exclude_collected: 'true' }), account),
+    ]);
+    return {
+      pages: tasks.pagination.total_pages, visitTotal: visits.pagination.total,
+      skips: tasks.items.flatMap((item): UncollectedHistoryItem[] => item.status === 'UNCOLLECTED' && item.updated_at ? [{
+        id: item.id, owner_name: item.owner_name, period: item.period, updated_at: item.updated_at,
+        skip_reason_code: item.skip_reason_code, skip_operation_id: item.skip_operation_id,
+        reopenable: !!fieldTask(item),
+      }] : []),
+      visits: visits.items.map(({ id, offline_id, owner_name, period, outcome, visited_at }) => ({
+        id, offline_id, owner_name, period, outcome, visited_at,
+      })),
+    };
+  },
+
+  async reopenAssignment(account: string, item: UncollectedHistoryItem) {
+    // Caller holds the field lock. Do not reopen around a local record whose
+    // effect has not been confirmed, even if a different device skipped it.
+    const [entries, visits, skips, corrections] = await Promise.all([
+      storage.entries(account), storage.visits(account), storage.skips(account), storage.corrections(account),
+    ]);
+    if ([...entries, ...visits, ...skips].some(row => row.assignment_id === item.id && row.state !== 'synced')
+      || corrections.some(row => row.source.assignment_id === item.id && row.state !== 'synced')) {
+      throw new Error('Tinjau catatan lokal tugas ini sebelum membuka kembali.');
+    }
+    return reconcileWrite(async () => {
+      const result = await authenticated<{ id: string; status: string }>(
+        'assignments/' + encodeURIComponent(item.id) + '/reopen', account, { assignment_updated_at: item.updated_at });
+      return result?.id === item.id && result.status === 'ACTIVE';
+    }, async () => {
+      const state = await fieldState(account, item.id);
+      return state?.id === item.id && state.status === 'ACTIVE' && state.updated_at > item.updated_at;
+    });
+  },
+
+  async completePeriod(account: string, period: string) {
+    // Re-read IndexedDB inside the field lock, not from a stale render.
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) throw new Error('Periode aksi belum tersedia.');
+    const [entries, visits, skips, corrections] = await Promise.all([
+      storage.entries(account), storage.visits(account), storage.skips(account), storage.corrections(account),
+    ]);
+    const pending = pendingCloseCount(period, entries, visits, skips, corrections);
+    if (pending) throw new Error(`${pending} catatan dalam cakupan penutupan belum dikonfirmasi. Sinkronkan atau tinjau dulu.`);
+    const [year, month] = period.split('-');
+    return reconcileWrite(async () => {
+      const result = await authenticated<{ period: string; skipped_count: number; expired_closed_count: number }>(
+        'periods/complete?' + new URLSearchParams({ year, month }), account, {});
+      return result?.period === period && Number.isInteger(result.skipped_count) && result.skipped_count >= 0
+        && Number.isInteger(result.expired_closed_count) && result.expired_closed_count >= 0;
+    }, async () => {
+      for (let page = 1, pages = 1; page <= pages; page++) {
+        const data = await readTasks(account, new URLSearchParams({ status: 'ACTIVE', all: 'true', page: String(page), limit: '100' }));
+        pages = data?.pagination?.total_pages;
+        if (!Array.isArray(data?.items) || !Number.isInteger(pages) || pages < 0
+          || data.items.some(item => item.status !== 'ACTIVE' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(item.period)
+            || item.period <= period)) return false;
+      }
+      return true;
+    });
   },
 
   async history(account: string, page: number) {
@@ -260,7 +383,10 @@ export const api = {
       if (!entry) continue;
       try {
         const ack = await authenticated<{ id: string; sync_status: string; offline_id?: string }>(
-          'collections', account, toBatchItem(entry));
+          'collections', account, {
+            ...toBatchItem(entry),
+            ...(entry.assignment_updated_at ? { assignment_updated_at: entry.assignment_updated_at } : { replay_only: true }),
+          });
         if (!ack?.id || (ack.sync_status !== 'COMPLETED'
           && !(ack.sync_status === 'ALREADY_SYNCED' && ack.offline_id === entry.offline_id))) {
           throw new Error('Konfirmasi kunjungan isi belum cocok. Catatan tetap tersimpan.');
@@ -283,6 +409,7 @@ export const api = {
           'cans/' + encodeURIComponent(entry.can_id) + '/visits', account, {
             assignment_id: entry.assignment_id, offline_id: entry.offline_id,
             visited_at: entry.visited_at, outcome: entry.outcome,
+            ...(entry.assignment_updated_at ? { assignment_updated_at: entry.assignment_updated_at } : { replay_only: true }),
           });
         if (!ack?.id || ack.offline_id !== entry.offline_id) {
           throw new Error('Konfirmasi kunjungan belum cocok. Catatan tetap tersimpan.');
@@ -316,6 +443,16 @@ export const api = {
       if (entry.protocol_version !== 1 || entry.state !== 'queued'
         || (target && (target.kind !== 'skip' || target.id !== entry.operation_id))) continue;
       try {
+        const state = await fieldState(account, entry.assignment_id);
+        if (state?.id !== entry.assignment_id || !state.updated_at) throw new Error('Status tugas belum dapat diperiksa.');
+        if (state.status === 'UNCOLLECTED' && state.skip_operation_id === entry.operation_id) {
+          await storage.finishSkip(entry, 'synced');
+          continue;
+        }
+        if (state.status !== 'ACTIVE' || state.updated_at !== entry.assignment_updated_at) {
+          await storage.finishSkip(entry, 'review', 'Status atau revisi tugas berubah. Catatan lama tidak dikirim ulang.');
+          continue;
+        }
         const ack = await authenticated<{ id: string; status: string; reason_code: string; operation_id: string }>(
           'assignments/' + encodeURIComponent(entry.assignment_id) + '/skip', account, {
             operation_id: entry.operation_id, assignment_updated_at: entry.assignment_updated_at,

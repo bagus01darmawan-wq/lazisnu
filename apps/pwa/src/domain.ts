@@ -93,6 +93,7 @@ export interface CollectionEntry {
   owner_name: string;
   state: 'queued' | 'review' | 'synced';
   visit_outcome?: 'ISI';
+  assignment_updated_at?: string;
   payload_version?: 2;
   attempted?: boolean;
   server_id?: string;
@@ -109,6 +110,8 @@ export interface VisitEntry {
   period: string;
   outcome: VisitOutcome;
   protocol_version?: 1;
+  assignment_updated_at?: string;
+  archived?: true;
   state: CollectionEntry['state'];
   error?: string;
 }
@@ -134,6 +137,32 @@ export type SyncTarget = { kind: 'collection' | 'visit' | 'correction' | 'skip';
 export function skipBlocksTask(entry: SkipEntry, task: Pick<Task, 'id' | 'updated_at'>): boolean {
   return entry.assignment_id === task.id && (entry.state !== 'synced' || !task.updated_at
     || entry.assignment_updated_at === task.updated_at);
+}
+
+export interface UncollectedHistoryItem {
+  id: string;
+  owner_name: string;
+  period: string;
+  updated_at: string;
+  skip_reason_code?: SkipReason | null;
+  skip_operation_id?: string | null;
+  reopenable: boolean;
+}
+
+export function pendingCloseCount(period: string, entries: CollectionEntry[], visits: VisitEntry[],
+  skips: SkipEntry[], corrections: CorrectionEntry[]): number {
+  const inScope = (entryPeriod?: string) => !entryPeriod || !/^\d{4}-(0[1-9]|1[0-2])$/.test(entryPeriod) || entryPeriod <= period;
+  return [...entries, ...visits, ...skips].filter(item => item.state !== 'synced' && inScope(item.period)).length
+    + corrections.filter(item => item.state !== 'synced' && inScope(item.source.period)).length;
+}
+
+export function mergeFieldHistory<T extends { id: string }, L>(official: T[], local: L[],
+  officialIdentity: (item: T) => string | null | undefined, localIdentity: (item: L) => string) {
+  const confirmed = new Set(official.map(officialIdentity).filter(Boolean));
+  return [
+    ...[...new Map(official.map(item => [item.id, item])).values()].map(item => ({ item, official: true as const })),
+    ...local.filter(item => !confirmed.has(localIdentity(item))).map(item => ({ item, official: false as const })),
+  ];
 }
 
 export interface VisitHistoryItem {
