@@ -422,6 +422,7 @@ test('akses lokal, origin, CSRF, cookie dan isolasi token layanan diberlakukan',
   const raw = await call(app, 'POST', '/api/login', { body: { username: 'admin-test', password: initPass } });
   assert.match(raw.headers['set-cookie'], /HttpOnly/); assert.match(raw.headers['set-cookie'], /SameSite=Strict/);
   assert.match(raw.headers['content-security-policy'], /frame-ancestors 'none'/);
+  assert.match(raw.headers['content-security-policy'], /(?:^|;\s*)img-src 'self'(?:;|$)/);
   assert.equal(raw.headers['cache-control'], 'no-store');
   assert.equal(raw.headers['referrer-policy'], 'same-origin');
   assert.equal(raw.body.includes(initPass), false);

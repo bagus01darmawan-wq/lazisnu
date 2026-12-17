@@ -469,3 +469,126 @@ describe('integrasi koreksi offline dengan store riwayat', () => {
     expect(afterDequeue.find(c => c.id === 'server-1')?.pending_correction).toBeUndefined();
   });
 });
+
+describe('koreksi visit historis (target_kind visit)', () => {
+  beforeEach(() => {
+    mmkvMock.__resetMock();
+    initializeOfflineStorage('test-corrections-visit-key');
+    getOfflineStorage().clearAll();
+    jest.clearAllMocks();
+  });
+
+  it('flush mengirim koreksi visit lewat correctVisitKosong dengan operation_id stabil', async () => {
+    (NetInfo.fetch as jest.Mock).mockResolvedValue({isConnected: true, isInternetReachable: true});
+    correctionQueue.enqueue({
+      correction_id: 'visit-correction-op-1',
+      target_kind: 'visit',
+      visit_id: 'visit-1',
+      collection_id: 'visit-1',
+      nominal_lama: 0,
+      nominal_baru: 120000,
+      alasan_resubmit: 'nominal hasil kosong tertukar',
+    });
+    const visitSpy = jest.spyOn(collectionService, 'correctVisitKosong').mockResolvedValue({
+      success: true,
+      data: {id: 'coll-1', submit_sequence: 2, message: 'ok'},
+    } as any);
+
+    await syncService.flushCorrections();
+
+    expect(visitSpy).toHaveBeenCalledTimes(1);
+    expect(visitSpy).toHaveBeenCalledWith('visit-1', {
+      nominal: 120000,
+      alasan_resubmit: 'nominal hasil kosong tertukar',
+      operation_id: 'visit-correction-op-1',
+    });
+    expect(correctionQueue.getQueueCount()).toBe(0);
+  });
+
+  it('collapse per visit: entri koreksi visit kedua menimpa yang pertama', () => {
+    correctionQueue.enqueue({
+      correction_id: 'op-visit-1',
+      target_kind: 'visit',
+      visit_id: 'visit-1',
+      collection_id: 'visit-1',
+      nominal_lama: 0,
+      nominal_baru: 100000,
+      alasan_resubmit: 'koreksi pertama yang cukup panjang',
+    });
+    const second = correctionQueue.enqueue({
+      correction_id: 'op-visit-2',
+      target_kind: 'visit',
+      visit_id: 'visit-1',
+      collection_id: 'visit-1',
+      nominal_lama: 0,
+      nominal_baru: 200000,
+      alasan_resubmit: 'koreksi kedua yang cukup panjang',
+    });
+
+    expect(second.collapsed).toBe(true);
+    const latest = correctionQueue.getLatestByVisitId('visit-1');
+    expect(latest?.nominal_baru).toBe(200000);
+    expect(latest?.correction_id).toBe('op-visit-2');
+    // Target koleksi dan target visit dipisah — tidak saling menimpa.
+    correctionQueue.enqueue(makeCorrection('server-1'));
+    expect(correctionQueue.getLatestByVisitId('visit-1')?.nominal_baru).toBe(200000);
+  });
+
+  it('submitVisitCorrection: offline menahan niat, online mengirim dengan id yang sama', async () => {
+    (NetInfo.fetch as jest.Mock).mockResolvedValue({
+      isConnected: false,
+      isInternetReachable: false,
+    });
+
+    const offlineResult = await useCollectionsStore
+      .getState()
+      .submitVisitCorrection('visit-offline-1', {
+        nominal: 60000,
+        alasan_resubmit: 'nominal tertukar pada kunjungan ini',
+      });
+
+    expect(offlineResult).toEqual({success: true, queued: true});
+    const pending = correctionQueue.getLatestByVisitId('visit-offline-1');
+    expect(pending).toBeTruthy();
+    const pendingId = pending?.correction_id;
+
+    // Perangkat boleh online kembali; niat yang sama dikirim dengan id sama.
+    (NetInfo.fetch as jest.Mock).mockResolvedValue({isConnected: true, isInternetReachable: true});
+    const visitSpy = jest.spyOn(collectionService, 'correctVisitKosong').mockResolvedValue({
+      success: true,
+      data: {id: 'coll-9', submit_sequence: 2, message: 'ok'},
+    } as any);
+
+    const onlineResult = await useCollectionsStore
+      .getState()
+      .submitVisitCorrection('visit-offline-1', {
+        nominal: 60000,
+        alasan_resubmit: 'nominal tertukar pada kunjungan ini',
+      });
+
+    expect(onlineResult.success).toBe(true);
+    expect(onlineResult.queued).toBeFalsy();
+    expect(visitSpy).toHaveBeenCalledWith(
+      'visit-offline-1',
+      expect.objectContaining({
+        operation_id: pendingId,
+      }),
+    );
+    expect(correctionQueue.getLatestByVisitId('visit-offline-1')).toBeUndefined();
+  });
+
+  it('menolak nominal di atas Rp10.000.000 dengan pesan batas seragam', async () => {
+    (NetInfo.fetch as jest.Mock).mockResolvedValue({isConnected: true, isInternetReachable: true});
+
+    const result = await useCollectionsStore.getState().submitVisitCorrection('visit-x', {
+      nominal: 10000001,
+      alasan_resubmit: 'nominal terlalu besar, koreksi ini',
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBe(
+      'Maksimal nominal per penjemputan adalah Rp10.000.000. Hubungi admin untuk penjemputan khusus.',
+    );
+    expect(correctionQueue.getQueueCount()).toBe(0);
+  });
+});

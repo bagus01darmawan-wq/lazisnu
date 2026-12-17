@@ -1,8 +1,7 @@
 import { db } from '../config/database';
 import * as schema from '../database/schema';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { JWTPayload } from '../middleware/auth';
-import { ASSIGNABLE_CONDITIONS } from './conditionRules';
 
 /**
  * Ringkasan per wilayah untuk layer kartu (halaman Cans & Assignments).
@@ -46,20 +45,15 @@ export interface RegionSummary {
    */
   assignmentTotal: number;
   /**
-   * Kaleng yang benar-benar bisa menerima tugas (aktif + kondisi
-   * AKTIF/RUSAK/HILANG). Angka ini yang harus dipakai halaman Kelola supaya
-   * sama dengan hasil `bulk-branch`.
+   * Kaleng yang bisa menerima tugas: Aktif + Masa jeda (masih dilacak), semua
+   * kondisi fisik. Hanya Nonaktif/DIKEMBALIKAN yang dikecualikan.
    */
   assignableCans: number;
-  /** Kaleng assignable yang sudah punya penugasan pada periode ini. */
+  /** Kaleng taskable yang sudah punya penugasan pada periode ini. */
   assignedAssignableCans: number;
-  /** Kaleng assignable yang belum punya penugasan pada periode ini. */
+  /** Kaleng taskable yang belum punya penugasan pada periode ini. */
   unassignedAssignableCans: number;
-  /** Kaleng NON_AKTIF yang memenuhi syarat tugas VISIT. */
-  visitableCans: number;
-  /** Kaleng visitable dengan tugas VISIT pada periode ini. */
-  assignedVisitableCans: number;
-  /** Kaleng NON_AKTIF + DIKEMBALIKAN yang tidak ikut penugasan. */
+  /** Kaleng Nonaktif (fisik sudah dikembalikan) yang tidak ikut penugasan. */
   nonAssignableCans: number;
   breakdown: Record<string, number>;
   nonActive: number;
@@ -162,8 +156,6 @@ function emptyRegion(over: Partial<RegionSummary>): RegionSummary {
     assignableCans: 0,
     assignedAssignableCans: 0,
     unassignedAssignableCans: 0,
-    visitableCans: 0,
-    assignedVisitableCans: 0,
     nonAssignableCans: 0,
     breakdown: emptyBreakdown(),
     nonActive: 0,
@@ -193,18 +185,13 @@ async function aggregate(
   period: { year: number; month: number } | null
 ) {
   const regionFilter = inArray(schema.cans[regionColumn], regionIds);
-  const assignableFilter = sql`${schema.cans.isActive} = true AND ${schema.cans.condition} IN (${sql.join(
-    ASSIGNABLE_CONDITIONS.map((condition) => sql`${condition}`),
-    sql`, `
-  )})`;
-  const visitableFilter = sql`${schema.cans.isActive} = true AND ${schema.cans.condition} = 'NON_AKTIF'`;
+  const assignableFilter = sql`${schema.cans.isActive} = true AND ${schema.cans.condition} <> 'DIKEMBALIKAN'`;
 
   const canRows = await db
     .select({
       regionId: schema.cans[regionColumn],
       total: sql<number>`count(*)`,
       assignable: sql<number>`count(*) FILTER (WHERE ${assignableFilter})`,
-      visitable: sql<number>`count(*) FILTER (WHERE ${visitableFilter})`,
       aktif: sql<number>`count(*) FILTER (WHERE ${schema.cans.condition} = 'AKTIF')`,
       rusak: sql<number>`count(*) FILTER (WHERE ${schema.cans.condition} = 'RUSAK')`,
       hilang: sql<number>`count(*) FILTER (WHERE ${schema.cans.condition} = 'HILANG')`,
@@ -215,9 +202,9 @@ async function aggregate(
     .where(regionFilter)
     .groupBy(schema.cans[regionColumn]);
 
-  // Agregat PICKUP dan VISIT dipisah dengan FILTER agar cakupan gabungan
-  // bisa dihitung tanpa mengubah metrik pickup pada halaman Penugasan.
-  const assignmentConds: any[] = [regionFilter];
+  // Satu tugas logis per kaleng/periode. Baris REASSIGNED adalah jejak
+  // transfer, bukan target tambahan.
+  const assignmentConds: any[] = [regionFilter, ne(schema.assignments.status, 'REASSIGNED')];
   if (period) {
     assignmentConds.push(eq(schema.assignments.periodYear, period.year));
     assignmentConds.push(eq(schema.assignments.periodMonth, period.month));
@@ -225,13 +212,10 @@ async function aggregate(
   const assignmentRows = await db
     .select({
       regionId: schema.cans[regionColumn],
-      // `assignmentTotal` tetap menghitung baris PICKUP untuk konsumen lama;
-      // cakupan tiap jenis memakai kaleng unik agar tidak terhitung ganda.
-      assignmentTotal: sql<number>`count(*) FILTER (WHERE ${schema.assignments.kind} = 'PICKUP')`,
-      assignedAssignable: sql<number>`count(DISTINCT ${schema.cans.id}) FILTER (WHERE ${schema.assignments.kind} = 'PICKUP' AND ${assignableFilter})`,
-      assignedVisitable: sql<number>`count(DISTINCT ${schema.cans.id}) FILTER (WHERE ${schema.assignments.kind} = 'VISIT' AND ${visitableFilter})`,
-      completed: sql<number>`count(*) FILTER (WHERE ${schema.assignments.kind} = 'PICKUP' AND ${schema.assignments.status} = 'COMPLETED')`,
-      uncollected: sql<number>`count(*) FILTER (WHERE ${schema.assignments.kind} = 'PICKUP' AND ${schema.assignments.status} = 'UNCOLLECTED')`,
+      assignmentTotal: sql<number>`count(DISTINCT ${schema.cans.id})`,
+      assignedAssignable: sql<number>`count(DISTINCT ${schema.cans.id}) FILTER (WHERE ${assignableFilter})`,
+      completed: sql<number>`count(*) FILTER (WHERE ${schema.assignments.status} = 'COMPLETED')`,
+      uncollected: sql<number>`count(*) FILTER (WHERE ${schema.assignments.status} = 'UNCOLLECTED')`,
     })
     .from(schema.assignments)
     .innerJoin(schema.cans, eq(schema.cans.id, schema.assignments.canId))
@@ -319,11 +303,6 @@ async function buildBranchCards(
         a ? Number(a.assignedAssignable) : 0,
         assignableCans
       );
-      const visitableCans = c ? Number(c.visitable) : 0;
-      const assignedVisitableCans = Math.min(
-        a ? Number(a.assignedVisitable) : 0,
-        visitableCans
-      );
       const completed = a ? Number(a.completed) : 0;
       return emptyRegion({
         kind: 'branch',
@@ -338,8 +317,6 @@ async function buildBranchCards(
         assignableCans,
         assignedAssignableCans,
         unassignedAssignableCans: Math.max(assignableCans - assignedAssignableCans, 0),
-        visitableCans,
-        assignedVisitableCans,
         nonAssignableCans: Math.max(total - assignableCans, 0),
         breakdown,
         nonActive: breakdown.NON_AKTIF,
@@ -424,11 +401,6 @@ async function buildDukuhCards(
       a ? Number(a.assignedAssignable) : 0,
       assignableCans
     );
-    const visitableCans = c ? Number(c.visitable) : 0;
-    const assignedVisitableCans = Math.min(
-      a ? Number(a.assignedVisitable) : 0,
-      visitableCans
-    );
     return emptyRegion({
       kind: 'dukuh',
       isFallback: false,
@@ -442,8 +414,6 @@ async function buildDukuhCards(
       assignableCans,
       assignedAssignableCans,
       unassignedAssignableCans: Math.max(assignableCans - assignedAssignableCans, 0),
-      visitableCans,
-      assignedVisitableCans,
       nonAssignableCans: Math.max(total - assignableCans, 0),
       breakdown,
       nonActive: breakdown.NON_AKTIF,

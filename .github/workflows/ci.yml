@@ -10,8 +10,8 @@ name: CI
 #    melewati fail-closed R2 dan menggandakan deploy.
 #  - Deploy production otomatis pada push ke `main` (merge dari staging) DAN
 #    manual via workflow_dispatch pada ref `refs/tags/v*` (jalur rilis lama).
-#  - Deploy staging otomatis pada push ke branch `staging` (dapur/develop).
-#    Model dua jalur: `staging` = dapur (kerja harian, deploy ke env staging),
+#  - Deploy staging hanya manual via workflow_dispatch pada ref `staging`.
+#    Model dua jalur: `staging` = dapur (CI otomatis, deploy ke VM manual),
 #    `main` = produksi (hanya menerima merge PR dari staging yang sudah dicek).
 #  - Secrets yang dipakai: VM_HOST, VM_USER, VM_SSH_KEY (GITHUB_TOKEN bawaan).
 #  - Deploy bergantung pada scripts/deploy-blue-green.sh di dalam repo.
@@ -654,7 +654,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Login ke GHCR
-        uses: docker/login-action@v4.7.0
+        uses: docker/login-action@v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -812,7 +812,7 @@ jobs:
             docker image prune -af >/dev/null 2>&1 || true
             docker builder prune -f >/dev/null 2>&1 || true
 
-  # ─── Deploy STAGING (dapur) — push ke branch `staging` ───────────────────
+  # ─── Deploy STAGING (dapur) — manual pada branch `staging` ───────────────
   deploy-staging:
     name: Deploy staging
     needs: [changes, verify, test-backend, test-mobile, test-web, build-image]
@@ -820,10 +820,7 @@ jobs:
       always() && !cancelled() &&
       needs.build-image.result == 'success' &&
       github.ref == 'refs/heads/staging' &&
-      (github.event_name == 'workflow_dispatch' ||
-       needs.changes.outputs.backend == 'true' ||
-       needs.changes.outputs.web    == 'true' ||
-       needs.changes.outputs.infra  == 'true')
+      github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: staging
@@ -835,8 +832,8 @@ jobs:
       GHCR_USER: ${{ github.actor }}
       GHCR_REPO: ${{ github.repository }}
       GIT_REF: ${{ github.ref_name }}
-      # Escape hatch dari input workflow_dispatch — di push biasa keduanya
-      # selalu 'false'. Lihat rencana §A.2/§B.2 di docs/ci/.
+      # Escape hatch opsional untuk dispatch manual, default 'false'.
+      # Lihat rencana §A.2/§B.2 di docs/ci/.
       SKIP_DB_MIGRATE: ${{ inputs.skip_db_migrate || 'false' }}
       SKIP_AUTH_PROBE: ${{ inputs.skip_auth_probe || 'false' }}
       VM_HOST: ${{ secrets.VM_HOST }}

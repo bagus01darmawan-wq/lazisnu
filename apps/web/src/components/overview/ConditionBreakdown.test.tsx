@@ -184,7 +184,7 @@ describe('ConditionBreakdown — rekap perubahan per periode tugas', () => {
     render(<ConditionBreakdown changes={changes()} />);
 
     expect(
-      screen.getByRole('img', { name: 'Status Kaleng: Aktif 2, Nonaktif 1, Dikembalikan 1' }),
+      screen.getByRole('img', { name: 'Status Kaleng: Aktif 2, Masa jeda 1, Nonaktif 1' }),
     ).toBeTruthy();
     expect(
       screen.getByRole('img', { name: 'Kondisi Kaleng: Baik 2, Rusak 1, Hilang 1' }),

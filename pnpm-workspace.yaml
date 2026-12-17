@@ -21,6 +21,8 @@ onlyBuiltDependencies:
 # Overrides dipindah dari package.json field "pnpm" (diabaikan sejak pnpm 10,
 # dihapus di pnpm 11). Di sini pin diterapkan aktif oleh pnpm 10+.
 overrides:
+  'semver@>=6.0.0 <6.3.2': 6.3.2 # GHSA-rfgr-cjwv-66j6 — pertahankan major 6
+  'semver@>=7.0.0 <7.8.6': 7.8.6 # GHSA-rfgr-cjwv-66j6 — pertahankan major 7
   '@babel/core@7.29.0': 7.29.7 # <=7.29.0 (GHSA-4x5r-pxfx-6jf8) — via mobile; 7.29.7 di tree aman
   '@babel/plugin-transform-modules-systemjs': 7.29.7
   '@esbuild-kit/core-utils>esbuild': 0.25.12 # GHSA-67mh-4wv8-2f99 — loader TypeScript drizzle-kit
@@ -85,7 +87,7 @@ overrides:
   'terser@>=5.0.0 <5.51.3': 5.51.3 # GHSA-6jpm-p5cq-9q44 — Metro
   'tmp': 0.2.7 # <0.2.7 (GHSA-7c78-jf6q-g5cm) — 0.2.5/0.2.6 di tree rentan
   'uuid@11': 11.1.1 # <11.1.1 (GHSA-xxxx) — via firebase-admin; uuid 7/8/9 di tree TETAP
-  'vite@>=7.0.0 <=7.3.6': 7.3.7 # GHSA-698v-4r3x-3vcv (moderate) — via vitest (test web); launch-editor escapeCmdArgs Windows
+  'vite@>=7.0.0 <7.3.8': 7.3.8 # GHSA-p4f5-76q4-ffq7 dan GHSA-698v-4r3x-3vcv — via Vitest (test web)
   # '@types/react': 18.2.79 — dilepas: override global ini memaksa apps/web
   # (React 19) memakai tipe React 18.2.79, penyebab 3 error typecheck web.
   # web kini scoped sendiri di bawah (@types/react ^19.3.0); apps/mobile

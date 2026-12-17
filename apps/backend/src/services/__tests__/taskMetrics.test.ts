@@ -102,6 +102,8 @@ describe('computeTaskMetrics — kontrak dasar-perbaikan-metrik §7', () => {
     expect(m).toEqual({
       task_active: 0,
       task_completed: 0,
+      task_returned_admin: 0,
+      task_returned_officer: 0,
       task_uncollected: 0,
       task_reassigned: 0,
       task_closed: 0,
@@ -114,6 +116,30 @@ describe('computeTaskMetrics — kontrak dasar-perbaikan-metrik §7', () => {
     const m = computeTaskMetrics([{ status: 'ACTIVE', count: null }]);
     expect(m.task_active).toBe(0);
     expect(m.task_total).toBe(0);
+  });
+
+  it('penutupan oleh admin tidak dihitung sebagai keberhasilan petugas', () => {
+    const m = computeTaskMetrics([
+      { status: 'ACTIVE', count: '2' },
+      { status: 'COMPLETED', count: '5' },
+      { status: 'UNCOLLECTED', count: '1' },
+    ], 3);
+    expect(m.task_completed).toBe(2);
+    expect(m.task_returned_admin).toBe(3);
+    expect(m.task_closed).toBe(6);
+    expect(m.task_total).toBe(8);
+  });
+
+  it('penutupan oleh petugas dikeluarkan dari keberhasilan, tetap menutup target', () => {
+    const m = computeTaskMetrics([
+      { status: 'ACTIVE', count: '1' },
+      { status: 'COMPLETED', count: '4' },
+    ], 1, 2);
+    expect(m.task_completed).toBe(1);
+    expect(m.task_returned_admin).toBe(1);
+    expect(m.task_returned_officer).toBe(2);
+    expect(m.task_closed).toBe(4);
+    expect(m.task_total).toBe(5);
   });
 
   it('TOTAL_STATUSES sesuai enum skema setelah POSTPONED dihapus', () => {

@@ -15,6 +15,10 @@ import NetInfo from '@react-native-community/netinfo';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import LinearGradient from 'react-native-linear-gradient';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+import {
+  MAX_OFFICER_CORRECTION_NOMINAL,
+  OFFICER_CORRECTION_NOMINAL_MESSAGE,
+} from '@lazisnu/shared-types';
 import type {Collection} from '@lazisnu/shared-types';
 import type {CanVisitHistoryItem, Task} from '@lazisnu/shared-types';
 import {collectionService, tasksService} from '../services/api';
@@ -49,6 +53,7 @@ type HistoryFilter = 'terjemput' | 'tidak' | 'kunjungan';
 type VisitDisplayItem = {
   id: string;
   offline_id?: string | null;
+  assignment_id?: string | null;
   can_id: string;
   qr_code: string;
   owner_name: string;
@@ -66,6 +71,7 @@ function mapQueuedVisit(action: QueuedVisitAction, failed: boolean): VisitDispla
   const needsReview = failed || !action.period || !action.assignment_id;
   return {
     id: action.offline_id,
+    assignment_id: action.assignment_id ?? null,
     can_id: action.can_id,
     qr_code: action.qr_code || 'QR tidak tersedia',
     owner_name: action.owner_name || 'Nama tidak tersedia',
@@ -95,11 +101,11 @@ const getVisitOutcomeLabel = (outcome: CanVisitHistoryItem['outcome']): string =
     case 'DIKEMBALIKAN':
       return 'Dikembalikan';
     case 'TIDAK_DIKUNJUNGI':
-      return 'Tidak berhasil dikunjungi';
+      return 'Tidak Dikunjungi';
     case 'ISI':
       return 'Pengambilan tersimpan';
   }
-  return 'Kunjungan selesai';
+  return 'Tindakan selesai';
 };
 
 const getVisitOutcomeStyle = (outcome: CanVisitHistoryItem['outcome']) => {
@@ -115,9 +121,6 @@ const getVisitOutcomeStyle = (outcome: CanVisitHistoryItem['outcome']) => {
   }
   return styles.visitOutcomeCollected;
 };
-
-export const updatePendingCollectionNominal = (offlineId: string, nominal: number): boolean =>
-  useCollectionsStore.getState().updatePendingNominal(offlineId, nominal);
 
 const HistoryScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
@@ -177,6 +180,9 @@ const HistoryScreen: React.FC = () => {
   const [uncollectedCount, setUncollectedCount] = useState(0);
   const [correction, setCorrection] = useState<HistoryCorrectionData | null>(null);
   const [reason, setReason] = useState('');
+  const [visitCorrection, setVisitCorrection] = useState<VisitDisplayItem | null>(null);
+  const [visitCorrectionNominal, setVisitCorrectionNominal] = useState('');
+  const [visitCorrectionReason, setVisitCorrectionReason] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [failureItem, setFailureItem] = useState<Collection | null>(null);
   const [selectedCollection, setSelectedCollection] = useState<Collection | null>(null);
@@ -237,17 +243,16 @@ const HistoryScreen: React.FC = () => {
         const composed = composeUncollectedOffline(uncollectedRef.current, actionQueue.getQueue(), {
           displayPeriod: displayKey ?? undefined,
         });
-        const pickupTasks = composed.filter(task => task.kind !== 'VISIT' && !task.is_visit_task);
-        setUncollected(pickupTasks);
-        setUncollectedCount(pickupTasks.length);
+        setUncollected(composed);
+        setUncollectedCount(composed.length);
         return;
       }
       const res = await tasksService.getTasks({
         status: 'UNCOLLECTED',
-        kind: 'PICKUP',
         page: 1,
         limit: 50,
-        ...(displayYear && displayMonth ? {year: displayYear, month: displayMonth} : {}),
+        ...(displayYear ? {year: displayYear} : {}),
+        ...(displayMonth ? {month: displayMonth} : {}),
       });
       if (res.success && res.data) {
         setUncollected(res.data.tasks || []);
@@ -431,22 +436,35 @@ const HistoryScreen: React.FC = () => {
       return;
     }
 
-    // PENDING items: koreksi lokal di offlineQueue (belum ada di server)
+    // PENDING items: koreksi lokal di offlineQueue bila belum pernah dibekukan;
+    // bila payload sudah (mungkin) terkirim, simpan niat koreksi persisten.
     if (correction.isPending) {
-      const updated = updatePendingCollectionNominal(correction.id, nominal);
-      if (!updated) {
+      const trimmedReason = reason.trim();
+      if (trimmedReason.length < 5) {
+        Alert.alert('Alasan Terlalu Singkat', 'Jelaskan alasan koreksi minimal 5 karakter.');
+        return;
+      }
+      const intentStatus = useCollectionsStore
+        .getState()
+        .requestPendingCorrection(correction.id, nominal, trimmedReason);
+      if (intentStatus === 'updated' || intentStatus === 'queued') {
+        useTasksStore.getState().adjustCompletedNominal(nominal - correction.originalNominal);
+        setCorrection(null);
+        setReason('');
+        await fetchCollections();
+        Alert.alert(
+          'Koreksi Tersimpan',
+          intentStatus === 'queued'
+            ? 'Niat koreksi tersimpan. Berlaku begitu server mengonfirmasi identitas hasil (nominal server = versi asal).'
+            : 'Nominal diperbarui. Data akan dikirim saat koneksi tersedia.',
+        );
+        return;
+      }
+      if (intentStatus === 'not-found') {
         Alert.alert('Koreksi Gagal', 'Item tidak ditemukan di antrean.');
         return;
       }
-      useTasksStore.getState().adjustCompletedNominal(nominal - correction.originalNominal);
-      setCorrection(null);
-      setReason('');
-      // Refresh UI dari queue MMKV yang sudah diperbarui.
-      await fetchCollections();
-      Alert.alert(
-        'Koreksi Tersimpan',
-        'Nominal diperbarui. Data akan dikirim saat koneksi tersedia.',
-      );
+      Alert.alert('Koreksi Gagal', 'Nominal tidak valid atau melebihi Rp10.000.000.');
       return;
     }
 
@@ -513,6 +531,59 @@ const HistoryScreen: React.FC = () => {
     [openFailureDetail],
   );
 
+  const submitVisitCorrection = async () => {
+    if (!visitCorrection || isSubmitting) return;
+    const digits = visitCorrectionNominal.replace(/\D/g, '');
+    const nominal = Number(digits);
+    if (
+      !digits ||
+      !Number.isSafeInteger(nominal) ||
+      nominal < 1 ||
+      nominal > MAX_OFFICER_CORRECTION_NOMINAL
+    ) {
+      Alert.alert(
+        'Nominal Tidak Valid',
+        nominal > MAX_OFFICER_CORRECTION_NOMINAL
+          ? OFFICER_CORRECTION_NOMINAL_MESSAGE
+          : 'Masukkan nominal koreksi yang benar.',
+      );
+      return;
+    }
+    if (visitCorrectionReason.trim().length < 5) {
+      Alert.alert('Alasan Terlalu Singkat', 'Jelaskan alasan koreksi minimal 5 karakter.');
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      // Niat koreksi disimpan persisten di antrean — restart/ACK hilang
+      // tidak menghilangkannya; syncService memkirim saat online.
+      const response = await useCollectionsStore
+        .getState()
+        .submitVisitCorrection(visitCorrection.id, {
+          nominal,
+          alasan_resubmit: visitCorrectionReason.trim(),
+        });
+      if (!response.success) {
+        Alert.alert('Koreksi Gagal', response.error || 'Data belum dapat dikoreksi.');
+        return;
+      }
+      setVisitCorrection(null);
+      setVisitCorrectionNominal('');
+      setVisitCorrectionReason('');
+      await Promise.all([fetchVisits(), fetchCollections()]);
+      Alert.alert(
+        'Koreksi Tersimpan',
+        response.queued
+          ? 'Niat koreksi tersimpan. Berlaku begitu koneksi tersedia dan server mengonfirmasi.'
+          : 'Hasil Kosong historis telah dikoreksi menjadi Berisi.',
+      );
+    } catch {
+      Alert.alert('Koreksi Gagal', 'Terjadi kesalahan saat mengirim koreksi.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const renderVisitItem = useCallback(({item}: {item: VisitDisplayItem}) => {
     const visitedDate = new Date(item.visited_at).toLocaleDateString('id-ID', {
       day: 'numeric',
@@ -534,7 +605,7 @@ const HistoryScreen: React.FC = () => {
           <Text style={styles.visitDescription} numberOfLines={1}>
             {item.localStatus
               ? `Periode ${item.period || 'tidak tersedia'} · ${item.localStatus}`
-              : `Kaleng non-aktif · ${item.purpose ? VISIT_PURPOSE_LABELS[item.purpose] : 'Kunjungan'}`}
+              : `Masa jeda · ${item.purpose ? VISIT_PURPOSE_LABELS[item.purpose] : 'Tindakan'}`}
           </Text>
           {item.error_message ? (
             <Text style={styles.visitDescription} numberOfLines={2}>
@@ -547,6 +618,20 @@ const HistoryScreen: React.FC = () => {
               {item.localStatus || (item.outcome === 'ISI' ? 'Nominal tercatat' : 'Tanpa nominal')}
             </Text>
           </View>
+          {item.outcome === 'KOSONG' && item.assignment_id && !item.localStatus ? (
+            <TouchableOpacity
+              accessibilityRole={'button'}
+              accessibilityLabel={'Koreksi hasil Kosong historis'}
+              onPress={() => {
+                setVisitCorrection(item);
+                setVisitCorrectionNominal('');
+                setVisitCorrectionReason('');
+              }}
+              style={styles.visitCorrectionButton}>
+              <Icon name={'pencil-outline'} size={16} color={Colors.brand.deepGreen} />
+              <Text style={styles.visitCorrectionText}>Koreksi ke Berisi</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
       </View>
     );
@@ -565,6 +650,31 @@ const HistoryScreen: React.FC = () => {
       onReasonChange={setReason}
       onClose={closeCorrection}
       onSubmit={submitCorrection}
+    />
+  );
+
+  const visitCorrectionModal = (
+    <HistoryCorrectionModal
+      correction={
+        visitCorrection
+          ? {
+              id: visitCorrection.id,
+              nominal: visitCorrectionNominal,
+              originalNominal: 0,
+              isPending: false,
+            }
+          : null
+      }
+      reason={visitCorrectionReason}
+      isSubmitting={isSubmitting}
+      onNominalChange={text => setVisitCorrectionNominal(text.replace(/\D/g, ''))}
+      onReasonChange={setVisitCorrectionReason}
+      onClose={() => {
+        setVisitCorrection(null);
+        setVisitCorrectionNominal('');
+        setVisitCorrectionReason('');
+      }}
+      onSubmit={submitVisitCorrection}
     />
   );
 
@@ -588,7 +698,7 @@ const HistoryScreen: React.FC = () => {
           {label: 'Dijemput', count: collectionCountThisPeriod, value: 'terjemput' as const},
           {label: 'Gagal', count: uncollectedCount, value: 'tidak' as const},
           {
-            label: 'Kunjungan',
+            label: 'Tindakan',
             count: visitsError ? '!' : (visitCountThisPeriod ?? (visitsLoading ? '…' : '—')),
             value: 'kunjungan' as const,
           },
@@ -621,11 +731,11 @@ const HistoryScreen: React.FC = () => {
   );
   const visitHeader = (
     <View style={styles.visitListHeader}>
-      <Text style={styles.visitListTitle}>Daftar kunjungan</Text>
+      <Text style={styles.visitListTitle}>Daftar tindakan</Text>
       <Text style={styles.visitListSubtitle}>
         {visitsLoadedForDisplayPeriod && visitCacheFetchedAt
           ? `Riwayat tersimpan · diperbarui ${new Date(visitCacheFetchedAt).toLocaleString('id-ID')} · ${visitCacheComplete ? 'lengkap' : 'belum lengkap'}`
-          : 'Catatan kunjungan tanpa penjemputan'}
+          : 'Catatan tindakan tanpa penjemputan'}
       </Text>
     </View>
   );
@@ -848,9 +958,10 @@ const HistoryScreen: React.FC = () => {
                       <View style={styles.emptyIcon}>
                         <Icon name="eye-check-outline" size={42} color={Colors.brand.deepGreen} />
                       </View>
-                      <Text style={styles.emptyTitle}>Belum ada kunjungan</Text>
+                      <Text style={styles.emptyTitle}>Belum ada tindakan</Text>
                       <Text style={styles.emptyText}>
-                        Catatan kunjungan non-penjemputan pada {periodLabel} akan muncul di sini.
+                        Catatan tindakan Dikembalikan atau Tidak Dikunjungi pada {periodLabel} akan
+                        muncul di sini.
                       </Text>
                     </View>
                   )}
@@ -893,6 +1004,7 @@ const HistoryScreen: React.FC = () => {
       />
 
       {correctionModal}
+      {visitCorrectionModal}
 
       <HistoryFailureModal
         failureItem={failureItem}
@@ -1108,6 +1220,19 @@ const styles = StyleSheet.create({
   },
   visitSub: {...Typography.caption, color: Colors.text.secondary},
   visitNoAmount: {...Typography.caption, color: Colors.status.warning, fontWeight: '600'},
+  visitCorrectionButton: {
+    marginTop: Spacing.sm,
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.xs,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.border.warm,
+    backgroundColor: Colors.surface.card,
+  },
+  visitCorrectionText: {...Typography.caption, color: Colors.brand.deepGreen, fontWeight: '700'},
   emptyContainer: {flex: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: 70},
   emptyIcon: {
     width: 84,

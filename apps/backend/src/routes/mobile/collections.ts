@@ -1,7 +1,7 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { db } from '../../config/database';
 import * as schema from '../../database/schema';
-import { eq, and, desc } from 'drizzle-orm';
+import { eq, and, desc, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { gatewayRequestId, sendWhatsAppNotification } from '../../services/whatsapp';
 import { cancelGatewayBranchJob } from '../../services/gatewayDeliveryStatus';
@@ -14,11 +14,14 @@ import { correctCollection } from '../../services/collectionCorrectionService';
 import {
   validateAssignmentForSubmit,
   submitCollection,
+  resubmitCollection,
   getLatestCollectionCondition,
   assertCollectedAtInWindow,
   hashCollectionOperationPayload,
   readCommittedCollection,
+  CollectionConfirmationError,
 } from '../../services/collectionSubmission';
+import { lockCanRow } from '../../services/canStateHistory';
 import { getPostgresError } from '../../utils/error-guards';
 import { evaluateEmptyStreakForCan } from '../../services/conditionProposalService';
 import { insertActivityLog } from '../../services/auditLogService';
@@ -30,6 +33,8 @@ type MobileHistoryCollection = {
   assignmentId: string;
   canId: string;
   nominal: string | number | bigint;
+  resultOutcome?: string;
+  physicalCondition?: string | null;
   collectedAt: Date;
   syncStatus: string;
   submitSequence?: number;
@@ -47,6 +52,54 @@ type MobileHistoryCollection = {
   assignment?: { periodYear: number; periodMonth: number } | null;
 };
 
+/**
+ * Pemenang benturan `offline_id` (dipakai saat dua request lolos pre-check dan
+ * hanya satu yang commit) dibandingkan lengkap sebelum dinyatakan
+ * ALREADY_SYNCED. Pelanggaran constraint unik apa pun sebelumnya dianggap
+ * "sudah tersinkron" — itu klaim yang salah: identitas tidak dibuktikan.
+ * Mengembalikan `null` bila perbandingan tidak dapat dibuktikan sama.
+ */
+async function compareReplayWinner(
+  body: {
+    assignment_id: string;
+    can_id: string;
+    nominal: number;
+    collected_at: string;
+    visit_outcome?: 'ISI';
+    offline_id?: string;
+  },
+  officerId: string,
+  offlinePayloadHash: string,
+): Promise<boolean> {
+  if (!body.offline_id) return false;
+  const winner = await db.query.collections.findFirst({
+    where: eq(schema.collections.offlineId, body.offline_id),
+  });
+  if (!winner) return false;
+  const identical =
+    winner.officerId === officerId &&
+    winner.assignmentId === body.assignment_id &&
+    winner.canId === body.can_id &&
+    Number(winner.nominal) === body.nominal &&
+    winner.offlinePayloadHash === offlinePayloadHash &&
+    winner.collectedAt.getTime() === new Date(body.collected_at).getTime();
+  if (!identical) return false;
+  if (body.visit_outcome === 'ISI') {
+    const winnerVisit = await db.query.canVisits.findFirst({
+      where: eq(schema.canVisits.offlineId, body.offline_id),
+    });
+    return Boolean(
+      winnerVisit &&
+        winnerVisit.canId === winner.canId &&
+        winnerVisit.officerId === winner.officerId &&
+        winnerVisit.assignmentId === winner.assignmentId &&
+        winnerVisit.outcome === 'ISI' &&
+        winnerVisit.visitedAt.getTime() === new Date(body.collected_at).getTime(),
+    );
+  }
+  return true;
+}
+
 export function toMobileHistoryItem(collection: MobileHistoryCollection) {
   return {
     id: collection.id,
@@ -61,6 +114,9 @@ export function toMobileHistoryItem(collection: MobileHistoryCollection) {
     rt: collection.can.rt ?? null,
     rw: collection.can.rw ?? null,
     nominal: Number(collection.nominal),
+    result_outcome:
+      collection.resultOutcome ?? (Number(collection.nominal) > 0 ? 'BERISI' : 'KOSONG'),
+    physical_condition: collection.physicalCondition ?? null,
     collected_at: collection.collectedAt,
     period: collection.assignment
       ? `${collection.assignment.periodYear}-${String(collection.assignment.periodMonth).padStart(2, '0')}`
@@ -76,10 +132,10 @@ export async function collectionsRoutes(fastify: FastifyInstance) {
 
   // POST /mobile/collections
   fastify.post('/collections', async (request: FastifyRequest, reply: FastifyReply) => {
+    const user = request.currentUser!;
+    const officerId = user.officerId;
     try {
       const body = collectionSchema.parse(request.body);
-      const user = request.currentUser!;
-      const officerId = user.officerId;
       const offlinePayloadHash = hashCollectionOperationPayload({
         assignmentId: body.assignment_id,
         canId: body.can_id,
@@ -88,6 +144,7 @@ export async function collectionsRoutes(fastify: FastifyInstance) {
         condition: body.condition,
         physicalCondition: body.physical_condition,
         visitOutcome: body.visit_outcome,
+        resultOutcome: body.result_outcome,
       });
 
       if (!officerId) return sendError(reply, 403, 'FORBIDDEN', 'Bukan akun petugas');
@@ -185,8 +242,10 @@ export async function collectionsRoutes(fastify: FastifyInstance) {
           offlinePayloadHash,
           deviceInfo: body.device_info as any,
           condition: body.condition,
+          physicalCondition: body.physical_condition,
           allowNonActiveRestore: body.visit_outcome === 'ISI',
           visitOutcome: body.visit_outcome,
+          resultOutcome: body.result_outcome,
         });
         if (body.visit_outcome === 'ISI') {
           await tx.insert(schema.canVisits).values({
@@ -254,16 +313,235 @@ export async function collectionsRoutes(fastify: FastifyInstance) {
         message: 'Penjemputan berhasil disimpan',
       }, 201);
     } catch (error: unknown) {
-      if (isAppError(error)) {
-        return sendError(reply, error.statusCode, error.code, error.message);
+      // GW-13: konfirmasi pasca-commit yang gagal tetap FAILED — jangan
+      // diklaim ALREADY_SYNCED. Replay identik hanya untuk error yang terjadi
+      // sebelum transaksi ini terbukti commit (perlombaan/ACK hilang).
+      let replayIdentical = false;
+      if (officerId && !(error instanceof CollectionConfirmationError)) {
+        try {
+          const reparsed = collectionSchema.parse(request.body);
+          if (reparsed.offline_id) {
+            const rehash = hashCollectionOperationPayload({
+              assignmentId: reparsed.assignment_id,
+              canId: reparsed.can_id,
+              nominal: reparsed.nominal,
+              collectedAt: reparsed.collected_at,
+              condition: reparsed.condition,
+              physicalCondition: reparsed.physical_condition,
+              visitOutcome: reparsed.visit_outcome,
+              resultOutcome: reparsed.result_outcome,
+            });
+            replayIdentical = await compareReplayWinner(
+              {
+                assignment_id: reparsed.assignment_id,
+                can_id: reparsed.can_id,
+                nominal: reparsed.nominal,
+                collected_at: reparsed.collected_at,
+                visit_outcome: reparsed.visit_outcome,
+                offline_id: reparsed.offline_id,
+              },
+              officerId,
+              rehash,
+            );
+          }
+        } catch {
+          replayIdentical = false;
+        }
       }
-      if (getPostgresError(error)?.code === '23505') {
+      if (replayIdentical) {
         return sendSuccess(reply, {
           sync_status: 'ALREADY_SYNCED',
           message: 'Data sudah pernah di-submit',
         });
       }
+
+      if (isAppError(error)) {
+        return sendError(reply, error.statusCode, error.code, error.message);
+      }
+      const pgError = getPostgresError(error);
+      if (pgError?.code === '23505') {
+        // Benturan unik yang tidak identik (urutan tugas, operasi koreksi,
+        // kunjungan, dll.): konflik yang terlihat, bukan sukses rekayasa.
+        return sendError(
+          reply,
+          409,
+          'OPERATION_ID_CONFLICT',
+          'ID operasi sudah pernah dipakai untuk transaksi yang berbeda',
+        );
+      }
       if (error instanceof z.ZodError) return sendError(reply, 400, 'VALIDATION_ERROR', 'Input tidak valid', error.issues);
+      return sendInternalError(reply, error, fastify.log);
+    }
+  });
+
+  /**
+   * Koreksi nominal untuk Kosong historis yang hanya tersimpan di can_visits.
+   * Membuat baris koleksi dasar yang tertaut visit asal, lalu memakai rantai
+   * koreksi immutable yang sama. Hanya bila relasi dapat dibuktikan unik.
+   */
+  fastify.post('/visits/:id/correct', {
+    config: { rateLimit: { max: 5, timeWindow: '1 minute' } },
+  }, async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const { id } = request.params as { id: string };
+      const body = resubmitSchema.parse(request.body);
+      const user = request.currentUser!;
+      const officerId = user.officerId;
+      if (!officerId) return sendError(reply, 403, 'FORBIDDEN', 'Bukan akun petugas');
+
+      const result = await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`visit-correct:${id}`}, 0))`);
+        const visit = await tx.query.canVisits.findFirst({
+          where: eq(schema.canVisits.id, id),
+          with: { can: { with: { branch: { columns: { districtId: true } } } } },
+        });
+        if (!visit) throw new AppError('NOT_FOUND', 'Tindakan tidak ditemukan', 404);
+        if (visit.officerId !== officerId) {
+          throw new AppError('FORBIDDEN', 'Tindakan ini bukan milik Anda', 403);
+        }
+        if (visit.outcome !== 'KOSONG') {
+          throw new AppError(
+            'NOT_KOSONG',
+            'Hanya hasil Kosong historis yang dapat dikoreksi melalui jalur ini',
+            409,
+          );
+        }
+        if (!visit.assignmentId) {
+          throw new AppError(
+            'RECONCILIATION_REQUIRED',
+            'Tindakan lama ini tidak memiliki tugas yang dapat dibuktikan. Perlu rekonsiliasi admin.',
+            409,
+          );
+        }
+        if (!visit.can) throw new AppError('CAN_NOT_FOUND', 'Kaleng tidak ditemukan', 404);
+        await assertCanAccess(user, visit.can, 'Kaleng ini bukan wilayah Anda');
+
+        const assignment = await tx.query.assignments.findFirst({
+          where: eq(schema.assignments.id, visit.assignmentId),
+          columns: { id: true, canId: true, officerId: true, periodYear: true, periodMonth: true },
+        });
+        if (
+          !assignment
+          || assignment.canId !== visit.canId
+          || assignment.officerId !== visit.officerId
+          || assignment.periodYear !== visit.periodYear
+          || assignment.periodMonth !== visit.periodMonth
+        ) {
+          throw new AppError(
+            'RECONCILIATION_REQUIRED',
+            'Relasi tugas, kaleng, petugas, dan periode tidak konsisten. Perlu rekonsiliasi admin.',
+            409,
+          );
+        }
+
+        await lockCanRow(tx, visit.canId);
+        if (body.operation_id) {
+          const previous = await tx.query.collections.findFirst({
+            where: eq(schema.collections.correctionOperationId, body.operation_id),
+          });
+          if (previous) {
+            const identical =
+              previous.canId === visit.canId &&
+              previous.assignmentId === assignment.id &&
+              previous.sourceVisitId === visit.id &&
+              previous.officerId === visit.officerId &&
+              Number(previous.nominal) === body.nominal &&
+              previous.alasanResubmit === body.alasan_resubmit;
+            if (!identical) {
+              throw new AppError(
+                'CONFLICT',
+                'Identitas koreksi sudah digunakan untuk data lain',
+                409,
+              );
+            }
+            return {oldCollection: previous, newCollection: previous, replayed: true};
+          }
+        }
+
+        let latest = await tx.query.collections.findFirst({
+          where: and(
+            eq(schema.collections.assignmentId, assignment.id),
+            eq(schema.collections.canId, visit.canId),
+            eq(schema.collections.sourceVisitId, visit.id),
+          ),
+          orderBy: [desc(schema.collections.submitSequence)],
+        });
+
+        if (!latest) {
+          const existingFirst = await tx.query.collections.findFirst({
+            where: and(
+              eq(schema.collections.assignmentId, assignment.id),
+              eq(schema.collections.canId, visit.canId),
+              eq(schema.collections.submitSequence, 1),
+            ),
+            columns: { id: true, sourceVisitId: true },
+          });
+          if (existingFirst) {
+            throw new AppError(
+              'RECONCILIATION_REQUIRED',
+              'Tugas ini sudah memiliki hasil koleksi lain. Perlu rekonsiliasi admin sebelum koreksi.',
+              409,
+            );
+          }
+          const physical = visit.condition;
+          [latest] = await tx.insert(schema.collections).values({
+            assignmentId: assignment.id,
+            canId: visit.canId,
+            officerId: visit.officerId,
+            nominal: BigInt(0),
+            resultOutcome: 'KOSONG',
+            sourceVisitId: visit.id,
+            physicalCondition:
+              physical === 'BAIK' || physical === 'RUSAK' || physical === 'HILANG'
+                ? physical
+                : null,
+            lifecycleStatusAtCollection: 'NON_AKTIF',
+            emptyStreakEligible: false,
+            collectedAt: visit.visitedAt,
+            submittedAt: new Date(),
+            syncedAt: new Date(),
+            syncStatus: 'COMPLETED',
+            serverTimestamp: new Date(),
+            submitSequence: 1,
+          }).returning();
+        }
+
+        return resubmitCollection(tx, {
+          collectionId: latest.id,
+          nominal: body.nominal,
+          alasanResubmit: body.alasan_resubmit,
+          requiredOfficerId: officerId,
+          operationId: body.operation_id,
+          actorUserId: user.userId,
+        });
+      });
+
+      request.auditContext = {
+        oldData: result.oldCollection,
+        newData: result.newCollection,
+      };
+      return sendSuccess(reply, {
+        id: result.newCollection.id,
+        submit_sequence: result.newCollection.submitSequence,
+        message: result.replayed
+          ? 'Koreksi yang sama sudah tersimpan'
+          : 'Koreksi hasil Kosong historis berhasil disimpan',
+      });
+    } catch (error: unknown) {
+      if (error instanceof z.ZodError) {
+        return sendError(reply, 400, 'VALIDATION_ERROR', 'Input tidak valid', error.issues);
+      }
+      if (isAppError(error)) {
+        return sendError(reply, error.statusCode, error.code, error.message);
+      }
+      if (getPostgresError(error)?.code === '23505') {
+        return sendError(
+          reply,
+          409,
+          'RECONCILIATION_REQUIRED',
+          'Tindakan ini sudah terkait hasil lain. Perlu rekonsiliasi admin.',
+        );
+      }
       return sendInternalError(reply, error, fastify.log);
     }
   });

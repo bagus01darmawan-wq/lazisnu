@@ -64,7 +64,11 @@ export enum AssignmentStatus {
   UNCOLLECTED = "UNCOLLECTED",
 }
 
-/** Jenis tugas bulanan: penjemputan atau kunjungan kaleng NON_AKTIF. */
+/**
+ * @deprecated Proyek historis/kompatibilitas APK lama. Semua tugas baru
+ * adalah penjemputan yang sama; jangan membuat cabang perilaku berdasarkan
+ * nilai ini.
+ */
 export enum AssignmentKind {
   PICKUP = "PICKUP",
   VISIT = "VISIT",
@@ -121,7 +125,18 @@ export const PLACEMENT_CONDITIONS: CanCondition[] = [
   CanCondition.RUSAK,
 ];
 
-/** Kondisi yang boleh menerima tugas penjemputan bulanan. */
+/**
+ * Kondisi yang masuk target tugas bulanan: Aktif dan Masa jeda, termasuk
+ * seluruh kondisi fisik. Hanya Nonaktif/DIKEMBALIKAN yang dikeluarkan.
+ */
+export const TASK_ELIGIBLE_CONDITIONS: CanCondition[] = [
+  CanCondition.AKTIF,
+  CanCondition.NON_AKTIF,
+  CanCondition.RUSAK,
+  CanCondition.HILANG,
+];
+
+/** @deprecated Gunakan TASK_ELIGIBLE_CONDITIONS untuk penugasan. */
 export const ASSIGNABLE_CONDITIONS: CanCondition[] = [
   CanCondition.AKTIF,
   CanCondition.RUSAK,
@@ -153,6 +168,9 @@ export type ReturnedReasonCode = "OWNER_REQUEST" | "CAN_INACTIVE";
 
 /** Hasil tindakan petugas terhadap kaleng NON_AKTIF. */
 export type CanVisitOutcome = "ISI" | "KOSONG" | "DIKEMBALIKAN" | "TIDAK_DIKUNJUNGI";
+
+/** Hasil penjemputan yang disimpan pada koleksi. */
+export type CollectionResultOutcome = "BERISI" | "KOSONG";
 
 
 /** Pemicu usulan perubahan kondisi. */
@@ -444,6 +462,9 @@ export interface Collection {
   sync_status: SyncStatus;
   /** Kondisi bisnis kaleng saat riwayat dibaca; mengikuti kondisi kaleng saat ini. */
   condition?: CanCondition;
+  /** Hasil penjemputan: Berisi/Kosong. */
+  result_outcome?: CollectionResultOutcome;
+  physical_condition?: CanPhysicalConditionValue | null;
   whatsapp_status?: string;
   submit_sequence?: number;
   alasan_resubmit?: string | null;
@@ -517,14 +538,16 @@ export interface Task {
   rw?: string | null;
   latitude?: number;
   longitude?: number;
-  /** Kondisi kaleng (B2): menentukan perlakuan — NON_AKTIF butuh kunjungan, bukan penjemputan. */
+  /** Status/kondisi saat ini; NON_AKTIF berarti Masa jeda. */
   condition?: CanCondition;
   physical_condition?: CanPhysicalCondition;
   physical_condition_source?: CanPhysicalConditionSource;
   is_active?: boolean;
   status: AssignmentStatus;
-  /** PICKUP = penjemputan; VISIT = kunjungan kaleng NON_AKTIF. */
+  /** @deprecated Proyeksi kompatibilitas APK lama; jangan dipakai UI baru. */
   kind?: AssignmentKind;
+  /** Hasil penjemputan terbaru bila sudah ada. */
+  result_outcome?: CollectionResultOutcome;
   assigned_at: string;
   period: string;
   /** Kode alasan baku saat tugas berstatus UNCOLLECTED (dipakai tab Riwayat). */
@@ -654,6 +677,8 @@ export interface OfflineCollection {
   physical_condition?: CanPhysicalConditionValue;
   /** ISI berarti kunjungan NON_AKTIF, bukan ordinary batch. */
   visit_outcome?: 'ISI';
+  /** Hasil eksplisit kontrak baru; Kosong tidak membawa nominal. */
+  result_outcome?: CollectionResultOutcome;
   device_info?: DeviceInfo;
   submit_sequence?: number;
   is_latest?: boolean;
@@ -873,6 +898,7 @@ export interface CanVisitHistoryItem {
   purpose: 'VERIFIKASI' | 'PENGGANTIAN';
   outcome: CanVisitOutcome;
   condition: CanCondition;
+  reason_code?: string | null;
   visited_at: string;
   notes?: string | null;
   received_at?: string | null;
@@ -892,6 +918,9 @@ export interface HistoryItem {
   rt?: string | null;
   rw?: string | null;
   nominal: number;
+  /** Berisi/Kosong; data lama diturunkan dari nominal. */
+  result_outcome?: CollectionResultOutcome;
+  physical_condition?: CanPhysicalConditionValue | null;
   collected_at: string;
   /** Periode assignment ("YYYY-MM"), bukan bulan collected_at. */
   period?: string;
@@ -924,6 +953,8 @@ export interface BatchCollectionRequestItem {
   physical_condition?: CanPhysicalConditionValue;
   /** ISI berarti kunjungan NON_AKTIF, bukan ordinary batch. */
   visit_outcome?: 'ISI';
+  /** Hasil eksplisit kontrak baru; Kosong tidak membawa nominal. */
+  result_outcome?: CollectionResultOutcome;
   device_info?: DeviceInfo;
 }
 
@@ -1010,6 +1041,10 @@ export interface OverviewSummary {
   task_active: number;
   task_closed: number;
   task_completed: number;
+  /** Ditutup sebagai pengembalian oleh admin, bukan keberhasilan petugas. */
+  task_returned_admin?: number;
+  /** Penutupan oleh petugas (Dikembalikan petugas), bukan keberhasilan tersendiri. */
+  task_returned_officer?: number;
   task_uncollected: number;
   task_total: number;
 }
@@ -1119,6 +1154,8 @@ export interface OverviewProductivityTotals {
   task_total: number;
   filled: number;
   empty: number;
+  /** Penutupan admin + petugas (Dikembalikan), kategori terpisah dari Berisi/Kosong. */
+  dikembalikan?: number;
   uncollected: number;
   active: number;
 }
@@ -1129,10 +1166,13 @@ export interface ProductivityOfficerItem {
   employee_code: string;
   branch_id: string;
   branch_name: string;
+  /** Target tugas logis pada periode (REASSIGNED tidak dihitung). */
   assigned: number;
-  collected: number;
-  filled: number;
-  uncollected: number;
+  berisi: number;
+  kosong: number;
+  dikembalikan: number;
+  tidak_dijemput: number;
+  belum_selesai: number;
 }
 
 export interface ProductivityOfficersResponse {
@@ -1154,3 +1194,17 @@ export interface OverviewResponse {
   productivity: OverviewProductivityTotals;
   branch_comparison?: OverviewBranchComparisonItem[];
 }
+
+/**
+ * Batas nominal maksimum (dalam rupiah) yang boleh dicatat petugas —
+ * penjemputan maupun koreksi hasil. Didefinisikan di paket tipe bersama agar
+ * backend dan mobile menegakkan batas serta pesan yang sama (temuan 12).
+ */
+export const MAX_OFFICER_CORRECTION_NOMINAL = 10_000_000;
+
+/**
+ * Pesan seragam untuk penolakan nominal petugas di atas batas.
+ * Dipakai UI dan backend agar petugas melihat pesan yang sama.
+ */
+export const OFFICER_CORRECTION_NOMINAL_MESSAGE =
+  'Maksimal nominal per penjemputan adalah Rp10.000.000. Hubungi admin untuk penjemputan khusus.';

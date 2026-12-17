@@ -13,8 +13,10 @@ import {mergeCollectionsWithQueues, useCollectionsStore} from '../../src/stores/
 import {reconcileTasks, useTasksStore} from '../../src/stores/useTasksStore';
 import {useDashboardStore} from '../../src/stores/useDashboardStore';
 import {useAuthStore} from '../../src/stores/useAuthStore';
-import {updatePendingCollectionNominal} from '../../src/screens/HistoryScreen';
 import api from '../../src/services/api';
+
+const updatePendingCollectionNominal = (offlineId: string, nominal: number) =>
+  useCollectionsStore.getState().updatePendingNominal(offlineId, nominal);
 
 const mmkvMock = require('react-native-mmkv');
 
@@ -130,7 +132,7 @@ describe('offline collection regression', () => {
   it('Rp9 dikoreksi Rp8 sebelum sync lalu Rp7 sesudah sync tanpa gagal palsu', async () => {
     const item = {...makeQueueItem('offline-repro', 'assignment-repro'), nominal: 9};
     offlineQueue.enqueue(item);
-    expect(updatePendingCollectionNominal(item.offline_id, 8)).toBe(true);
+    expect(updatePendingCollectionNominal(item.offline_id, 8)).toBe('updated');
     const batch = jest.spyOn(collectionService, 'batchSubmit').mockResolvedValueOnce({
       success: true,
       data: {results: [{offline_id: item.offline_id, status: 'COMPLETED'}]},
@@ -397,14 +399,30 @@ describe('offline collection regression', () => {
     offlineQueue.enqueue(item);
     const resubmitSpy = jest.spyOn(api.collection, 'resubmitCollection');
 
-    expect(updatePendingCollectionNominal(item.offline_id, 75000)).toBe(true);
+    expect(updatePendingCollectionNominal(item.offline_id, 75000)).toBe('updated');
     expect(offlineQueue.getQueue()[0]!.nominal).toBe(75000);
     expect(resubmitSpy).not.toHaveBeenCalled();
-    // Nominal 0 diizinkan (sesuai backend: min(0) + metrik zero_nominal_count)
-    expect(updatePendingCollectionNominal(item.offline_id, 0)).toBe(true);
-    expect(offlineQueue.getQueue()[0]!.nominal).toBe(0);
+    // Kontrak baru: setelah 75.000, hasil jadi BERISI. 0 tidak mengubah
+    // Berisi menjadi Kosong secara diam-diam — transisi itu bukan perilaku
+    // yang diminta (§1 butir 4–5 rencana tindak lanjut 2026-11-19).
+    expect(updatePendingCollectionNominal(item.offline_id, 0)).toBe('invalid');
+    expect(offlineQueue.getQueue()[0]!.nominal).toBe(75000);
+    // Item legacy tanpa hasil eksplisit ikut menjadi BERISI saat dinormalkan
+    // dari nominal — begitu pula ditolak bila dinolkan diam-diam.
+    const legacyItem = makeQueueItem('offline-correction-legacy', 'assignment-legacy');
+    offlineQueue.enqueue(legacyItem);
+    expect(updatePendingCollectionNominal(legacyItem.offline_id, 0)).toBe('invalid');
+    // Item KOSONG eksplisit menerima 0 (tetap KOSONG) — tidak dikonversi ke mana pun.
+    offlineQueue.enqueue({
+      ...makeQueueItem('offline-correction-kosong', 'assignment-kosong'),
+      nominal: 0,
+      result_outcome: 'KOSONG',
+      payload_has_result_outcome: true,
+    });
+    expect(updatePendingCollectionNominal('offline-correction-kosong', 0)).toBe('updated');
+    expect(offlineQueue.getQueue()[2]!.result_outcome).toBe('KOSONG');
     // Nominal negatif tetap ditolak
-    expect(updatePendingCollectionNominal(item.offline_id, -1)).toBe(false);
+    expect(updatePendingCollectionNominal(item.offline_id, -1)).toBe('invalid');
   });
 
   it('refresh offline tidak menghitung ulang transaksi optimistis yang sama', async () => {

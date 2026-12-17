@@ -114,36 +114,36 @@ describe('CollectionScreen konfirmasi kondisi', () => {
     expect(renderedText(view)).toContain('Kondisi fisik terakhir tercatat: Rusak');
   });
 
-  it('menolak Rp0 pada kunjungan Isi dan mengarahkan kembali ke pilihan Kosong', async () => {
-    const visitTask = {...task, kind: 'VISIT' as const, is_visit_task: true};
+  it('menolak Rp0 pada Simpan Penjemputan dan mengarahkan ke tombol Kosong', async () => {
+    const visitTask = {...task, condition: 'NON_AKTIF' as const};
     const view = await renderScreen(visitTask);
     await enterNominal(view, '0');
 
     expect(alertSpy).toHaveBeenCalledWith(
       'Nominal Belum Valid',
-      expect.stringContaining('pilih tombol Kosong'),
-      expect.any(Array),
+      expect.stringContaining('tombol Kosong'),
     );
     expect(submitSpy).not.toHaveBeenCalled();
     expect(view.root.findByType(Modal).props.visible).toBe(false);
   });
 
-  it('penjemputan biasa tetap meminta konfirmasi kosong untuk Rp0 sebelum kondisi', async () => {
+  it('tombol Kosong langsung membuka pencatatan kondisi tanpa dialog tambahan', async () => {
     const view = await renderScreen();
-    await enterNominal(view, '0');
-    expect(alertSpy).toHaveBeenCalledWith(
-      'Konfirmasi Kaleng Kosong',
-      expect.any(String),
-      expect.any(Array),
-    );
-    expect(view.root.findByType(Modal).props.visible).toBe(false);
-    const buttons = alertSpy.mock.calls[0]?.[2] as {text: string; onPress?: () => void}[];
-    await act(async () => buttons.find(button => button.text === 'Ya, Lanjutkan')?.onPress?.());
+    const kosong = findButton(view, 'Kosong');
+    await act(async () => kosong?.props.onPress());
+
+    expect(alertSpy).not.toHaveBeenCalled();
     expect(view.root.findByType(Modal).props.visible).toBe(true);
 
     const confirm = findButton(view, 'Konfirmasi & Simpan');
     await act(async () => confirm?.props.onPress());
-    expect(submitSpy).toHaveBeenCalledWith(expect.objectContaining({nominal: 0}));
+    expect(submitSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nominal: 0,
+        result_outcome: 'KOSONG',
+        physical_condition: 'BAIK',
+      }),
+    );
   });
 
   it('mengirim setelah konfirmasi kedua dengan nominal dan kondisi yang dipilih', async () => {
@@ -156,7 +156,12 @@ describe('CollectionScreen konfirmasi kondisi', () => {
     });
 
     expect(submitSpy).toHaveBeenCalledWith(
-      expect.objectContaining({nominal: 25000, condition: 'AKTIF', physical_condition: 'BAIK'}),
+      expect.objectContaining({
+        nominal: 25000,
+        condition: 'AKTIF',
+        physical_condition: 'BAIK',
+        result_outcome: 'BERISI',
+      }),
     );
     expect(submitSpy).toHaveBeenCalledTimes(1);
   });

@@ -50,17 +50,35 @@ describe('composeUncollectedOffline', () => {
     expect(result[0]!.owner_name).toBe('Sudah ada');
   });
 
-  it('mengembalikan daftar yang sama saat tidak ada aksi SKIP', () => {
+  it('mengabaikan tindakan Dikembalikan tetapi memuat Tidak Dikunjungi', () => {
     const prev = [serverTask('t1', 'Bpk Lama')];
-    const visit = {
+    const returned = {
       kind: 'VISIT',
       offline_id: 'off_v',
       can_id: 'can_v',
       outcome: 'DIKEMBALIKAN',
       created_at: '2026-10-28T01:00:00.000Z',
     } as QueuedAction;
+    const unvisited = {
+      kind: 'VISIT',
+      offline_id: 'off_u',
+      assignment_id: 't4',
+      can_id: 'can_t4',
+      qr_code: 'QR-t4',
+      owner_name: 'Bpk Tidak Dikunjungi',
+      outcome: 'TIDAK_DIKUNJUNGI',
+      reason_code: 'OWNER_ABSENT',
+      created_at: '2026-10-28T01:00:00.000Z',
+    } as QueuedAction;
 
-    expect(composeUncollectedOffline(prev, [visit])).toBe(prev);
+    expect(composeUncollectedOffline(prev, [returned])).toBe(prev);
+    const result = composeUncollectedOffline(prev, [unvisited]);
+    expect(result).toHaveLength(2);
+    expect(result[1]).toMatchObject({
+      id: 't4',
+      status: 'UNCOLLECTED',
+      skip_reason_code: 'OWNER_ABSENT',
+    });
     expect(composeUncollectedOffline(prev, [])).toBe(prev);
   });
 

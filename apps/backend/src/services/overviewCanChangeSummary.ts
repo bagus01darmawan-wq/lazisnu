@@ -274,6 +274,17 @@ export async function getCanChangeSummary(
     isNotNull(schema.canStateHistory.lifecycleStatus),
     isNotNull(schema.canStateHistory.physicalCondition),
   );
+  // Observasi Kosong tanpa perubahan nilai tetap disimpan di ledger untuk
+  // provenance, tetapi bukan "perubahan kondisi" pada rekap.
+  // Predicate harus NULL-safe: event dengan reason_code NULL bukan observasi
+  // murni, jadi tetap dihitung sebagai perubahan (mis. fisik saja).
+  const observationOnly = and(
+    eq(schema.canStateHistory.sourceType, CAN_STATE_SOURCE.COLLECTION),
+    eq(schema.canStateHistory.reasonCode, 'RESULT_KOSONG'),
+    isNotNull(schema.canStateHistory.physicalCondition),
+    isNull(schema.canStateHistory.lifecycleStatus),
+  );
+  const keepEvent = sql`NOT coalesce((${observationOnly}), false)`;
 
   const [coverageRow, unattributedRow, eventRows] = await Promise.all([
     db.select({ at: sql<Date | null>`min(${schema.canStateHistory.effectiveAt})` })
@@ -303,6 +314,7 @@ export async function getCanChangeSummary(
         changeScopeCondition(scope),
         dimensionChange,
         notInArray(schema.canStateHistory.sourceType, [...CAN_STATE_ANCHOR_SOURCES]),
+        keepEvent,
         isNull(periodYearExpr),
       )),
 
@@ -334,6 +346,7 @@ export async function getCanChangeSummary(
         changeScopeCondition(scope),
         dimensionChange,
         notInArray(schema.canStateHistory.sourceType, [...CAN_STATE_ANCHOR_SOURCES]),
+        keepEvent,
         eq(periodYearExpr, period.year),
         inArray(periodMonthExpr, months),
       ))

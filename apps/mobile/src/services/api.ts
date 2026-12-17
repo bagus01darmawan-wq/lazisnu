@@ -19,6 +19,7 @@ import {
   CanCondition,
   CanPhysicalConditionValue,
   CanVisitOutcome,
+  CollectionResultOutcome,
   RangeStatsResponse,
   ProposalStatusResponse,
   CanVisitHistoryItem,
@@ -663,6 +664,8 @@ export const collectionService = {
     /** Dimensi fisik eksplisit (kontrak 2026-11-13); alias `condition` tetap dikirim. */
     physical_condition?: CanPhysicalConditionValue;
     visit_outcome?: 'ISI';
+    /** Kontrak baru: Berisi/Kosong. Kosong selalu bernominal 0. */
+    result_outcome?: CollectionResultOutcome;
     device_info?: {
       model: string;
       os_version: string;
@@ -767,6 +770,7 @@ export const collectionService = {
     notes?: string,
     assignmentId?: string,
     operation?: {offline_id: string; visited_at: string},
+    reasonCode?: string,
   ): Promise<
     ApiResponse<{
       id: string;
@@ -782,9 +786,24 @@ export const collectionService = {
       body: JSON.stringify({
         outcome,
         ...(notes ? {notes} : {}),
+        ...(reasonCode ? {reason_code: reasonCode} : {}),
         ...(assignmentId ? {assignment_id: assignmentId} : {}),
         ...(operation ? {offline_id: operation.offline_id, visited_at: operation.visited_at} : {}),
       }),
+    });
+  },
+
+  /**
+   * Koreksi nominal untuk hasil Kosong historis yang hanya tersimpan sebagai
+   * kunjungan (can_visits), memakai mesin koreksi koleksi yang sama.
+   */
+  correctVisitKosong: async (
+    visitId: string,
+    data: {nominal: number; alasan_resubmit: string; operation_id?: string},
+  ): Promise<ApiResponse<{id: string; submit_sequence: number; message: string}>> => {
+    return apiRequest(`/mobile/visits/${visitId}/correct`, {
+      method: 'POST',
+      body: JSON.stringify(data),
     });
   },
 

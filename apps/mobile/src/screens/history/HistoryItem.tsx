@@ -15,10 +15,10 @@ export interface HistoryItemProps {
 
 const CONDITION_LABELS: Record<CanCondition, string> = {
   AKTIF: 'Aktif',
-  NON_AKTIF: 'Non-Aktif',
+  NON_AKTIF: 'Masa jeda',
   RUSAK: 'Rusak',
   HILANG: 'Hilang',
-  DIKEMBALIKAN: 'Dikembalikan',
+  DIKEMBALIKAN: 'Nonaktif',
 };
 
 const getConditionLabel = (condition?: CanCondition): string =>
@@ -55,6 +55,7 @@ export const HistoryItem = memo(({item, onPress, onViewFailureDetail}: HistoryIt
   const statusIcon = getStatusIcon(item);
   const condition =
     item.condition === 'RUSAK' || item.condition === 'HILANG' ? item.condition : null;
+  const isKosong = item.result_outcome === 'KOSONG' || Number(item.nominal) === 0;
 
   return (
     <TouchableOpacity
@@ -92,6 +93,13 @@ export const HistoryItem = memo(({item, onPress, onViewFailureDetail}: HistoryIt
               </Text>
             </View>
             <View style={styles.conditionStatusStack} testID={'condition-status-stack'}>
+              {isKosong ? (
+                <View
+                  style={[styles.conditionChip, styles.outcomeChip]}
+                  testID={'result-outcome-chip'}>
+                  <Text style={[styles.conditionChipText, styles.outcomeChipText]}>Kosong</Text>
+                </View>
+              ) : null}
               {condition ? (
                 <View
                   style={[styles.conditionChip, CONDITION_CHIP_STYLES[condition]]}
@@ -158,6 +166,8 @@ const styles = StyleSheet.create({
     borderRadius: Radius.pill,
   },
   conditionChipText: {...Typography.caption, fontWeight: '700'},
+  outcomeChip: {backgroundColor: Colors.surface.warningSoft},
+  outcomeChipText: {color: Colors.status.warning},
   syncStatusIcon: {alignItems: 'center', justifyContent: 'center'},
   failureButton: {
     minHeight: 48,

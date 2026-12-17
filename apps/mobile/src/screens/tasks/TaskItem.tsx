@@ -45,9 +45,9 @@ export const TaskItem = memo(({item, onCopy, onPress, onLongPressDrag}: TaskItem
             }
             label={
               item.condition === CanCondition.DIKEMBALIKAN
-                ? 'Dikembalikan'
+                ? 'Nonaktif'
                 : nonActiveLifecycle
-                  ? 'Nonaktif'
+                  ? 'Masa jeda'
                   : active
                     ? 'Belum'
                     : item.status === 'UNCOLLECTED'
@@ -104,11 +104,7 @@ export const TaskItem = memo(({item, onCopy, onPress, onLongPressDrag}: TaskItem
   return (
     <TouchableOpacity
       accessibilityRole={'button'}
-      accessibilityLabel={
-        item.kind === 'VISIT'
-          ? `Buka detail kunjungan ${item.owner_name}`
-          : `Buka detail penjemputan ${item.owner_name}`
-      }
+      accessibilityLabel={`Buka detail tugas ${item.owner_name}`}
       activeOpacity={0.85}
       delayLongPress={220}
       onLongPress={onLongPressDrag}

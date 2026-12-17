@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  MAX_OFFICER_CORRECTION_NOMINAL,
+  OFFICER_CORRECTION_NOMINAL_MESSAGE,
+} from '@lazisnu/shared-types';
 
 /**
  * Kondisi fisik tiga nilai — kontrak baru (2026-11-13).
@@ -59,13 +63,80 @@ function normalizeConditionPair<T extends ConditionPair>(
   };
 }
 
+type ResultAndNominalFields = {
+  nominal?: number;
+  result_outcome?: 'BERISI' | 'KOSONG';
+  visit_outcome?: 'ISI';
+};
+
+/**
+ * Kontrak hasil:
+ * - BERISI wajib nominal bilangan bulat positif.
+ * - KOSONG tidak memerlukan nominal; server menetapkan 0 internal.
+ * - Bentuk transisi lama (KOSONG + nominal 0, atau tanpa result_outcome)
+ *   tetap diterima agar antrean APK lama tidak terputus.
+ */
+function refineResultAndNominal(body: ResultAndNominalFields, ctx: z.RefinementCtx): void {
+  const nominal = body.nominal;
+  if (body.result_outcome === 'KOSONG') {
+    if (nominal !== undefined && nominal > 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['nominal'],
+        message: 'Hasil Kosong tidak boleh membawa nominal',
+      });
+    }
+  } else if (body.result_outcome === 'BERISI') {
+    if (nominal === undefined || nominal <= 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['nominal'],
+        message: 'Hasil Berisi wajib bernominal lebih dari Rp0',
+      });
+    }
+  } else if (nominal === undefined) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['nominal'],
+      message: 'nominal wajib diisi untuk kontrak lama',
+    });
+  }
+
+  if (body.visit_outcome === 'ISI' && (nominal ?? 0) <= 0) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['nominal'],
+      message: 'Nominal kunjungan ISI harus lebih dari Rp0',
+    });
+  }
+  if (body.result_outcome && body.visit_outcome === 'ISI' && body.result_outcome !== 'BERISI') {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['result_outcome'],
+      message: 'Kaleng Isi harus memakai hasil BERISI',
+    });
+  }
+}
+
+function normalizeResultNominal<T extends ResultAndNominalFields>(
+  body: T,
+): T & { nominal: number } {
+  return {
+    ...body,
+    nominal: body.result_outcome === 'KOSONG' ? 0 : (body.nominal as number),
+  };
+}
+
 const collectionFields = {
   assignment_id: z.string().uuid(),
   can_id: z.string().uuid(),
-  // BR-06: nominal: 0 VALID — hak pemilik kaleng memberi nominal berapapun
-  // (termasuk 0 jika kaleng kosong). min(0) mengizinkan 0, hanya menolak negatif.
-  // JANGAN ubah ke .positive() / .gt(0) — itu akan reject use case yang sah.
-  nominal: z.number().min(0),
+  /** Kontrak baru Kosong boleh tanpa nominal; Berisi wajib positif. */
+  nominal: z
+    .number()
+    .int()
+    .min(0)
+    .max(MAX_OFFICER_CORRECTION_NOMINAL, OFFICER_CORRECTION_NOMINAL_MESSAGE)
+    .optional(),
   collected_at: z.string().datetime(),
   latitude: z.number().optional(),
   longitude: z.number().optional(),
@@ -81,6 +152,8 @@ const collectionFields = {
   physical_condition: physicalConditionSchema.optional(),
   /** Penanda satu-satunya jalur NOMINAL untuk NON_AKTIF. */
   visit_outcome: z.literal('ISI').optional(),
+  /** Kontrak baru: hasil eksplisit. Kosong tidak mengirim nominal. */
+  result_outcome: z.enum(['BERISI', 'KOSONG']).optional(),
 } as const;
 
 const collectionBaseSchema = z.object(collectionFields).strict();
@@ -88,22 +161,21 @@ const collectionBaseSchema = z.object(collectionFields).strict();
 export const collectionSchema = collectionBaseSchema
   .superRefine((body, ctx) => {
     refineConditionPair(body, ctx, true);
-    if (body.visit_outcome === 'ISI' && body.nominal <= 0) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['nominal'],
-        message: 'Nominal kunjungan ISI harus lebih dari Rp0',
-      });
-    }
+    refineResultAndNominal(body, ctx);
   })
-  .transform((body) => normalizeConditionPair(body));
+  .transform((body) => normalizeResultNominal(normalizeConditionPair(body)));
 
 const batchItemBaseSchema = z.object({
   offline_id: z.string(),
   assignment_id: z.string().uuid(),
   can_id: z.string().uuid(),
-  // BR-06: nominal: 0 VALID (lihat collectionSchema.nominal)
-  nominal: z.number().min(0),
+  /** Kontrak baru Kosong boleh tanpa nominal; Berisi wajib positif. */
+  nominal: z
+    .number()
+    .int()
+    .min(0)
+    .max(MAX_OFFICER_CORRECTION_NOMINAL, OFFICER_CORRECTION_NOMINAL_MESSAGE)
+    .optional(),
   collected_at: z.string().datetime(),
   latitude: z.number().optional(),
   longitude: z.number().optional(),
@@ -118,28 +190,32 @@ const batchItemBaseSchema = z.object({
   physical_condition: physicalConditionSchema.optional(),
   /** Penanda satu-satunya jalur NOMINAL untuk NON_AKTIF. */
   visit_outcome: z.literal('ISI').optional(),
+  /** Kontrak baru: hasil eksplisit. Kosong tidak mengirim nominal. */
+  result_outcome: z.enum(['BERISI', 'KOSONG']).optional(),
 }).strict();
+
+export const batchCollectionItemSchema = batchItemBaseSchema
+  .superRefine((body, ctx) => {
+    refineConditionPair(body, ctx, true);
+    refineResultAndNominal(body, ctx);
+  })
+  .transform((body) => normalizeResultNominal(normalizeConditionPair(body)));
 
 export const batchCollectionSchema = z.object({
-  collections: z.array(
-    batchItemBaseSchema
-      .superRefine((body, ctx) => {
-        refineConditionPair(body, ctx, true);
-        if (body.visit_outcome === 'ISI' && body.nominal <= 0) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            path: ['nominal'],
-            message: 'Nominal kunjungan ISI harus lebih dari Rp0',
-          });
-        }
-      })
-      .transform((body) => normalizeConditionPair(body)),
-  ),
+  collections: z.array(batchCollectionItemSchema),
 }).strict();
 
+// Koreksi yang dipakai petugas: selalu nominal bulat positif, maksimal
+// Rp10.000.000 — sejalan dengan batas jalur penjemputan/petugas lain.
+// Konstanta bersama (@lazisnu/shared-types) supaya backend, mobile, dan web
+// menegakkan batas yang sama.
+export const MAX_PETUGAS_CORRECTION_NOMINAL = MAX_OFFICER_CORRECTION_NOMINAL;
 export const resubmitSchema = z.object({
-  // BR-06: nominal: 0 VALID (lihat collectionSchema.nominal)
-  nominal: z.number().min(0),
+  nominal: z
+    .number({message: OFFICER_CORRECTION_NOMINAL_MESSAGE})
+    .int(OFFICER_CORRECTION_NOMINAL_MESSAGE)
+    .min(1, OFFICER_CORRECTION_NOMINAL_MESSAGE)
+    .max(MAX_PETUGAS_CORRECTION_NOMINAL, OFFICER_CORRECTION_NOMINAL_MESSAGE),
   alasan_resubmit: z.string().min(5, "Alasan resubmit minimal 5 karakter"),
   operation_id: z.string().min(1).max(100).optional(),
   // GW-05: waktu koreksi dicatat di HP. Opsional untuk kompatibilitas
@@ -190,15 +266,16 @@ export const canVisitSubmitSchema = collectionBaseSchema.extend({
 }).strict()
   .superRefine((body, ctx) => {
     refineConditionPair(body, ctx, true);
-    if (body.nominal <= 0) {
+    if (body.result_outcome && body.result_outcome !== 'BERISI') {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['nominal'],
-        message: 'Nominal kunjungan ISI harus lebih dari Rp0',
+        path: ['result_outcome'],
+        message: 'Kaleng Isi harus memakai hasil BERISI',
       });
     }
+    refineResultAndNominal({...body, result_outcome: 'BERISI'}, ctx);
   })
-  .transform((body) => normalizeConditionPair(body));
+  .transform((body) => normalizeResultNominal(normalizeConditionPair(body)));
 
 /** POST /mobile/cans/:canId/visits — tindakan NON_AKTIF tanpa nominal. */
 export const canVisitSchema = z.object({
@@ -211,6 +288,12 @@ export const canVisitSchema = z.object({
   assignment_id: z.string().uuid().optional(),
   offline_id: z.string().min(1).max(100).optional(),
   visited_at: z.string().datetime().optional(),
+  reason_code: z.enum([
+    'OWNER_ABSENT',
+    'OWNER_REFUSED',
+    'ACCESS_DIFFICULT',
+    'OTHER',
+  ]).optional(),
   notes: z.string().max(255).optional(),
 }).strict().superRefine((body, ctx) => {
   if (body.outcome === 'ISI') {
@@ -240,7 +323,8 @@ export const canVisitWithNominalSchema = z.object({
   /** @deprecated Alias legacy; selalu konsisten dengan physical_condition. */
   condition: legacyBatchConditionSchema.optional(),
   physical_condition: physicalConditionSchema.optional(),
-  nominal: z.number().min(0),
+  /** Kaleng Isi juga dibatasi Rp10.000.000 untuk jalur petugas. */
+  nominal: z.number().int().min(1).max(MAX_OFFICER_CORRECTION_NOMINAL, OFFICER_CORRECTION_NOMINAL_MESSAGE),
   collected_at: z.string().datetime(),
   latitude: z.number().optional(),
   longitude: z.number().optional(),
