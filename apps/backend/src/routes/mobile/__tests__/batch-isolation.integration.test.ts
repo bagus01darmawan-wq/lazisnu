@@ -2,6 +2,9 @@
  * Satu item batch yang tidak valid tidak boleh menggagalkan item valid lain.
  */
 import { randomUUID } from 'crypto';
+import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { getApp, closeApp } from '../../__tests__/helpers/app-helper';
 import { db } from '../../../config/database';
@@ -109,23 +112,28 @@ describe('POST /mobile/collections/batch — isolasi item', () => {
     await closeApp();
   });
 
-  it('item valid tetap tersimpan saat item lain tidak valid', async () => {
+  it('payload Kosong dari PWA diterima dalam batch parsial dan replay tidak menggandakan koleksi', async () => {
     const app = await getApp();
+    const source = pathToFileURL(resolve(__dirname, '../../../../../pwa/src/domain.ts')).href;
+    // Gunakan serializer PWA yang sebenarnya tanpa menyalin format payload ke fixture backend.
+    const validItem: Record<string, unknown> = JSON.parse(execFileSync(process.execPath, [
+      '--input-type=module', '-e',
+      'const { toBatchItem } = await import(process.argv[1]); console.log(JSON.stringify(toBatchItem(JSON.parse(process.argv[2]))));',
+      source,
+      JSON.stringify({
+        offline_id: `batch-valid-${TAG}`, assignment_id: IDS.assignment, can_id: IDS.can,
+        nominal: 0, collected_at: new Date().toISOString(), physical_condition: 'BAIK', payload_version: 2,
+      }),
+    ], {encoding: 'utf8'}));
+    expect(validItem.result_outcome).toBe('KOSONG');
+    expect(validItem).not.toHaveProperty('nominal');
     const res = await app.inject({
       method: 'POST',
       url: '/v1/mobile/collections/batch',
       headers: { authorization: `Bearer ${token}` },
       payload: {
         collections: [
-          {
-            offline_id: `batch-valid-${TAG}`,
-            assignment_id: IDS.assignment,
-            can_id: IDS.can,
-            nominal: 10000,
-            collected_at: new Date().toISOString(),
-            physical_condition: 'BAIK',
-            result_outcome: 'BERISI',
-          },
+          validItem,
           {
             offline_id: `batch-invalid-${TAG}`,
             can_id: 'bukan-uuid',
@@ -156,7 +164,18 @@ describe('POST /mobile/collections/batch — isolasi item', () => {
       where: eq(schema.collections.offlineId, `batch-valid-${TAG}`),
     });
     expect(stored).toBeDefined();
-    expect(Number(stored?.nominal)).toBe(10000);
+    expect(Number(stored?.nominal)).toBe(0);
+    const replay = await app.inject({
+      method: 'POST', url: '/v1/mobile/collections/batch',
+      headers: { authorization: `Bearer ${token}` }, payload: { collections: [validItem] },
+    });
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json().data.results).toEqual([expect.objectContaining({
+      offline_id: validItem.offline_id, status: 'ALREADY_SYNCED', server_id: stored?.id,
+    })]);
+    expect(await db.query.collections.findMany({
+      where: eq(schema.collections.canId, IDS.can),
+    })).toHaveLength(1);
     expect(await db.query.collections.findMany({
       where: inArray(schema.collections.offlineId, [`batch-invalid-${TAG}`]),
     })).toHaveLength(0);

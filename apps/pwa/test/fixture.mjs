@@ -1,0 +1,182 @@
+import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+
+const user = { id: 'f1', full_name: 'Petugas Uji', branch_name: 'Ranting Uji', role: 'PETUGAS' };
+const demoTask = {
+  id: '82d338be-0bf3-455d-923a-57a3be860055', can_id: '31df3c9d-82fe-4394-bcea-72910404c728',
+  qr_code: 'LAZ-UJI-001', owner_name: 'Kaleng Uji', dukuh_name: 'Dukuh Uji',
+  period: '2026-12', physical_condition: 'BAIK', condition: 'AKTIF', is_active: true,
+  owner_whatsapp: '080000000099', owner_address: 'Alamat sintetis PWA', rt: '001', rw: '002',
+  kind: 'PICKUP', status: 'ACTIVE', updated_at: '2026-12-01T00:00:00.000Z',
+};
+
+function token(type, userId = user.id, role = user.role) {
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ userId, role, exp: Math.floor(Date.now() / 1000) + 600 })).toString('base64url');
+  return header + '.' + payload + '.fixture-' + type;
+}
+
+export async function listen(server, port = 0) {
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', resolve);
+  });
+  return 'http://127.0.0.1:' + server.address().port;
+}
+
+const ok = data => ({ success: true, data });
+const error = code => ({ success: false, error: { code, message: code } });
+
+function jakartaDay(timestamp) {
+  const millis = new Date(timestamp).getTime();
+  return Number.isFinite(millis) ? new Date(millis + 7 * 3_600_000).toISOString().slice(0, 10) : '';
+}
+
+function collectionStats(items) {
+  return { collected: items.length, total_nominal: items.reduce((total, item) => total + item.nominal, 0) };
+}
+
+export function createFixture({ freshTask = false, waitingFor } = {}) {
+  const task = freshTask ? { ...demoTask, id: randomUUID() } : demoTask;
+  const saved = new Map();
+  const skipped = new Map();
+  let ownerWhatsapp = task.owner_whatsapp;
+  const sessions = new Set();
+  const requests = [];
+  const server = createServer(async (req, res) => {
+    const { pathname: path, searchParams } = new URL(req.url, 'http://localhost');
+    let input;
+    if (req.method === 'POST') {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    }
+    requests.push({ path, url: req.url, input });
+    const send = (status, body) => {
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(body));
+    };
+    const session = (person = user) => {
+      sessions.add(person.id);
+      return { user: person, access_token: token('access', person.id, person.role),
+        refresh_token: token('refresh', person.id, person.role) };
+    };
+    if (path === '/v1/auth/login') {
+      if (input.password !== 'uji-saja') return send(401, error('INVALID_CREDENTIALS'));
+      if (input.identifier === 'petugas-uji') return send(200, ok(session()));
+      if (input.identifier === 'staf-uji') return send(200, ok(session({ ...user, id: 's1', role: 'UNSUPPORTED' })));
+      return send(401, error('INVALID_CREDENTIALS'));
+    }
+    if (path === '/v1/auth/request-otp') return send(200, ok({ retry_after_seconds: 300 }));
+    if (path === '/v1/auth/verify-otp') {
+      return input.otp === '135790' ? send(200, ok(session())) : send(400, error('OTP_INVALID'));
+    }
+    if (path === '/v1/auth/refresh') {
+      return input.refresh_token?.endsWith('.fixture-refresh') && sessions.has(user.id)
+        ? send(200, ok(session())) : send(401, error('REFRESH_REVOKED'));
+    }
+    if (path === '/v1/auth/logout') {
+      sessions.delete(user.id);
+      return send(200, ok({}));
+    }
+    if (!req.headers.authorization?.endsWith('.fixture-access') || !sessions.has(user.id)) {
+      return send(401, error('UNAUTHORIZED'));
+    }
+    if (path === '/v1/auth/me') return send(200, ok({ ...user, officer: { is_active: true } }));
+    if (path === '/v1/mobile/period-context') return send(200, ok({
+      display_period: { year: 2026, month: 12 },
+      awaiting_signature: waitingFor ? [{ period: task.period, waiting_for: waitingFor }] : [],
+    }));
+    if (path === '/v1/mobile/period-info') return send(200, ok({
+      period: task.period, period_status: 'TOLERANCE', due_date: '2026-12-27T16:59:59.999Z',
+      tolerance_end: '2027-01-09T16:59:59.999Z', days_to_due: 0, days_to_lock: 2,
+    }));
+    if (path === '/v1/mobile/assignments/' + task.id + '/can-details') {
+      const { id, can_id, qr_code, owner_whatsapp, owner_address, rt, rw } = task;
+      if (saved.size || skipped.size) return send(404, error('ASSIGNMENT_NOT_FOUND'));
+      return send(200, ok({ assignment_id: id, can_id, qr_code, owner_whatsapp, owner_address, rt, rw,
+        last_collection: { nominal: 0, date: '2026-11-25T05:00:00.000Z' } }));
+    }
+    if (path === '/v1/mobile/dashboard') {
+      const today = jakartaDay(Date.now());
+      const weekday = new Date(today).getUTCDay();
+      const weekStart = new Date(Date.parse(today) - weekday * 86_400_000).toISOString().slice(0, 10);
+      const items = [...saved.values()];
+      return send(200, ok({
+        display_period: { year: 2026, month: 12 },
+        today_stats: collectionStats(items.filter(item => jakartaDay(item.collected_at) === today)),
+        week_stats: collectionStats(items.filter(item => jakartaDay(item.collected_at) >= weekStart)),
+        month_stats: {
+          ...collectionStats(items), task_total: 1, task_closed: saved.size,
+          task_completed: saved.size, task_active: 1 - saved.size,
+        },
+        visit_tasks: { total: 0, completed: 0 },
+      }));
+    }
+    if (path === '/v1/mobile/tasks/stats-range') {
+      const start = searchParams.get('start') ?? '';
+      const end = searchParams.get('end') ?? '';
+      const items = [...saved.values()].filter(item => {
+        const day = jakartaDay(item.collected_at);
+        return !!day && day >= start && day <= end;
+      });
+      const stats = collectionStats(items);
+      return send(200, ok({
+        collected_in_range: stats.collected, nominal_in_range: stats.total_nominal,
+        empty_in_range: items.filter(item => item.nominal === 0).length,
+        task_closed_in_range: stats.collected, task_uncollected_in_range: 0, task_active_in_periods: 0,
+        months_covered: items.length ? [task.period] : [],
+      }));
+    }
+    if (path === '/v1/mobile/tasks') {
+      const items = searchParams.get('status') === 'UNCOLLECTED'
+        ? [...skipped.values()].map(item => ({ ...task, status: 'UNCOLLECTED', skip_reason_code: item.reason_code }))
+        : saved.size || skipped.size ? [] : [task];
+      return send(200, ok({ items, pagination: { total_pages: 1 } }));
+    }
+    if (path === '/v1/mobile/scan/' + task.qr_code) {
+      return saved.size || skipped.size ? send(409, error('QR_ALREADY_SUBMITTED')) : send(200, ok(task));
+    }
+    if (path === '/v1/mobile/assignments/' + task.id + '/skip') {
+      const previous = skipped.get(task.id);
+      if (input.assignment_updated_at !== task.updated_at || saved.size || (previous && previous.operation_id !== input.operation_id)) {
+        return send(409, error('SKIP_ASSIGNMENT_CHANGED'));
+      }
+      const result = previous ?? { id: task.id, status: 'UNCOLLECTED', reason_code: input.reason_code, operation_id: input.operation_id };
+      skipped.set(task.id, result);
+      return send(200, ok(result));
+    }
+    const contactId = /^\/v1\/mobile\/collections\/([^/]+)\/owner-whatsapp$/.exec(path)?.[1];
+    if (contactId) {
+      if (![...saved.values()].some(item => item.server_id === contactId)) return send(404, error('COLLECTION_NOT_FOUND'));
+      if (req.method === 'POST') {
+        if (input.expected_owner_whatsapp !== ownerWhatsapp) return send(409, error('CONFLICT'));
+        ownerWhatsapp = input.owner_whatsapp;
+      }
+      return send(200, ok({ owner_whatsapp: ownerWhatsapp }));
+    }
+    if (path === '/v1/mobile/history') {
+      const items = [...saved.values()].map(item => ({
+        ...item, id: item.server_id, owner_name: task.owner_name, period: task.period, submit_sequence: 1,
+        qr_code: task.qr_code, owner_whatsapp: ownerWhatsapp, owner_address: task.owner_address, rt: task.rt, rw: task.rw,
+      }));
+      return send(200, ok({ items, pagination: { total_pages: items.length ? 1 : 0 } }));
+    }
+    if (path === '/v1/mobile/collections/batch') {
+      const results = input.collections.map(item => {
+        const id = item.offline_id;
+        const previous = saved.get(id);
+        if (previous) return { offline_id: id, server_id: previous.server_id, status: 'ALREADY_SYNCED' };
+        if (item.assignment_id !== task.id || item.can_id !== task.can_id || saved.size) {
+          return { offline_id: id, status: 'FAILED', can_retry: false, error: 'Penugasan tidak dapat diproses.' };
+        }
+        const serverId = randomUUID();
+        saved.set(id, { ...item, server_id: serverId });
+        return { offline_id: id, server_id: serverId, status: 'COMPLETED' };
+      });
+      return send(200, ok({ results }));
+    }
+    return send(404, error('NOT_FOUND'));
+  });
+  return { server, saved, skipped, requests, user, task };
+}
