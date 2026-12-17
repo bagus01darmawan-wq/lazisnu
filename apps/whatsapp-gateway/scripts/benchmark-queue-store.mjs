@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, realpath, rm, stat } from 'node:fs/promises';
-import { cpus, tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { openSessionStore, QUEUE_MAX_BYTES } from '../dist/session-store.js';
@@ -115,6 +115,6 @@ async function run(profile) {
 
 console.log(JSON.stringify({
   scope: 'store-only', node: process.version, platform: process.platform, arch: process.arch,
-  logical_cpus: cpus().length, samples: SAMPLES, warmup: WARMUP, branches: BRANCHES, text_bytes: TEXT_BYTES,
+  available_parallelism: availableParallelism(), samples: SAMPLES, warmup: WARMUP, branches: BRANCHES, text_bytes: TEXT_BYTES,
 }));
 for (const profile of profiles) console.log(JSON.stringify(await run(profile)));
