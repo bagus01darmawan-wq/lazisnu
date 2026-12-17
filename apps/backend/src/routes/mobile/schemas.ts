@@ -232,7 +232,13 @@ export const skipAssignmentSchema = z.object({
     'OTHER',
   ]).optional(),
   notes: z.string().max(255).optional(),
-}).strict();
+  operation_id: z.string().uuid().optional(),
+  assignment_updated_at: z.string().datetime({ precision: 3 }).optional(),
+}).strict().refine(body => body.operation_id
+  ? Boolean(body.assignment_updated_at && body.reason_code)
+  : body.assignment_updated_at === undefined, {
+  message: 'Operasi offline memerlukan revisi tugas dan kode alasan.',
+});
 
 /**
  * C1-T5: upacara co-sign. signer_id SELALU pemilik sesi (bukan body —

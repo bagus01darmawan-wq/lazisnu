@@ -227,9 +227,9 @@ export const api = {
   },
 
   async sync(account: string, target?: SyncTarget) {
-    if (target && target.kind !== 'collection') return;
+    if (target && target.kind !== 'collection' && target.kind !== 'skip') return;
     const pending = (await storage.entries(account)).filter(entry => entry.state === 'queued'
-      && !entry.visit_outcome && (!target || entry.offline_id === target.id));
+      && !entry.visit_outcome && (!target || (target.kind === 'collection' && entry.offline_id === target.id)));
     const assignments = pending.map(entry => entry.assignment_id);
     for (let index = 0; index < assignments.length; index += BATCH_SIZE) {
       const batch = await storage.prepareBatch(account, assignments.slice(index, index + BATCH_SIZE));
@@ -239,6 +239,28 @@ export const api = {
       });
       if (!Array.isArray(results)) throw new Error('Konfirmasi server belum lengkap. Catatan tetap dalam antrean.');
       await storage.acknowledge(account, batch, results);
+    }
+
+    for (const entry of await storage.skips(account)) {
+      if (entry.protocol_version !== 1 || entry.state !== 'queued'
+        || (target && (target.kind !== 'skip' || target.id !== entry.operation_id))) continue;
+      try {
+        const ack = await authenticated<{ id: string; status: string; reason_code: string; operation_id: string }>(
+          'assignments/' + encodeURIComponent(entry.assignment_id) + '/skip', account, {
+            operation_id: entry.operation_id, assignment_updated_at: entry.assignment_updated_at,
+            reason_code: entry.reason_code, ...(entry.notes ? { notes: entry.notes } : {}),
+          },
+        );
+        if (ack?.id !== entry.assignment_id || ack.operation_id !== entry.operation_id
+          || ack.status !== 'UNCOLLECTED' || ack.reason_code !== entry.reason_code) {
+          throw new Error('Konfirmasi Tidak Dijemput belum lengkap. Catatan tetap dalam antrean.');
+        }
+        await storage.finishSkip(entry, 'synced');
+      } catch (error) {
+        if (!(error instanceof ApiError) || ![400, 403, 404, 409, 422].includes(error.status)
+          || error.code === 'ACCOUNT_CHANGED') throw error;
+        await storage.finishSkip(entry, 'review', error.message);
+      }
     }
   },
 };

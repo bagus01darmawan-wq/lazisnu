@@ -6,7 +6,9 @@
 
 Akun `PETUGAS` dapat masuk dengan kata sandi atau OTP bila backend mendukungnya, membuka Beranda dan daftar tugas penjemputan, membaca QR atau memasukkan kode manual, serta mencatat hasil Berisi atau Kosong. Tugas dan catatan tersimpan per akun di perangkat. Riwayat dan panel pemulihan membedakan catatan lokal, konfirmasi server, serta penolakan yang perlu ditinjau.
 
-`Tidak Dijemput` offline **tidak diaktifkan**. Versi ini tidak menambah migrasi atau rute backend untuk fitur tersebut. Kunjungan, koreksi, penyelesaian periode, setoran, pengelolaan akun, dan layar staf/admin tidak termasuk. Catatan prototipe untuk aksi yang belum didukung tetap disimpan untuk diperiksa dan tidak dikirim otomatis. Gunakan APK untuk pekerjaan di luar cakupan ini.
+`Tidak Dijemput` bisa disimpan di perangkat bila revisi tugas sudah tersinkron. Setelah koneksi pulih, PWA mengirim ID operasi dan revisi yang sama sampai menerima konfirmasi yang cocok. Jika tugas, akses, atau periode tidak lagi berlaku, catatan tetap tersimpan untuk ditinjau. Catatan dari prototipe tanpa versi kontrak tidak dikirim otomatis.
+
+Fitur ini memerlukan backend dengan migrasi `0036_assignments_skip_operation` sebelum dapat digunakan. Permintaan APK lama tanpa ID operasi tetap didukung. Kunjungan, koreksi, penyelesaian periode, setoran, pengelolaan akun, dan layar staf/admin belum termasuk; gunakan APK untuk pekerjaan di luar cakupan.
 
 ## Demo lokal
 
@@ -32,4 +34,5 @@ Gunakan data uji dan sesuaikan port backend. Tidak ada konfigurasi deploy baru d
 
 - Catatan baru mengirim `result_outcome` eksplisit; `KOSONG` menghilangkan `nominal` dari payload. Catatan lama yang mungkin pernah dikirim mempertahankan format awalnya agar percobaan ulang tidak mengubah identitas payload.
 - CI memeriksa tipe, tes, dan build PWA. Job backend menjalankan tes integrasi batch dengan serializer PWA yang sebenarnya dan Postgres/Redis: hasil Kosong, kegagalan parsial, serta replay tanpa koleksi ganda.
-- Sebelum menggantikan APK: selesaikan kontrak **Tidak Dijemput offline** dan buktikan di **iPhone fisik** (Safari dan dari Layar Utama) bahwa catatan bertahan saat mode pesawat dan buka ulang, respons hilang tidak menggandakan transaksi, dan penolakan tetap terlihat di panel pemulihan. Gunakan staging HTTPS serta akun/data uji yang disetujui. Jangan menyimpulkan kesiapan rilis dari CI atau simulasi browser saja.
+- CI backend juga menguji penolakan lintas akun dan perubahan periode/revisi, pengiriman ulang identik, penolakan setelah tugas dibuka kembali, serta kompatibilitas APK lama. Tes PWA mencakup koneksi gagal, konfirmasi yang tidak cocok, dan penolakan permanen yang tetap tercatat.
+- Sebelum menggantikan APK, buktikan **Tidak Dijemput offline dan pemulihan sinkronisasi di iPhone fisik**, di Safari dan dari Layar Utama. Gunakan staging HTTPS serta akun/data uji yang disetujui. Catat saat mode pesawat, tutup dan buka kembali, pulihkan koneksi, lalu cocokkan satu perubahan di server dengan satu konfirmasi di riwayat. Ulangi dengan respons hilang dan tugas yang berubah, lalu pastikan tidak ada duplikasi dan penolakan tetap terlihat. Jangan menyimpulkan kesiapan rilis dari CI atau simulasi browser saja.

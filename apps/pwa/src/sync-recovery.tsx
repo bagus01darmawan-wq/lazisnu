@@ -7,6 +7,7 @@ type RecoveryRow = SyncTarget & {
   period?: string;
   detail: string;
   notes?: string;
+  supported?: boolean;
   state: CollectionEntry['state'];
   error?: string;
 };
@@ -27,7 +28,7 @@ export function SyncRecovery({ entries, visits, skips, corrections, online, busy
     ...visits.map((item): RecoveryRow => ({ ...item, id: item.offline_id, kind: 'visit',
       label: 'Kunjungan', owner: item.owner_name, detail: visitOutcomes[item.outcome] })),
     ...skips.map((item): RecoveryRow => ({ ...item, id: item.operation_id, kind: 'skip',
-      label: 'Tidak Dijemput', owner: item.owner_name, detail: skipReasons[item.reason_code] })),
+      label: 'Tidak Dijemput', owner: item.owner_name, detail: skipReasons[item.reason_code], supported: item.protocol_version === 1 })),
     ...corrections.map((item): RecoveryRow => ({ ...item, id: item.operation_id, kind: 'correction',
       label: 'Koreksi nominal', owner: item.source.owner_name, period: item.source.period,
       detail: rupiah.format(item.nominal), notes: item.alasan_resubmit })),
@@ -51,7 +52,7 @@ export function SyncRecovery({ entries, visits, skips, corrections, online, busy
           <span className={'status ' + item.state}>{item.state === 'review' ? 'Perlu ditinjau' : 'Menunggu sinkronisasi'}</span>
           {item.notes && <p className="muted">Catatan: {item.notes}</p>}
           {item.error && <p className="muted">{item.error}</p>}
-          {item.kind !== 'collection' || item.label === 'Kunjungan isi' ? (
+          {!item.supported && (item.kind !== 'collection' || item.label === 'Kunjungan isi') ? (
             <p className="muted">Aksi ini belum didukung di versi inti. Catatan tetap di perangkat; hubungi pengurus.</p>
           ) : item.state === 'queued' ? (
             <button className="secondary compact" type="button" disabled={!online || busy}

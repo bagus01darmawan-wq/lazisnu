@@ -246,6 +246,13 @@
       "when": 1796927235000,
       "tag": "0035_collection_needs_review",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796927236000,
+      "tag": "0036_assignments_skip_operation",
+      "breakpoints": true
     }
   ]
 }

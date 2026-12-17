@@ -117,6 +117,7 @@ export interface SkipEntry {
   operation_id: string;
   assignment_id: string;
   assignment_updated_at: string;
+  protocol_version?: 1;
   owner_name: string;
   qr_code: string;
   period: string;

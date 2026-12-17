@@ -72,8 +72,8 @@ test('scope peran, origin permintaan, dan daftar route', async () => {
   assert.equal(crossOrigin.status, 403);
   const privateRoute = await fetch(host + '/api/admin/config');
   assert.equal(privateRoute.status, 404);
-  const skip = await post('assignments/' + fixture.task.id + '/skip', { reason_code: 'OWNER_ABSENT' });
-  assert.equal(skip.status, 404);
+  const reopen = await post('assignments/' + fixture.task.id + '/reopen', {});
+  assert.equal(reopen.status, 404);
   assert.equal(fixture.requests.length, count);
 });
 
