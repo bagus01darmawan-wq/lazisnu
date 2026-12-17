@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="id" data-type="software" data-radius="soft" data-buttons="solid">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kelola Kaleng Infak · NU Care LAZISNU</title>
+  <meta name="description" content="Prototipe inventaris kaleng infak LAZISNU: buka wilayah, cari kaleng, dan periksa kondisi aset.">
+  <meta name="page-type" content="software"><meta name="site-kind" content="software"><meta name="theme-color" content="#12382c">
+  <meta property="og:title" content="Kelola Kaleng Infak · NU Care LAZISNU"><meta property="og:description" content="Inventaris kaleng infak per wilayah."><meta property="og:type" content="website">
+  <link rel="icon" href="../../assets/lazisnu.svg" type="image/svg+xml">
+  <script src="../theme.js"></script><script src="../preview-session.js"></script>
+  <link rel="stylesheet" href="../../assets/motion.css"><link rel="stylesheet" href="../dashboard.css"><link rel="stylesheet" href="cans.css">
+  <script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+  <link rel="stylesheet" href="../operations.css"><link rel="stylesheet" href="../catalog.css">
+  <script src="../../assets/motion.js" defer></script><script src="cans.js" defer></script>
+  <script src="../demo-dialog.js" defer></script><script src="../extra-flows.js" defer></script>
+  <link rel="stylesheet" href="../shell.css"><link rel="stylesheet" href="../theme.css"><script src="../shell.js" defer></script><link rel="stylesheet" href="../preview.css"><script src="../preview-scenarios.js" defer></script>
+</head>
+<body>
+<!-- software · inventaris internal · hijau rimba, kertas hangat, Plus Jakarta Sans · kartu wilayah dan tabel kondisi aset -->
+<a href="#utama" class="skip">Lewati ke inventaris</a>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+
+  <symbol id="can" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="7" ry="3"/><path d="M5 5v14c0 1.66 3.13 3 7 3s7-1.34 7-3V5M5 17c0 1.66 3.13 3 7 3s7-1.34 7-3"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24"><path d="M20 12H5m6 6-6-6 6-6"/></symbol>
+  <symbol id="branch" viewBox="0 0 24 24"><path d="M12 8v5m-7 4v-4h14v4"/><rect x="9" y="2" width="6" height="6" rx="1.5"/><rect x="2" y="17" width="6" height="5" rx="1.5"/><rect x="16" y="17" width="6" height="5" rx="1.5"/></symbol>
+</svg>
+<div class="layout" data-shell-page="cans">
+  <aside class="shell-sidebar" data-shell-sidebar></aside>
+  <div class="stage">
+    <header class="shell-top" data-shell-top><div class="wrap shell-topbar"><strong>Kelola kaleng</strong></div></header>
+    <main class="wrap" id="utama" tabindex="-1">
+      <section class="hero cans-head" data-enter aria-labelledby="cans-title">
+        <a id="back-link" class="back-link" href="./" hidden><svg aria-hidden="true"><use href="#back"/></svg>Kembali ke daftar wilayah</a>
+        <p class="eyebrow">INVENTARIS LAZISNU</p><h1 id="cans-title">Kelola kaleng infak</h1>
+        <p class="auth-lead" id="cans-lead">Pilih wilayah untuk membuka daftar kaleng dan melihat kondisi aset.</p>
+        <div class="inventory" data-enter-media><div><p id="inventory-label">Cakupan inventaris</p><strong id="inventory-scope">Seluruh wilayah kecamatan</strong></div><div><p>Jumlah kaleng</p><strong id="inventory-total">12</strong></div><div><p>Kaleng aktif</p><strong id="inventory-active">7</strong></div></div>
+      </section>
+      <section class="section" id="regions" aria-labelledby="regions-title"><div class="section-head"><div><h2 id="regions-title">Wilayah inventaris</h2><p>Daftar ranting dan dukuh yang tersedia.</p></div></div><div id="region-list" class="region-grid"></div></section>
+      <section class="section" id="records" aria-labelledby="records-title" hidden>
+        <div class="section-head"><div><h2 id="records-title">Daftar kaleng</h2><p id="result-count" role="status"></p></div></div>
+        <div class="panel record-panel">
+          <div class="filters"><label><span>Cari kaleng</span><input id="search" type="search" placeholder="Nama pemilik atau kode"></label><label><span>Kondisi aset</span><select id="condition"><option value="all">Semua kondisi</option><option value="active" selected>Aktif</option><option value="paused">Nonaktif</option><option value="damaged">Rusak</option><option value="lost">Hilang</option><option value="returned">Dikembalikan</option></select></label><button type="button" id="reset" class="reset">Atur ulang filter</button></div>
+          <table class="can-table"><caption class="sr">Daftar kaleng berdasarkan wilayah dan filter</caption><thead><tr><th scope="col">Kaleng</th><th scope="col">Pemilik contoh</th><th scope="col">Kondisi aset</th><th scope="col"><span class="sr">Tindakan</span></th></tr></thead><tbody id="rows"></tbody></table>
+          <p id="no-records" class="empty" hidden>Tidak ada kaleng yang cocok. Ubah kondisi atau kata pencarian.</p>
+        </div>
+      </section>
+      <footer><span>NU Care LAZISNU · Inventaris kaleng</span><span>Prototipe lokal · bukan data operasional</span></footer>
+      <noscript><p>Aktifkan JavaScript untuk membuka daftar kaleng simulasi.</p></noscript>
+    </main>
+  </div>
+</div>
+<dialog id="can-dialog" aria-labelledby="dialog-title"><div class="dialog-top"><div><p class="eyebrow">RINCIAN KALENG</p><h2 id="dialog-title"></h2></div><form method="dialog"><button class="reset" type="submit">Tutup rincian</button></form></div><dl id="can-details"></dl></dialog>
+</body>
+</html>

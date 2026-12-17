@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="id" data-type="software" data-radius="soft" data-buttons="solid">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Penugasan Rutin · NU Care LAZISNU</title>
+  <meta name="description" content="Penugasan penjemputan kaleng per wilayah dan petugas."><meta name="page-type" content="software"><meta name="site-kind" content="software"><meta name="theme-color" content="#12382c">
+  <meta property="og:title" content="Penugasan Rutin · NU Care LAZISNU"><meta property="og:description" content="Penugasan penjemputan kaleng per wilayah dan petugas."><meta property="og:type" content="website">
+  <link rel="icon" href="../../assets/lazisnu.svg" type="image/svg+xml">
+  <script src="../theme.js"></script><script src="../preview-session.js"></script>
+  <link rel="stylesheet" href="../../assets/motion.css"><link rel="stylesheet" href="../dashboard.css"><link rel="stylesheet" href="../operations.css">
+  <script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+  <link rel="stylesheet" href="../catalog.css">
+  <script src="../../assets/motion.js" defer></script><script src="assignments.js" defer></script>
+  <script src="../demo-dialog.js" defer></script><script src="../extra-flows.js" defer></script>
+  <link rel="stylesheet" href="../shell.css"><link rel="stylesheet" href="../theme.css"><script src="../shell.js" defer></script><link rel="stylesheet" href="../preview.css"><script src="../preview-scenarios.js" defer></script>
+</head>
+<body>
+<!-- software · operasional internal · hijau rimba, kertas hangat, Plus Jakarta Sans · data dan status tugas sebagai visual utama -->
+<a href="#utama" class="skip">Lewati ke halaman utama</a>
+<div class="layout" data-shell-page="assignments">
+  <aside class="shell-sidebar" data-shell-sidebar></aside>
+  <div class="stage">
+    <header class="shell-top" data-shell-top><div class="wrap shell-topbar"><strong>Penugasan rutin</strong></div></header>
+    <main class="wrap" id="utama" tabindex="-1">
+      <section class="hero" data-enter aria-labelledby="page-title"><div class="ops-heading">
+        <a id="back-link" href="./" class="ops-back" hidden>Kembali ke daftar wilayah</a><p class="eyebrow">PENJEMPUTAN KALENG</p><h1 id="page-title">Penugasan rutin</h1><p class="lead" id="page-lead">Pilih wilayah untuk memantau penugasan dan hasil kunjungan petugas.</p>
+      </div><div class="ops-summary assignment" data-enter-media><div><p id="ops-scope-label">Periode penugasan</p><strong id="ops-scope">Juni 2026</strong></div><div><p>Kaleng ditugaskan</p><strong id="total-tasks">12</strong></div><div><p>Penugasan selesai</p><strong id="closed-tasks">8</strong></div></div></section>
+      <section id="regions" class="section" aria-labelledby="regions-title"><div class="section-head"><div><h2 id="regions-title">Penugasan per wilayah</h2><p class="lead">Bandingkan jumlah tugas dan progres tiap wilayah.</p></div></div><div class="panel ops-list" id="region-list"></div></section>
+<section id="tasks" class="section" aria-labelledby="tasks-title" hidden>
+<div class="section-head"><div><h2 id="tasks-title">Penugasan wilayah</h2><p class="lead" id="task-count" role="status"></p></div><label class="period">Periode tugas<select id="assignment-period"><option value="6">Juni 2026</option><option value="5">Mei 2026</option></select></label></div>
+<div class="preview-tools" role="group" aria-label="Tampilan penugasan"><button type="button" class="ops-button" id="queue-tab">Kelola penugasan</button><button type="button" class="ops-button" id="history-tab">Riwayat penugasan</button></div>
+<div id="assignment-queue" class="panel ops-list" data-task-view="kelola"><div class="catalog-panel-head"><h3>Kaleng yang belum ditugaskan</h3></div><div id="queue-rows"></div></div>
+<div id="assignment-history" class="panel ops-list" data-task-view="riwayat">
+<div class="ops-tools"><label class="search-control">Cari penugasan<input id="task-search" type="search" placeholder="Cari kode kaleng"></label><label>Status tugas<select id="task-state"><option value="all">Semua status</option><option value="active">Ditugaskan</option><option value="done">Selesai</option><option value="reassigned">Ditugaskan ulang</option><option value="missed">Terlewat</option></select></label><label>Petugas<select id="task-officer"><option value="all">Semua petugas</option></select></label></div>
+<table class="ops-table"><caption class="sr">Daftar penugasan wilayah</caption><thead><tr><th scope="col">Kode kaleng</th><th scope="col" class="hide-mobile">Petugas</th><th scope="col">Status tugas</th></tr></thead><tbody id="task-rows"></tbody></table><p id="task-empty" class="ops-empty" hidden>Tidak ada penugasan yang sesuai dengan filter.</p>
+</div></section>
+      <footer><span>NU Care LAZISNU · Penugasan Rutin</span><span>Prototipe lokal · bukan data operasional</span></footer>
+      <noscript><p>Aktifkan JavaScript untuk melihat data simulasi.</p></noscript>
+    </main>
+  </div>
+</div>
+
+</body>
+</html>
