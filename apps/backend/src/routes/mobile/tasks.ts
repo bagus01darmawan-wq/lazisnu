@@ -961,7 +961,7 @@ export async function tasksRoutes(fastify: FastifyInstance) {
         // New offline requests yield instead of waiting if another submission
         // already holds the assignment while it is acquiring the can lock.
         const [locked] = await tx.select().from(schema.assignments).where(owned)
-          .for('update', { noWait: offline });
+          .for('update', offline ? { noWait: true } : undefined);
         if (!locked) throw invalid();
         if (locked.canId !== snapshot.canId) throw changed();
 
