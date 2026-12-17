@@ -14,6 +14,7 @@ import { fieldPages, fieldTab, navigateTo, useRequestedPage } from './navigation
 import type { FieldTab, PwaPage } from './navigation.ts';
 import { InstallGuide, UpdateNotice, usePwaUpdate } from './pwa-controls.tsx';
 import { storage } from './storage.ts';
+import { SetoranPage } from './setoran.tsx';
 import './styles.css';
 
 const markerKey = 'lazisnu.pwa.petugas';
@@ -61,6 +62,20 @@ function AppHeader({ user, onLogout }: { user: PwaUser; onLogout: () => void }) 
   </div></header>;
 }
 
+function FinanceApp({ user, onLogout }: { user: PwaUser; onLogout: () => void }) {
+  const [offline, setOffline] = useState(!navigator.onLine);
+  useEffect(() => {
+    const update = () => setOffline(!navigator.onLine);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
+  }, []);
+  return <div className="field-app">
+    <AppHeader user={user} onLogout={onLogout} />
+    <main className="app-content"><SetoranPage user={user} offline={offline} /></main>
+  </div>;
+}
+
 function Icon({ tab }: { tab: FieldTab }) {
   return <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
     strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -68,6 +83,7 @@ function Icon({ tab }: { tab: FieldTab }) {
     {tab === 'Tugas' && <path d="M8 5H5v16h14V5h-3M9 3h6v4H9zM8 12h8m-8 4h8" />}
     {tab === 'Scan' && <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M3 12h18" />}
     {tab === 'Riwayat' && <path d="M3 12a9 9 0 1 1 2.6 6.4M3 8v4h4m5-5v5l3 2" />}
+    {tab === 'Setoran' && <path d="M5 4h14v16l-3-2-4 2-4-2-3 2zM8 8h8m-8 4h8" />}
   </svg>;
 }
 
@@ -405,6 +421,11 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
     }
   }
 
+  function pendingForPeriod(period: string) {
+    return [...entries, ...visits, ...skips].filter(item => item.period === period && item.state !== 'synced').length
+      + corrections.filter(item => item.source.period === period && item.state !== 'synced').length;
+  }
+
   const queued = entries.filter(entry => entry.state === 'queued').length
     + corrections.filter(entry => entry.state === 'queued').length
     + visits.filter(entry => entry.state === 'queued').length
@@ -529,6 +550,8 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
                 <h1>Pindai kaleng</h1>
                 <Scanner busy={busy} onCode={code => void find(code)} />
               </section>
+            ) : tab === 'Setoran' ? (
+              <SetoranPage user={user} offline={offline} pendingForPeriod={pendingForPeriod} refreshKey={historyRevision} />
             ) : (
               <CollectionHistory account={account} entries={entries} skips={skips} visits={visits} corrections={corrections}
                 offline={offline} refreshKey={historyRevision} canWrite={canWrite}
@@ -580,7 +603,7 @@ function App() {
         if (active) verify(user);
       } catch (failure) {
         if (!active) return;
-        if (connectionFailed(failure) && cached && !localStorage.getItem(logoutKey) && canRestoreOffline(cached.verifiedAt)) {
+        if (connectionFailed(failure) && cached?.user.role === 'PETUGAS' && !localStorage.getItem(logoutKey) && canRestoreOffline(cached.verifiedAt)) {
           setInitiallyOffline(true);
           setSession(cached);
         } else if (cached) {
@@ -622,6 +645,8 @@ function App() {
         ) : session?.user.role === 'PETUGAS' ? (
           <FieldApp key={session.user.id} session={session} page={destination} onSignOut={signOut}
             onVerify={verify} initiallyOffline={initiallyOffline} />
+        ) : session?.user.role === 'STAF_KEUANGAN' ? (
+          <FinanceApp key={session.user.id} user={session.user} onLogout={() => signOut()} />
         ) : (
           <>
             {notice && <p className="session-notice" role="status">{notice}</p>}

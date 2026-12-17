@@ -31,7 +31,7 @@ type RequestOptions = { body?: object; account?: string; method?: 'DELETE' };
 async function request<T>(route: string, opts: RequestOptions = {}): Promise<T> {
   const timeout = new AbortController();
   const method = opts.method ?? (opts.body ? 'POST' : 'GET');
-  const timer = window.setTimeout(() => timeout.abort(), 15000);
+  const timer = window.setTimeout(() => timeout.abort(), route.endsWith('/pdf') ? 35000 : 15000);
   const finishWrite = method === 'GET' ? undefined : beginWrite();
   try {
     const headers: Record<string, string> = {};

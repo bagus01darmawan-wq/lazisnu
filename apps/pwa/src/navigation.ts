@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-export const fieldPages = { Beranda: 'beranda', Tugas: 'tugas', Scan: 'scan', Riwayat: 'riwayat' } as const;
+export const fieldPages = { Beranda: 'beranda', Tugas: 'tugas', Scan: 'scan', Riwayat: 'riwayat', Setoran: 'setoran' } as const;
 export type FieldTab = keyof typeof fieldPages;
 export type PwaPage = (typeof fieldPages)[FieldTab];
 const pages = new Set<string>(Object.values(fieldPages));

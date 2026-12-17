@@ -65,6 +65,7 @@ export function createFixture({ freshTask = false, waitingFor } = {}) {
       if (input.password !== 'uji-saja') return send(401, error('INVALID_CREDENTIALS'));
       if (input.identifier === 'petugas-uji') return send(200, ok(session()));
       if (input.identifier === 'staf-uji') return send(200, ok(session({ ...user, id: 's1', role: 'UNSUPPORTED' })));
+      if (input.identifier === 'keuangan-uji') return send(200, ok(session({ ...user, id: 'f1', role: 'STAF_KEUANGAN' })));
       return send(401, error('INVALID_CREDENTIALS'));
     }
     if (path === '/v1/auth/request-otp') return send(200, ok({ retry_after_seconds: 300 }));
@@ -79,10 +80,15 @@ export function createFixture({ freshTask = false, waitingFor } = {}) {
       sessions.delete(user.id);
       return send(200, ok({}));
     }
-    if (!req.headers.authorization?.endsWith('.fixture-access') || !sessions.has(user.id)) {
+    const claims = req.headers.authorization?.endsWith('.fixture-access')
+      ? JSON.parse(Buffer.from(req.headers.authorization.split('.')[1], 'base64url').toString('utf8')) : {};
+    if (!sessions.has(claims.userId)) {
       return send(401, error('UNAUTHORIZED'));
     }
-    if (path === '/v1/auth/me') return send(200, ok({ ...user, officer: { is_active: true } }));
+    if (path === '/v1/auth/me') return send(200, ok({ ...user, id: claims.userId, role: claims.role, officer: { is_active: true } }));
+    if (/^\/v1\/mobile\/submissions\/[0-9a-f-]{36}\/(?:sign|countersign)$/.test(path)) {
+      return send(200, ok({ status: path.endsWith('/countersign') ? 'FINAL' : 'PPK_SIGNED', version: input.expected_version + 1 }));
+    }
     if (path === '/v1/mobile/period-context') return send(200, ok({
       display_period: { year: 2026, month: 12 },
       awaiting_signature: waitingFor ? [{ period: task.period, waiting_for: waitingFor }] : [],

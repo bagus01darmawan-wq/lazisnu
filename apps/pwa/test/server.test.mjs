@@ -77,6 +77,25 @@ test('scope peran, origin permintaan, dan daftar route', async () => {
   assert.equal(fixture.requests.length, count);
 });
 
+test('tanda tangan petugas dan bendahara hanya diteruskan untuk perannya sendiri', async () => {
+  const petugas = await post('login', { identifier: 'petugas-uji', password: 'uji-saja' });
+  const finance = await post('login', { identifier: 'keuangan-uji', password: 'uji-saja' });
+  assert.equal(petugas.status, 200);
+  assert.equal(finance.status, 200);
+  const field = { Cookie: cookieHeader(petugas), 'X-PWA-Account': (await petugas.json()).data.id };
+  const office = { Cookie: cookieHeader(finance), 'X-PWA-Account': (await finance.json()).data.id };
+  const route = 'submissions/' + crypto.randomUUID();
+  const input = { signature_png: 'data:image/png;base64,' + 'a'.repeat(100), consent: true, expected_version: 1 };
+  const before = fixture.requests.length;
+  assert.equal((await post(route + '/countersign', input, field)).status, 403);
+  assert.equal((await post(route + '/sign', input, office)).status, 403);
+  assert.equal((await post('collections/batch', { collections: [] }, office)).status, 403);
+  assert.equal(fixture.requests.length, before);
+  assert.equal((await (await post(route + '/sign', input, field)).json()).data.status, 'PPK_SIGNED');
+  assert.equal((await (await post(route + '/countersign', { ...input, expected_version: 2 }, office)).json()).data.status, 'FINAL');
+  assert.deepEqual(fixture.requests.at(-1).input, { ...input, expected_version: 2 });
+});
+
 test('OTP memakai kontrak petugas dan token tetap di cookie HttpOnly', async () => {
   const requested = await post('request-otp', { phone: '080000000001', irrelevant: 'discard' });
   assert.equal(requested.status, 200);

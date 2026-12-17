@@ -15,11 +15,27 @@ const authRoutes = new Map([
   ['/api/logout', '/v1/auth/logout'],
 ]);
 const pickupRoles = ['PETUGAS'];
+const financeRoles = ['STAF_KEUANGAN'];
+const setoranRoles = [...pickupRoles, ...financeRoles];
+const submissionRoutes = new Map([
+  ['/api/submissions', ['GET', pickupRoles]],
+  ['/api/submissions/signed-history', ['GET', pickupRoles]],
+  ['/api/keuangan/inbox', ['GET', financeRoles]],
+  ['/api/keuangan/history', ['GET', financeRoles]],
+  ['/api/period-context', ['GET', setoranRoles]],
+]);
+
+function submissionEndpoint(path) {
+  if (submissionRoutes.has(path)) return submissionRoutes.get(path);
+  const action = path.match(/^\/api\/submissions\/[0-9a-f-]{36}\/(sign|countersign|berita-acara|pdf|pdf-versions)$/i)?.[1];
+  if (action === 'sign') return ['POST', pickupRoles];
+  if (action === 'countersign') return ['POST', financeRoles];
+  if (action) return ['GET', setoranRoles];
+}
 const mobileRoutes = new Map([
   ['/api/tasks', 'GET'],
   ['/api/dashboard', 'GET'],
   ['/api/tasks/stats-range', 'GET'],
-  ['/api/period-context', 'GET'],
   ['/api/collections/batch', 'POST'],
   ['/api/collections', 'POST'],
   ['/api/history', 'GET'],
@@ -63,7 +79,7 @@ function claimsOf(token) {
 }
 
 function sessionUser(user) {
-  if (!user || !pickupRoles.includes(user.role) || typeof user.id !== 'string' || !user.id) {
+  if (!user || !setoranRoles.includes(user.role) || typeof user.id !== 'string' || !user.id) {
     throw new RequestError(403, 'ROLE_UNSUPPORTED', 'Peran akun ini belum tersedia di Lazisnu PWA.');
   }
   return {
@@ -285,7 +301,8 @@ export function createPwaServer({
         return send(response, 200, { success: true, data: sessionUser(result.body.data) });
       }
 
-      const method = mobileEndpoint(path);
+      const endpoint = submissionEndpoint(path) ?? [mobileEndpoint(path), pickupRoles];
+      const [method, allowedRoles] = endpoint;
       if (!method || method !== request.method) {
         throw new RequestError(404, 'NOT_FOUND', 'Rute tidak tersedia.');
       }
@@ -295,11 +312,12 @@ export function createPwaServer({
       if (claims.userId !== request.headers['x-pwa-account'] || !claims.userId) {
         throw new RequestError(403, 'ACCOUNT_CHANGED', 'Akun aktif telah berubah. Buka ulang aplikasi.');
       }
-      if (!pickupRoles.includes(claims.role)) {
+      if (!allowedRoles.includes(claims.role)) {
         throw new RequestError(403, 'FORBIDDEN', 'Peran ini tidak dapat mengakses layanan tersebut.');
       }
       const target = '/v1/mobile' + path.slice(4);
-      const body = method === 'POST' ? await readJson(request) : undefined;
+      const signing = path.endsWith('/sign') || path.endsWith('/countersign');
+      const body = method === 'POST' ? await readJson(request, signing ? 70 * 1024 : undefined) : undefined;
       const result = await requestUpstream(target, { method, body, token: tokens.access, search: url.search });
       return send(response, result.status, result.body);
     } catch (error) {
