@@ -9,8 +9,10 @@ import { dashboardJs } from '../dist/dashboard-ui.js';
 class Element {
   constructor() { this.listeners = {}; this.children = []; this.hidden = false; this.textContent = ''; this.fields = {}; this.resets = 0; }
   addEventListener(type, handler) { this.listeners[type] = handler; }
-  append(...children) { this.children.push(...children); }
-  replaceChildren(...children) { this.children = children; }
+  append(...children) { for (const child of children) this.insertBefore(child, null); }
+  insertBefore(child, next) { child.remove?.(); child.parent = this; const index = next ? this.children.indexOf(next) : this.children.length; this.children.splice(index, 0, child); }
+  remove() { if (this.parent) { this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; } }
+  replaceChildren(...children) { for (const child of [...this.children]) { if (child.remove) child.remove(); } this.children = []; this.append(...children); }
   setAttribute(name, value) { this[name] = value; }
   reset() { this.resets += 1; }
 }
@@ -145,7 +147,74 @@ test('formulir QR mengirim method qrcode dan menampilkan gambar QR', async () =>
   await form.listeners.submit({ preventDefault() {} });
   const post = calls.find((call) => call.method === 'POST' && call.url.endsWith('/pair'));
   assert.deepEqual(post.body, { method: 'qrcode', slot: 'backup', revision: 0 });
-  assert.ok(form.children.some((item) => typeof item.src === 'string' && item.src.includes('/qrcode')));
-  assert.ok(form.children.some((item) => item.textContent.includes('Pindai QR')));
-  assert.equal(document.getElementById('notice').textContent, 'Kode QR penautan siap.');
+  const image = form.children.find((item) => typeof item.src === 'string' && item.src.includes('/qrcode'));
+  const qrStatus = form.children.find((item) => item.role === 'status');
+  assert.equal(image.hidden, true);
+  assert.match(qrStatus.textContent, /Menunggu gambar/);
+  image.listeners.error();
+  assert.equal(image.hidden, true);
+  assert.match(qrStatus.textContent, /mencoba lagi otomatis/);
+  image.listeners.load();
+  assert.equal(image.hidden, false);
+  assert.match(qrStatus.textContent, /Kode QR siap/);
+});
+
+function dashboardFixture(handlers, branches) {
+  const elements = new Map(); const timers = [];
+  const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); } };
+  async function fetch(url) {
+    if (url === '/api/me') return ok({ username: 'admin.demo', role: 'admin', mustChange: false, csrf: 'dummy' });
+    if (url === '/api/branches') return ok({ branches });
+    if (url === '/api/accounts') return ok({ accounts: [] });
+    return handlers(url);
+  }
+  runInNewContext(dashboardJs, { document, FormData: FakeFormData, Option, fetch, console, setTimeout: (fn) => timers.push(fn) });
+  return { get: document.getElementById, timers };
+}
+const branchA = { id: '90000000-0000-4000-8000-000000000001', name: 'Ranting A', code: 'A' };
+const branchB = { id: '90000000-0000-4000-8000-000000000002', name: 'Ranting B', code: 'B' };
+const branchDetails = { revision: 0, primary: null, backup: null, owned: [] };
+const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
+
+for (const step of ['detail', 'penautan']) test('respons lama ' + step + ' tidak mengubah panel ranting yang baru dipilih', async () => {
+  let resolveOld;
+  const oldResponse = new Promise((resolve) => { resolveOld = resolve; });
+  const pairings = { pairings: [{ session_id: 'PENANDA-A', slot: 'primary', status: 'pairing' }] };
+  const { get } = dashboardFixture((url) => {
+    if (url.endsWith('/jobs')) return ok({ ...branchDetails, jobs: [] });
+    if (url.endsWith('/pair')) return url.includes(branchA.id) && step === 'penautan' ? oldResponse : ok({ pairings: [] });
+    return url.endsWith(branchA.id) && step === 'detail' ? oldResponse : ok(branchDetails);
+  }, [branchA, branchB]);
+  await nextTurn();
+  const [a, b] = get('branches').children.map((item) => item.children[1]);
+  const oldClick = a.listeners.click();
+  assert.match(get('branch-details').children[0].textContent, /Memuat ranting Ranting A/);
+  await nextTurn();
+  await b.listeners.click();
+  const current = [...get('branch-details').children];
+  resolveOld(ok(step === 'detail' ? branchDetails : pairings));
+  await oldClick;
+  assert.match(current[0].textContent, /^Ranting B/);
+  assert.deepEqual(get('branch-details').children, current);
+});
+
+test('pembaruan antrean mempertahankan tombol Batalkan pada baris yang masih ada', async () => {
+  const job = { id: 'lama', kind: 'text', status: 'queued', recipient_masked: '••••0001', attempts: [], expires: Date.now() + 60000 };
+  let jobs = [job];
+  const { get, timers } = dashboardFixture((url) => url.endsWith('/jobs') ? ok({ ...branchDetails, jobs }) : url.endsWith('/pair') ? ok({ pairings: [] }) : ok(branchDetails), [branchA]);
+  await nextTurn();
+  await get('branches').children[0].children[1].listeners.click();
+  const queue = get('branch-details').children.find((item) => item.children[0]?.textContent === 'Antrean pesan uji');
+  const list = queue.children.at(-1);
+  const oldRow = list.children[0]; const cancel = oldRow.children[2];
+  jobs = [{ ...job, status: 'sending' }, { ...job, id: 'baru' }];
+  await timers.shift()();
+  assert.equal(list.children[1], oldRow);
+  assert.equal(oldRow.children[2], cancel);
+  assert.match(oldRow.children[0].textContent, /Sedang mengirim/);
+  jobs = [{ ...job, status: 'cancelled' }];
+  await timers.shift()();
+  assert.equal(list.children.length, 1);
+  assert.equal(list.children[0], oldRow);
+  assert.equal(cancel.hidden, true);
 });

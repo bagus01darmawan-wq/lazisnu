@@ -11,7 +11,7 @@ export const dashboardHtml = `<!doctype html>
 export const dashboardCss = `:root{font-family:system-ui,sans-serif;color:#183128;background:#f2f7f3;line-height:1.5}body{margin:0}main{max-width:900px;margin:auto;padding:24px}header{padding:12px 0 20px}.eyebrow{font-weight:700;letter-spacing:.12em;color:#26714f;font-size:.8rem}h1{margin:.2em 0}h2{margin-top:0}.card{background:#fff;border:1px solid #d4e4d9;border-radius:12px;padding:22px;margin:16px 0;box-shadow:0 3px 14px #163a1c0d}form{display:grid;gap:12px;max-width:480px}label{display:grid;gap:4px;font-weight:600}input,select,textarea,button{font:inherit;padding:10px;border-radius:7px;border:1px solid #a9c6b4}button{background:#17663d;color:white;cursor:pointer;font-weight:600}button:hover{background:#104b2d}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #ecb84f;outline-offset:2px}.secondary{background:white;color:#145833}.bar{display:flex;justify-content:space-between;align-items:center;gap:12px}.row{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid #e6eee8;padding:12px 0}.actions{display:flex;gap:8px;flex-wrap:wrap}.actions button{padding:7px 10px}#notice{color:#8a321b;font-weight:600;min-height:1.5em}footer{color:#5c7364;font-size:.85rem;margin-top:24px}[hidden]{display:none!important}@media(max-width:500px){.row{align-items:flex-start;flex-direction:column}main{padding:16px}}`;
 export const dashboardJs = `
 'use strict';
-const $ = (id) => document.getElementById(id); let csrf = ''; let me = null; let branches = []; let visibleBranch = ''; let queueViewGeneration = 0; const watchedPairs = new Set();
+const $ = (id) => document.getElementById(id); let csrf = ''; let me = null; let branches = []; let visibleBranch = ''; let branchViewGeneration = 0; const watchedPairs = new Set();
 function notice(message) { $('notice').textContent = message || ''; }
 async function api(url, options = {}) {
   const init = { credentials: 'same-origin', ...options, headers: { ...(options.headers || {}) } };
@@ -23,35 +23,42 @@ async function api(url, options = {}) {
 function errorText(error) { const messages = { unauthorized:'Nama pengguna atau kata sandi tidak sesuai.', forbidden:'Akses ditolak.', directory_unavailable:'Daftar ranting tidak tersedia.', account_conflict:'Nama pengguna atau ranting sudah digunakan.', invalid_request:'Periksa kembali isian Anda.', rate_limited:'Terlalu banyak percobaan. Coba lagi nanti.', session_expired:'Sesi berakhir. Masuk kembali.', last_admin:'Admin aktif terakhir tidak dapat dinonaktifkan.', mapping_stale:'Slot telah berubah. Muat ulang ranting dan periksa pemetaan.', mapping_conflict:'Sesi tidak dapat digunakan; periksa statusnya.', audit_unavailable:'Penyimpanan audit tidak tersedia atau penuh.', connections_disabled:'Koneksi WhatsApp belum diaktifkan.', connection_unavailable:'Sambungan belum berhasil. Coba sambungkan kembali.', pair_in_progress:'Masih ada penautan pada slot ini.', pair_not_ready:'Sesi belum terhubung dan tersimpan lengkap. Tunggu lalu periksa lagi.', pairing_unavailable:'Gagal meminta kode. Catat ID sesi dan periksa status sebelum mencoba lagi.' }; return (messages[error.message] || 'Operasi gagal. Periksa kembali atau hubungi admin.') + (error.details && error.details.session_id ? ' ID sesi: ' + error.details.session_id + ' · Tahap: ' + error.details.stage + (error.details.disconnect_code ? ' · Kode koneksi: ' + error.details.disconnect_code : '') : ''); }
 function showLoggedOut() { me = null; csrf = ''; visibleBranch = ''; $('login').hidden = false; $('app').hidden = true; $('login-form').reset(); }
 function row(label, buttonLabel, onClick) { const container = document.createElement('div'); container.className = 'row'; const text = document.createElement('span'); text.textContent = label; container.append(text); if (onClick) { const button = document.createElement('button'); button.textContent = buttonLabel; button.type = 'button'; button.addEventListener('click', onClick); container.append(button); } return container; }
-function watchPending(branch, sessionId, slot, info, onPoll) {
-  const key = branch.id + ':' + sessionId; if (watchedPairs.has(key)) return; watchedPairs.add(key);
+function watchPending(branch, sessionId, slot, info, generation, isCurrent, onPoll) {
+  const key = generation + ':' + sessionId; if (watchedPairs.has(key)) return; watchedPairs.add(key);
   const poll = async () => {
-    if (!me || visibleBranch !== branch.id) { watchedPairs.delete(key); return; }
+    if (!isCurrent()) { watchedPairs.delete(key); return; }
     try {
       const result = await api('/api/branches/' + encodeURIComponent(branch.id) + '/pair');
-      if (!me || visibleBranch !== branch.id) { watchedPairs.delete(key); return; }
+      if (!isCurrent()) { watchedPairs.delete(key); return; }
       const pair = result.pairings.find((item) => item.session_id === sessionId);
       if (pair && onPoll) onPoll(pair);
       if (!pair) {
         watchedPairs.delete(key);
         const data = await api('/api/branches/' + encodeURIComponent(branch.id));
-        if (!me || visibleBranch !== branch.id) return;
-        await showBranch(branch);
-        notice(data[slot] ? 'Nomor tertaut dan tersimpan pada ranting.' : 'Proses penautan sudah tidak aktif.');
+        if (!isCurrent()) return;
+        if (await showBranch(branch)) notice(data[slot] ? 'Nomor tertaut dan tersimpan pada ranting.' : 'Proses penautan sudah tidak aktif.');
         return;
       }
       if (pair.error) { watchedPairs.delete(key); info.textContent = 'Penautan belum selesai: ' + errorText(new Error(pair.error)); return; }
       if (pair.status === 'failed' || pair.status === 'retired') { watchedPairs.delete(key); info.textContent = 'Penautan tidak berhasil. Periksa status nomor sebelum mencoba lagi.'; return; }
       info.textContent = pair.status === 'connected' ? 'Nomor terhubung, sedang disimpan ke ranting…' : 'Menunggu penautan WhatsApp…';
       setTimeout(poll, 1500);
-    } catch (error) { watchedPairs.delete(key); if (me && visibleBranch === branch.id) info.textContent = 'Tidak dapat memperbarui status: ' + errorText(error); }
+    } catch (error) { watchedPairs.delete(key); if (isCurrent()) info.textContent = 'Tidak dapat memperbarui status: ' + errorText(error); }
   };
   setTimeout(poll, 1500);
 }
 async function showBranch(branch) {
   visibleBranch = branch.id;
-  const queueGeneration = ++queueViewGeneration;
-  const data = await api('/api/branches/' + encodeURIComponent(branch.id)); const area = $('branch-details'); area.replaceChildren();
+  const generation = ++branchViewGeneration;
+  const isCurrent = () => !!me && visibleBranch === branch.id && branchViewGeneration === generation;
+  const reloadBranch = () => isCurrent() ? showBranch(branch) : Promise.resolve(false);
+  const area = $('branch-details');
+  const loading = document.createElement('p'); loading.setAttribute('role', 'status'); loading.textContent = 'Memuat ranting ' + branch.name + '…'; area.replaceChildren(loading);
+  let data;
+  try { data = await api('/api/branches/' + encodeURIComponent(branch.id)); }
+  catch (error) { if (isCurrent()) loading.textContent = 'Gagal memuat ranting ' + branch.name + '. ' + errorText(error); return false; }
+  if (!isCurrent()) return false;
+  area.replaceChildren();
   const labels = { not_monitored:'Belum dipantau', disconnected:'Terputus', connecting:'Menghubungkan', pairing:'Penautan', connected:'Terhubung', stopping:'Menghentikan', failed:'Gagal', inspection_required:'Perlu pemeriksaan', retired:'Diarsipkan' };
   const show = (slot) => slot ? ((slot.masked_number || 'Nomor tidak diketahui') + ' — ' + (labels[slot.status] || 'Status tidak diketahui') + (slot.connection_code ? ' (kode ' + slot.connection_code + ')' : '')) : 'Belum ada sesi';
   const description = document.createElement('p'); description.textContent = branch.name + ' · Utama: ' + show(data.primary) + ' · Cadangan: ' + show(data.backup); area.append(description);
@@ -63,7 +70,7 @@ async function showBranch(branch) {
     for (const [position, label, current] of [['primary', 'utama', primary], ['backup', 'cadangan', backup]]) {
     if (current && (current.status === 'disconnected' || current.status === 'inspection_required' || current.status === 'failed')) {
       const button = document.createElement('button'); button.type = 'button'; button.textContent = 'Sambung kembali nomor ' + label;
-      button.addEventListener('click', async () => { button.disabled = true; try { await api('/api/branches/' + encodeURIComponent(branch.id) + '/slots/' + position + '/connect', { method:'POST', body:{ revision } }); notice('Menghubungkan kembali nomor ' + label + '.'); } catch (error) { notice(errorText(error)); if (error.message === 'mapping_stale') await showBranch(branch).catch(() => {}); } finally { button.disabled = false; } }); connectionActions.append(button);
+      button.addEventListener('click', async () => { button.disabled = true; try { await api('/api/branches/' + encodeURIComponent(branch.id) + '/slots/' + position + '/connect', { method:'POST', body:{ revision } }); notice('Menghubungkan kembali nomor ' + label + '.'); } catch (error) { notice(errorText(error)); if (error.message === 'mapping_stale') await reloadBranch(); } finally { button.disabled = false; } }); connectionActions.append(button);
     }
     if (current && current.status === 'connected') {
       const button = document.createElement('button'); button.type = 'button'; button.className = 'secondary'; button.textContent = 'Putuskan sementara nomor ' + label;
@@ -78,8 +85,8 @@ async function showBranch(branch) {
     if (assigning && !select.value) { notice('Pilih nomor milik ranting ini terlebih dahulu.'); return; }
     if (!confirm(assigning ? 'Tetapkan nomor yang dipilih pada posisi ini?' : action === 'swap' ? 'Tukar posisi utama dan cadangan?' : 'Lepas dari pemetaan? Ini tidak menghapus sesi atau logout WhatsApp.')) return;
     const body = { action, revision:data.revision }; if (assigning) body.session_id = select.value;
-    try { await api('/api/branches/' + encodeURIComponent(branch.id) + '/mapping', { method:'POST', body }); await showBranch(branch); notice('Pemetaan diperbarui.'); }
-    catch (error) { notice(errorText(error)); if (error.message === 'mapping_stale') await showBranch(branch).catch(() => {}); }
+    try { await api('/api/branches/' + encodeURIComponent(branch.id) + '/mapping', { method:'POST', body }); if (await reloadBranch()) notice('Pemetaan diperbarui.'); }
+    catch (error) { notice(errorText(error)); if (error.message === 'mapping_stale') await reloadBranch(); }
   }); actions.append(button); };
   if (data.primary || data.backup) add('Tukar utama/cadangan', 'swap');
   if (data.primary) add('Lepas utama', 'remove_primary'); if (data.backup) add('Lepas cadangan', 'remove_backup');
@@ -120,67 +127,104 @@ async function showBranch(branch) {
     } catch (error) { queueResult.textContent = 'Antrean belum dapat dipastikan. Menekan tombol lagi dengan isian yang sama memakai ID yang sama.'; }
     finally { queueSubmit.disabled = false; }
   });
-  queueArea.append(queueForm); const jobList = document.createElement('div'); queueArea.append(jobList); area.append(queueArea);
+  queueArea.append(queueForm);
+  const queueStatus = document.createElement('p'); queueStatus.setAttribute('role', 'status');
+  const jobList = document.createElement('div'); queueArea.append(queueStatus, jobList); area.append(queueArea);
+  const jobRows = new Map(); let queueRequest = 0;
   async function renderQueue() {
-    const result = await api('/api/branches/' + encodeURIComponent(branch.id) + '/jobs');
-    if (!me || visibleBranch !== branch.id || queueViewGeneration !== queueGeneration) return;
+    const request = ++queueRequest;
+    let result;
+    try { result = await api('/api/branches/' + encodeURIComponent(branch.id) + '/jobs'); }
+    catch { if (isCurrent() && request === queueRequest) setQueueStatus('Antrean belum tersedia.'); return; }
+    if (!isCurrent() || request !== queueRequest) return;
+    if (!Array.isArray(result.jobs)) { setQueueStatus('Antrean belum tersedia.'); return; }
     description.textContent = branch.name + ' · Utama: ' + show(result.primary) + ' · Cadangan: ' + show(result.backup);
     updateConnectionActions(result.primary, result.backup, result.revision);
-    jobList.replaceChildren(); const names = { queued:'Menunggu dikirim', sending:'Sedang mengirim', waiting_retry:'Hasil pengiriman belum diketahui · Menunggu percobaan ulang', waiting_event:'Menunggu perubahan koneksi', waiting_directory:'Menunggu direktori ranting', blocked:'Terhenti karena kendala antrean', submitted:'Permintaan kirim selesai · penerimaan belum terkonfirmasi', unknown:'Hasil pengiriman belum diketahui', expired:'Kedaluwarsa', cancelled:'Dibatalkan' };
-    for (const job of result.jobs.slice().reverse()) {
-      const item = document.createElement('div'); item.className = 'row'; const label = document.createElement('span');
+    const names = { queued:'Menunggu dikirim', sending:'Sedang mengirim', waiting_retry:'Hasil pengiriman belum diketahui · Menunggu percobaan ulang', waiting_event:'Menunggu perubahan koneksi', waiting_directory:'Menunggu direktori ranting', blocked:'Terhenti karena kendala antrean', submitted:'Permintaan kirim selesai · penerimaan belum terkonfirmasi', unknown:'Hasil pengiriman belum diketahui', expired:'Kedaluwarsa', cancelled:'Dibatalkan' };
+    const jobs = result.jobs.slice().reverse(); const ids = new Set(jobs.map((job) => job.id));
+    for (const [id, view] of jobRows) { if (!ids.has(id)) { view.item.remove(); jobRows.delete(id); } }
+    for (let index = 0; index < jobs.length; index++) {
+      const job = jobs[index]; const id = job.id;
+      if (!jobRows.has(id)) {
+        const item = document.createElement('div'); item.className = 'row';
+        const label = document.createElement('span'); const details = document.createElement('small');
+        const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'secondary'; cancel.textContent = 'Batalkan';
+        cancel.addEventListener('click', async () => {
+          if (!isCurrent()) return;
+          cancel.disabled = true;
+          try { await api('/api/branches/' + encodeURIComponent(branch.id) + '/jobs/' + encodeURIComponent(id) + '/cancel', { method:'POST', body:{} }); await renderQueue(); }
+          catch (error) { if (isCurrent()) notice(errorText(error)); }
+          finally { cancel.disabled = false; }
+        });
+        item.append(label, details, cancel); jobRows.set(id, { item, label, details, cancel });
+      }
+      const { item, label, details, cancel } = jobRows.get(id);
       let statusText = job.status === 'waiting_event' && job.event_seen ? 'Perubahan terdeteksi · Menunggu akhir jeda' : (names[job.status] || job.status);
       if (job.receipt === 'read') statusText = 'Dibaca' + (['expired','cancelled'].includes(job.status) ? ' · ' + names[job.status] : '');
       else if (job.receipt === 'delivered') statusText = 'Diterima oleh perangkat penerima' + (['expired','cancelled'].includes(job.status) ? ' · ' + names[job.status] : '');
       else if (job.receipt === 'server') statusText = 'Diterima server WhatsApp · perangkat penerima belum diketahui' + (['expired','cancelled'].includes(job.status) ? ' · ' + names[job.status] : '');
       else if (job.receipt === 'rejected') statusText = 'Ditolak server WhatsApp';
       else if (job.status === 'submitted' && !job.receipt_tracking) statusText = 'Permintaan kirim selesai · Pesan lama, tanda terima tidak dipantau';
-      label.textContent = (job.kind === 'otp' ? 'OTP uji' : 'Pesan uji') + ' · Tujuan ' + job.recipient_masked + ' · ID ' + job.id + ' · ' + statusText + ' · Percobaan: ' + job.attempts.filter((attempt) => attempt.result !== 'not_started').length + (job.unknown ? ' · Pernah tidak pasti; pesan mungkin ganda' : '') + (job.next_at > Date.now() && ['waiting_retry','waiting_event'].includes(job.status) ? ' · Jeda sampai ' + new Date(job.next_at).toLocaleTimeString('id-ID') : '') + (!['submitted','unknown','expired','cancelled'].includes(job.status) ? ' · Berlaku sampai ' + new Date(job.expires).toLocaleTimeString('id-ID') : '') + (job.status === 'waiting_event' && job.next_at >= job.expires ? ' · Kedaluwarsa sebelum akhir jeda' : '') + (job.attempts.some((attempt) => attempt.late === 'submitted' || (['expired','cancelled'].includes(job.status) && attempt.result === 'submitted')) ? ' · Ada hasil kirim setelah proses berakhir' : ''); item.append(label);
-      if (job.attempts.length) { const details = document.createElement('small'); const results = { running:'sedang berjalan', submitted:'permintaan selesai', unknown:'hasil belum pasti', not_started:'tidak dimulai' }; details.textContent = 'Riwayat: ' + job.attempts.map((attempt, index) => (index + 1) + '. ' + (attempt.receipt === 'rejected' ? 'ditolak server WhatsApp' : (results[attempt.result] || attempt.result) + (attempt.late === 'submitted' ? ' (hasil terlambat: selesai)' : ''))).join(' · '); item.append(details); }
-      if (!['submitted','unknown','expired','cancelled'].includes(job.status)) { const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'secondary'; cancel.textContent = 'Batalkan'; cancel.addEventListener('click', async () => { try { await api('/api/branches/' + encodeURIComponent(branch.id) + '/jobs/' + encodeURIComponent(job.id) + '/cancel', { method:'POST', body:{} }); await renderQueue(); } catch (error) { notice(errorText(error)); } }); item.append(cancel); }
-      jobList.append(item);
+      label.textContent = (job.kind === 'otp' ? 'OTP uji' : 'Pesan uji') + ' · Tujuan ' + job.recipient_masked + ' · ID ' + job.id + ' · ' + statusText + ' · Percobaan: ' + job.attempts.filter((attempt) => attempt.result !== 'not_started').length + (job.unknown ? ' · Pernah tidak pasti; pesan mungkin ganda' : '') + (job.next_at > Date.now() && ['waiting_retry','waiting_event'].includes(job.status) ? ' · Jeda sampai ' + new Date(job.next_at).toLocaleTimeString('id-ID') : '') + (!['submitted','unknown','expired','cancelled'].includes(job.status) ? ' · Berlaku sampai ' + new Date(job.expires).toLocaleTimeString('id-ID') : '') + (job.status === 'waiting_event' && job.next_at >= job.expires ? ' · Kedaluwarsa sebelum akhir jeda' : '') + (job.attempts.some((attempt) => attempt.late === 'submitted' || (['expired','cancelled'].includes(job.status) && attempt.result === 'submitted')) ? ' · Ada hasil kirim setelah proses berakhir' : '');
+      details.hidden = !job.attempts.length;
+      if (job.attempts.length) { const results = { running:'sedang berjalan', submitted:'permintaan selesai', unknown:'hasil belum pasti', not_started:'tidak dimulai' }; details.textContent = 'Riwayat: ' + job.attempts.map((attempt, index) => (index + 1) + '. ' + (attempt.receipt === 'rejected' ? 'ditolak server WhatsApp' : (results[attempt.result] || attempt.result) + (attempt.late === 'submitted' ? ' (hasil terlambat: selesai)' : ''))).join(' · '); }
+      cancel.hidden = ['submitted','unknown','expired','cancelled'].includes(job.status);
+      const position = jobList.children[index];
+      if (position !== item) jobList.insertBefore(item, position ?? null);
     }
-    if (!result.jobs.length) jobList.textContent = 'Belum ada pesan dalam antrean.';
+    setQueueStatus(jobs.length ? '' : 'Belum ada pesan dalam antrean.');
   }
-  async function refreshQueue() { if (!me || visibleBranch !== branch.id || queueViewGeneration !== queueGeneration) return; try { await renderQueue(); } catch { jobList.textContent = 'Antrean belum tersedia.'; } if (me && visibleBranch === branch.id && queueViewGeneration === queueGeneration) setTimeout(refreshQueue, 2000); }
+  function setQueueStatus(message) { if (queueStatus.textContent !== message) queueStatus.textContent = message; }
+  async function refreshQueue() { if (!isCurrent()) return; await renderQueue(); if (isCurrent()) setTimeout(refreshQueue, 2000); }
   void refreshQueue();
-  const pending = (await api('/api/branches/' + encodeURIComponent(branch.id) + '/pair')).pairings;
+  let pending = [];
+  try { pending = (await api('/api/branches/' + encodeURIComponent(branch.id) + '/pair')).pairings; }
+  catch (error) { if (isCurrent()) notice(errorText(error)); return false; }
+  if (!isCurrent()) return false;
   for (const pair of pending) {
     const info = document.createElement('p'); info.textContent = 'Penautan ' + (pair.slot === 'primary' ? 'utama' : 'cadangan') + ': ' + (labels[pair.status] || pair.status) + ' · ' + (pair.linked ? 'Kredensial lengkap' : 'Kredensial belum lengkap') + ' · ID sesi: ' + pair.session_id; area.append(info);
-    if (pair.linked && (pair.status === 'disconnected' || pair.status === 'inspection_required' || pair.status === 'failed')) { const resume = document.createElement('button'); resume.type = 'button'; resume.className = 'secondary'; resume.textContent = 'Sambung kembali'; resume.addEventListener('click', async () => { try { await api('/api/branches/' + encodeURIComponent(branch.id) + '/pair/' + encodeURIComponent(pair.session_id) + '/resume', { method:'POST', body:{} }); await showBranch(branch); notice('Sambungan kembali sedang dimulai.'); } catch (error) { notice(errorText(error)); } }); area.append(resume); }
+    if (pair.linked && (pair.status === 'disconnected' || pair.status === 'inspection_required' || pair.status === 'failed')) { const resume = document.createElement('button'); resume.type = 'button'; resume.className = 'secondary'; resume.textContent = 'Sambung kembali'; resume.addEventListener('click', async () => { try { await api('/api/branches/' + encodeURIComponent(branch.id) + '/pair/' + encodeURIComponent(pair.session_id) + '/resume', { method:'POST', body:{} }); if (await reloadBranch()) notice('Sambungan kembali sedang dimulai.'); } catch (error) { notice(errorText(error)); } }); area.append(resume); }
     const progress = document.createElement('p'); progress.textContent = pair.error ? 'Penautan belum selesai: ' + errorText(new Error(pair.error)) : 'Menunggu penautan WhatsApp…'; area.append(progress);
-    if (!pair.error) watchPending(branch, pair.session_id, pair.slot, progress);
-    if (pair.error && pair.linked && pair.status === 'connected') { const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = 'Coba simpan lagi'; retry.addEventListener('click', async () => { try { await api('/api/branches/' + encodeURIComponent(branch.id) + '/pair/' + encodeURIComponent(pair.session_id) + '/finish', { method:'POST', body:{} }); await showBranch(branch); notice('Nomor tertaut dan tersimpan pada ranting.'); } catch (error) { notice(errorText(error)); } }); area.append(retry); }
+    if (!pair.error) watchPending(branch, pair.session_id, pair.slot, progress, generation, isCurrent);
+    if (pair.error && pair.linked && pair.status === 'connected') { const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = 'Coba simpan lagi'; retry.addEventListener('click', async () => { try { await api('/api/branches/' + encodeURIComponent(branch.id) + '/pair/' + encodeURIComponent(pair.session_id) + '/finish', { method:'POST', body:{} }); if (await reloadBranch()) notice('Nomor tertaut dan tersimpan pada ranting.'); } catch (error) { notice(errorText(error)); } }); area.append(retry); }
     const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'secondary'; cancel.textContent = 'Hentikan proses pemetaan';
-    cancel.addEventListener('click', async () => { if (!confirm('Hentikan pemetaan? Sesi tidak dihapus dan WhatsApp tidak logout. Catat ID sesi untuk pemeriksaan.')) return; try { await api('/api/branches/' + encodeURIComponent(branch.id) + '/pair/' + encodeURIComponent(pair.session_id) + '/cancel', { method:'POST', body:{} }); await showBranch(branch); notice('Pemetaan dihentikan. ID sesi: ' + pair.session_id); } catch (error) { notice(errorText(error)); } }); area.append(cancel);
+    cancel.addEventListener('click', async () => { if (!confirm('Hentikan pemetaan? Sesi tidak dihapus dan WhatsApp tidak logout. Catat ID sesi untuk pemeriksaan.')) return; try { await api('/api/branches/' + encodeURIComponent(branch.id) + '/pair/' + encodeURIComponent(pair.session_id) + '/cancel', { method:'POST', body:{} }); if (await reloadBranch()) notice('Pemetaan dihentikan. ID sesi: ' + pair.session_id); } catch (error) { notice(errorText(error)); } }); area.append(cancel);
   }
   if (!data.primary || !data.backup) {
     const form = document.createElement('form'); const title = document.createElement('h3'); title.textContent = 'Tautkan nomor uji baru'; form.append(title);
     const phoneLabel = document.createElement('label'); phoneLabel.textContent = 'Nomor dengan kode negara, hanya angka (contoh 628...)'; const phone = document.createElement('input'); phone.name = 'phone'; phone.type = 'tel'; phone.required = true; phone.pattern = '[1-9][0-9]{7,14}'; phoneLabel.append(phone); form.append(phoneLabel);
     const methodLabel = document.createElement('label'); methodLabel.textContent = 'Cara penautan'; const method = document.createElement('select'); method.append(new Option('Kode penautan', 'code'), new Option('Pindai QR', 'qrcode')); methodLabel.append(method); form.append(methodLabel);
     const slotLabel = document.createElement('label'); slotLabel.textContent = 'Posisi'; const select = document.createElement('select'); if (!data.primary) select.append(new Option('Utama', 'primary')); if (!data.backup) select.append(new Option('Cadangan', 'backup')); slotLabel.append(select); form.append(slotLabel);
-    const button = document.createElement('button'); button.textContent = 'Minta kode penautan'; form.append(button); const result = document.createElement('p'); form.append(result);
-    const syncMethod = () => { const useQr = method.value === 'qrcode'; phone.required = !useQr; button.textContent = useQr ? 'Tampilkan QR' : 'Minta kode penautan'; };
+    const button = document.createElement('button'); button.textContent = 'Minta kode penautan'; form.append(button); const result = document.createElement('p'); result.setAttribute('role', 'status'); form.append(result);
+    const syncMethod = () => { const useQr = method.value === 'qrcode'; phone.required = !useQr; phone.disabled = useQr; phoneLabel.hidden = useQr; button.textContent = useQr ? 'Tampilkan QR' : 'Minta kode penautan'; };
     method.addEventListener('change', syncMethod); syncMethod();
     form.addEventListener('submit', async (event) => { event.preventDefault(); button.disabled = true; const slot = select.value; try {
       if (method.value === 'qrcode') {
         result.textContent = 'Meminta kode QR…';
         const pair = await api('/api/branches/' + encodeURIComponent(branch.id) + '/pair', { method:'POST', body:{ method:'qrcode', slot, revision:data.revision } });
+        if (!isCurrent()) return;
         phone.value = '';
-        result.textContent = 'Pindai QR berikut dengan WhatsApp di HP. Bila QR berubah, gambar akan diperbarui otomatis.';
-        const img = document.createElement('img'); img.alt = 'Kode QR penautan WhatsApp'; img.width = 220; img.height = 220;
+        result.textContent = 'Menunggu gambar kode QR…';
+        const img = document.createElement('img'); img.alt = 'Kode QR penautan WhatsApp'; img.width = 220; img.height = 220; img.hidden = true;
         const qrUrl = '/api/branches/' + encodeURIComponent(branch.id) + '/pair/' + encodeURIComponent(pair.session_id) + '/qrcode';
+        function qrStatus(message) { if (isCurrent() && result.textContent !== message) result.textContent = message; }
+        img.addEventListener('load', () => { img.hidden = false; qrStatus('Kode QR siap. Pindai dengan WhatsApp di HP.'); });
+        img.addEventListener('error', () => { img.hidden = true; qrStatus('Gambar QR belum tersedia. Dashboard akan mencoba lagi otomatis selama penautan aktif.'); });
         img.src = qrUrl; form.append(img);
         const progress = document.createElement('p'); progress.textContent = 'Menunggu penautan WhatsApp…'; form.append(progress);
-        watchPending(branch, pair.session_id, slot, progress, () => { img.src = qrUrl + '?t=' + Date.now(); });
-        notice('Kode QR penautan siap.');
+        watchPending(branch, pair.session_id, slot, progress, generation, isCurrent, (pending) => {
+          if (pending.error || ['failed', 'retired', 'connected'].includes(pending.status)) {
+            img.remove(); qrStatus('');
+          } else img.src = qrUrl + '?t=' + Date.now();
+        });
       } else {
         result.textContent = 'Meminta kode penautan…';
-        const pair = await api('/api/branches/' + encodeURIComponent(branch.id) + '/pair', { method:'POST', body:{ phone:phone.value, slot, revision:data.revision } }); phone.value = ''; result.textContent = 'Kode: ' + pair.code + '. Masukkan kode di WhatsApp; nomor akan disimpan otomatis setelah terhubung.'; const progress = document.createElement('p'); progress.textContent = 'Menunggu penautan WhatsApp…'; form.append(progress); watchPending(branch, pair.session_id, slot, progress); notice('Kode penautan siap.');
+        const pair = await api('/api/branches/' + encodeURIComponent(branch.id) + '/pair', { method:'POST', body:{ phone:phone.value, slot, revision:data.revision } }); if (!isCurrent()) return; phone.value = ''; result.textContent = 'Kode: ' + pair.code + '. Masukkan kode di WhatsApp; nomor akan disimpan otomatis setelah terhubung.'; const progress = document.createElement('p'); progress.textContent = 'Menunggu penautan WhatsApp…'; form.append(progress); watchPending(branch, pair.session_id, slot, progress, generation, isCurrent); notice('Kode penautan siap.');
       }
-    } catch (error) { result.textContent = ''; notice(errorText(error)); } finally { button.disabled = false; } });
+    } catch (error) { if (isCurrent()) result.textContent = errorText(error); } finally { button.disabled = false; } });
     area.append(form);
   }
+  return true;
 }
 async function renderBranches() {
   $('branches').replaceChildren(); $('branch-details').replaceChildren(); $('account-branch').replaceChildren(new Option('Pilih ranting', ''));
@@ -189,7 +233,7 @@ async function renderBranches() {
   for (const branch of branches) {
     $('account-branch').append(new Option(branch.name + ' (' + branch.code + ')', branch.id));
     $('branches').append(row(branch.name + ' (' + branch.code + ')', 'Lihat', async () => {
-      try { await showBranch(branch); notice(''); } catch (error) { notice(errorText(error)); }
+      notice(''); await showBranch(branch);
     }));
   }
 }
