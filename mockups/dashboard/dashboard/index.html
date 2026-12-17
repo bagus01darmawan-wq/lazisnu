@@ -6,7 +6,7 @@
   <meta name="description" content="Prototipe dashboard operasional LAZISNU untuk melihat perolehan infak, penjemputan kaleng, dan perbandingan ranting.">
   <meta name="page-type" content="software"><meta name="site-kind" content="software"><meta name="theme-color" content="#12382c">
   <meta property="og:title" content="Ringkasan Kaleng · NU Care LAZISNU"><meta property="og:description" content="Perolehan infak, penjemputan kaleng, dan perbandingan ranting."><meta property="og:type" content="website">
-  <link rel="icon" href="../assets/lazisnu.svg" type="image/svg+xml">
+  <link rel="icon" href="../assets/lazisnu-tab.png" type="image/png" sizes="32x32">
   <script src="theme.js"></script><script src="preview-session.js"></script>
   <link rel="stylesheet" href="../assets/motion.css"><link rel="stylesheet" href="dashboard.css">
   <script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
@@ -28,7 +28,7 @@
     <header class="shell-top" data-shell-top><div class="wrap shell-topbar"><strong>Ringkasan</strong></div></header>
     <main class="wrap" id="utama" tabindex="-1">
       <section class="hero" id="ringkasan" aria-labelledby="judul" data-enter>
-        <div class="page-head"><div><p class="eyebrow">PEMANTAUAN KECAMATAN</p><h1 id="judul" tabindex="-1">Ringkasan kaleng</h1><p class="scope-line"><svg><use href="#branch"/></svg> <span id="scope">Seluruh ranting kecamatan</span> <button type="button" id="reset-scope" class="quiet" hidden>Kembali ke kecamatan</button></p></div>
+        <div class="page-head"><div><p class="eyebrow" id="monitoring-label">PEMANTAUAN KECAMATAN</p><h1 id="judul" tabindex="-1">Ringkasan kaleng</h1><p class="scope-line"><svg><use href="#branch"/></svg> <span id="scope">Seluruh ranting kecamatan</span> <button type="button" id="reset-scope" class="quiet" hidden>Kembali ke kecamatan</button></p></div>
         <label class="period"><span>Periode laporan</span><span class="selectbox"><svg><use href="#calendar"/></svg><select id="period" aria-describedby="scope"><option value="5">Juni 2026</option><option value="4">Mei 2026</option><option value="3">April 2026</option></select></span></label></div>
         <div class="collection" data-enter-media>
           <div class="collection-main"><p class="overline">TOTAL PEROLEHAN INFAK</p><p class="big-number"><span>Rp</span> <strong id="total">24.860.000</strong></p><p class="collection-note" id="collection-period">Penjemputan dengan nominal tercatat · Juni 2026</p></div>

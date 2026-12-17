@@ -27,7 +27,7 @@ Pratinjau keadaan shell dashboard: gunakan ikon **Atur skenario mockup**, atau p
 
 ## Navigasi dan tampilan ponsel
 
-Ketiga belas halaman dashboard memakai komponen yang sama (`dashboard/shell.js` dan `dashboard/shell.css`). Grupnya **Dashboard**, **Operasional**, **Laporan**, dan **Pengelolaan**. Tautan aktif mengikuti halaman, termasuk saat membuka rincian. Ikon panel di bilah atas meringkas atau melebarkan sidebar desktop; pilihan disimpan di browser saja. Di ponsel, ikon menu membuka dialog layar penuh yang bisa ditutup dengan tombol X atau Escape. Tabel berubah menjadi daftar kartu dengan label kolom dan tindakan yang sama. Mockup Login dan WhatsApp Gateway tetap terpisah.
+Ketiga belas halaman dashboard memakai komponen yang sama (`dashboard/shell.js` dan `dashboard/shell.css`). Grupnya **Dashboard**, **Operasional**, **Laporan**, dan **Pengelolaan**. Tautan aktif mengikuti halaman, termasuk saat membuka rincian. Ikon panel di header sidebar meringkas atau melebarkan sidebar desktop tanpa menggeser ikon atau baris menu; pilihan disimpan di browser saja. Di ponsel, ikon menu membuka dialog layar penuh yang bisa ditutup dengan tombol X atau Escape. Tabel berubah menjadi daftar kartu dengan label kolom dan tindakan yang sama. Mockup Login dan WhatsApp Gateway tetap terpisah.
 
 Hero menggunakan ikon halaman dari sumber yang sama dengan sidebar. Ikon latar dekoratif tidak dibaca pembaca layar. Tombol matahari/bulan di bilah atas memilih mode terang atau gelap dan menyimpan pilihannya di browser; tanpa pilihan manual, tema mengikuti perangkat. Palet gelap membedakan warna latar, permukaan, teks, kontrol, status, dan dialog secara terpisah.
 

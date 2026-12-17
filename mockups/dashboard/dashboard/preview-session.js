@@ -10,7 +10,7 @@
     pengumpulan: 'Staf pengumpulan', keuangan: 'Staf keuangan', petugas: 'Petugas',
   };
   const scopes = { melati: 'Ranting Melati', kenanga: 'Ranting Kenanga', anggrek: 'Ranting Anggrek', mwc: 'Program MWC' };
-  const admin = ['overview','produktivitas','cans','assignments','reports','resubmit','users','wa-monitor','setoran'];
+  const admin = ['overview','produktivitas','cans','assignments','persetujuan','reports','resubmit','users','wa-monitor','setoran'];
   const permissions = { jelajah:null, kecamatan:[...admin,'audit-log','master','rekap-mwc'], ranting:admin, pengumpulan:['persetujuan'], keuangan:['persetujuan'], petugas:[] };
   const states = ['', 'loading', 'empty', 'error', 'expired', 'denied'];
   const allowed = (obj, value) => Object.hasOwn(obj, value);

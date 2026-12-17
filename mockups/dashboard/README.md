@@ -27,6 +27,6 @@ npm install --prefix "$tmp" --ignore-scripts --no-package-lock jsdom@26.1.0
 NODE_PATH="$tmp/node_modules" node --test mockups/dashboard/tests/preview-parity.cjs
 ```
 
-Hasil yang diharapkan: enam tes lulus. Tes ini tidak membuka browser atau menghubungi backend; pemeriksaan visual tetap dilakukan terpisah.
+Hasil yang diharapkan: sembilan tes lulus. Tes ini tidak membuka browser atau menghubungi backend; pemeriksaan visual tetap dilakukan terpisah.
 
 Mockup PWA petugas adalah artefak terpisah di branch [`design/pwa-konsep-baru`](https://github.com/bagus01darmawan-wq/lazisnu/tree/design/pwa-konsep-baru/mockups/pwa-konsep).

@@ -45,14 +45,69 @@ function submit(w, values = {}) {
 }
 
 test('menu mengikuti enam peran contoh dan cakupan dibatasi pada rincian', t => {
-  for (const [role, count] of [['jelajah',13],['kecamatan',12],['ranting',9],['pengumpulan',1],['keuangan',1],['petugas',0]]) {
+  for (const [role, count] of [['jelajah',13],['kecamatan',13],['ranting',10],['pengumpulan',1],['keuangan',1],['petugas',0]]) {
     const w=open(t,'/dashboard/','?peran='+role);
     assert.equal(w.document.querySelectorAll('.shell-nav a').length,count,role);
+  }
+  for (const [role, query] of [['kecamatan','?peran=kecamatan'],['ranting','?peran=ranting&cakupan=melati']]) {
+    const approval=open(t,'/dashboard/persetujuan/',query);
+    assert.equal(approval.previewSession.state,'',role);
+    assert.ok([...approval.document.querySelectorAll('.shell-nav a')].some(link=>link.textContent.includes('Persetujuan tugas')),role);
   }
   const outside=open(t,'/dashboard/cans/','?peran=ranting&cakupan=melati&wilayah=kenanga');
   assert.equal(outside.previewSession.state,'denied');assert.equal($(outside,'rows'),null);
   const inside=open(t,'/dashboard/','',{role:'ranting',scope:'kenanga',expired:false});
   assert.equal($(inside,'scope').textContent,'Ranting Kenanga');assert.equal($(inside,'ranting').hidden,true);
+});
+
+test('label pemantauan mengikuti peran admin kecamatan atau ranting', t => {
+  const district = open(t, '/dashboard/', '?peran=kecamatan');
+  assert.equal(district.document.querySelector('.page-head .eyebrow').textContent, 'PEMANTAUAN KECAMATAN');
+  const branch = open(t, '/dashboard/', '?peran=ranting&cakupan=melati');
+  assert.equal(branch.document.querySelector('.page-head .eyebrow').textContent, 'PEMANTAUAN RANTING');
+});
+
+test('halaman Produktivitas PPK tidak menampilkan tautan kembali ke Ringkasan', t => {
+  const w = open(t, '/dashboard/produktivitas/');
+  assert.equal(w.document.querySelector('#catalog-back'), null);
+  assert.doesNotMatch(w.document.querySelector('main').textContent, /Kembali ke Ringkasan/);
+});
+
+test('kontrol sidebar desktop dan drawer mobile mempertahankan fokus dan preferensi', t => {
+  const w = open(t);
+  const { document } = w;
+  const desktop = document.querySelector('#dashboard-sidebar .shell-collapse');
+  const mobile = document.querySelector('.shell-top .nav__toggle');
+  const drawer = $(w, 'dashboard-drawer');
+  const breakpoint = w.matchMedia('(max-width: 900px)');
+  assert.equal(desktop.hidden, false);
+  assert.equal(mobile.hidden, true);
+  assert.equal(desktop.getAttribute('aria-controls'), 'dashboard-sidebar');
+  assert.equal(desktop.getAttribute('aria-expanded'), 'true');
+  desktop.focus(); desktop.click();
+  assert.equal(desktop.getAttribute('aria-expanded'), 'false');
+  assert.equal(w.localStorage.getItem('lazisnu-mockup:sidebar'), 'compact');
+  assert.equal(document.activeElement, desktop);
+
+  breakpoint.matches = true; breakpoint.dispatchEvent(new w.Event('change'));
+  assert.equal(desktop.hidden, true);
+  assert.equal(mobile.hidden, false);
+  assert.equal(document.activeElement, mobile);
+  assert.equal(mobile.getAttribute('aria-controls'), drawer.id);
+  mobile.click();
+  assert.equal(drawer.open, true);
+  assert.equal(mobile.getAttribute('aria-expanded'), 'true');
+  const close = drawer.querySelector('.shell-close');
+  assert.equal(document.activeElement, close);
+  close.click();
+  assert.equal(drawer.open, false);
+  assert.equal(document.activeElement, mobile);
+
+  breakpoint.matches = false; breakpoint.dispatchEvent(new w.Event('change'));
+  assert.equal(desktop.hidden, false);
+  assert.equal(mobile.hidden, true);
+  assert.equal(desktop.getAttribute('aria-expanded'), 'false');
+  assert.equal(document.activeElement, desktop);
 });
 
 test('dialog skenario, kondisi halaman, dan akun demo masuk', t => {

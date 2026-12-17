@@ -40,7 +40,7 @@ window.catalog = {
     tables:[table('', ['Petugas','Ranting','Status akun'],officers.map(o=>row([o.name,o.scope,status(o.state,o.state==='Aktif'?'done':'')],[go('Lihat profil',`?petugas=${o.id}`),...officerActions(o)],o)))],
   },
   produktivitas:{
-    back:'../', accent:'field', stats:[['Kaleng ditugaskan','420'],['Berhasil dijemput','357'],['Tak dijemput','26']],
+    accent:'field', stats:[['Kaleng ditugaskan','420'],['Berhasil dijemput','357'],['Tak dijemput','26']],
     filters:[filter('Periode',['Juni 2026','Mei 2026','April 2026'],'period'),filter('Wilayah',['Ranting Melati','Ranting Kenanga','Ranting Anggrek'],'scope')],
     tables:[table('', ['Petugas / tugas','Ditugaskan','Selesai','Isi','Kosong','Dikembalikan','Gagal'],[
       row(['Petugas A · Reguler','176','146','128','18','0','13'],[],{period:'Juni 2026',scope:'Ranting Melati'}),row(['Petugas B · Reguler','139','118','101','17','0','8'],[],{period:'Juni 2026',scope:'Ranting Kenanga'}),row(['Petugas E · Reguler','105','93','80','13','0','5'],[],{period:'Juni 2026',scope:'Ranting Anggrek'}),row(['Petugas A · Reguler','163','136','119','17','0','12'],[],{period:'Mei 2026',scope:'Ranting Melati'}),

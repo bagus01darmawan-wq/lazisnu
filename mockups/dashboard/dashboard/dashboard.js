@@ -12,6 +12,7 @@ const formatter = new Intl.NumberFormat('id-ID');
 const n = (value) => formatter.format(value);
 const rp = (value) => `Rp${n(value)}`;
 const $ = (id) => document.getElementById(id);
+if (window.previewSession.role === 'ranting') $('monitoring-label').textContent = 'PEMANTAUAN RANTING';
 const value = (id, text) => { $(id).textContent = text; };
 const sum = (rows, fn) => rows.reduce((total, row) => total + fn(row), 0);
 const selectedMonth = () => Number($('period').value);

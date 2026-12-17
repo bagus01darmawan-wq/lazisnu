@@ -7,7 +7,7 @@
   const sidebar = layout.querySelector('[data-shell-sidebar]');
   const top = layout.querySelector('[data-shell-top]');
   const dashboard = new URL('.', document.currentScript.src);
-  const logo = new URL('../assets/lazisnu.svg', dashboard).href;
+  const logo = new URL('../assets/lazisnu-white.svg', dashboard).href;
   const media = window.matchMedia('(max-width: 900px)');
   const storageKey = 'lazisnu-mockup:sidebar';
   const groups = [
@@ -32,8 +32,8 @@
     pulse:'<path d="M3 12h4l3-7 4 14 3-7h4"/>',
     menu:'<path d="M4 6h16M4 12h16M4 18h10"/>',
     close:'<path d="m6 6 12 12M6 18 18 6"/>',
-    collapse:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m7-11-3 3 3 3"/>',
-    expand:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m5-11 3 3-3 3"/>',
+    'panel-left':'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+    'panel-right':'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
     moon:'<path d="M20.5 14.4A8.7 8.7 0 0 1 9.6 3.5 8.7 8.7 0 1 0 20.5 14.4Z"/>',
     sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M19 5l-1.4 1.4M6.4 17.6 5 19"/>',
   };
@@ -52,8 +52,9 @@
   const visibleGroups = groups.map(([name, links]) => [name, links.filter(([id]) => !session || session.permits(id))]).filter(([, links]) => links.length);
   const panel = document.createElement('div');
   panel.className = 'shell-panel';
-  panel.innerHTML = `<div class="shell-brand"><span class="shell-emblem"><img alt="" src="${logo}" width="45" height="26"></span><span class="shell-brand-copy"><strong>NU Care LAZISNU</strong><small>Operasional kaleng</small></span><button type="button" class="shell-control shell-close" aria-label="Tutup navigasi" hidden>${icon('close')}</button></div><nav class="shell-nav" aria-label="Navigasi dashboard">${visibleGroups.map(([label, links], i) => `<div class="shell-group" role="group" aria-labelledby="shell-group-${i}"><p id="shell-group-${i}" class="shell-group-label">${label}</p>${links.map(([id, text, symbol]) => `<a href="${new URL(id === 'overview' ? './' : `${id}/`, dashboard).href}"${id === page ? ' aria-current="page"' : ''} title="${text}">${icon(symbol)}<span>${text}</span></a>`).join('')}</div>`).join('')}</nav><div class="shell-account"><span class="shell-avatar" aria-hidden="true">${role[0]}</span><span class="shell-brand-copy"><strong>${role[1]}</strong><small>${session?.scoped() ? session.scopes[session.scope] : 'Akun contoh'}</small></span></div>`;
+  panel.innerHTML = `<div class="shell-brand"><img class="shell-emblem" src="${logo}" alt="NU Care LAZISNU" width="96" height="96"><button type="button" class="shell-control shell-collapse nav__toggle" hidden></button><button type="button" class="shell-control shell-close" aria-label="Tutup navigasi" autofocus hidden>${icon('close')}</button></div><nav class="shell-nav" aria-label="Navigasi dashboard">${visibleGroups.map(([label, links], i) => `<div class="shell-group" role="group" aria-labelledby="shell-group-${i}"><p id="shell-group-${i}" class="shell-group-label">${label}</p>${links.map(([id, text, symbol]) => `<a href="${new URL(id === 'overview' ? './' : `${id}/`, dashboard).href}"${id === page ? ' aria-current="page"' : ''} title="${text}">${icon(symbol)}<span>${text}</span></a>`).join('')}</div>`).join('')}</nav><div class="shell-account"><span class="shell-avatar" aria-hidden="true">${role[0]}</span><span class="shell-brand-copy"><strong>${role[1]}</strong><small>${session?.scoped() ? session.scopes[session.scope] : 'Akun contoh'}</small></span></div>`;
   const nav = panel.querySelector('nav');
+  const desktopToggle = panel.querySelector('.shell-collapse');
   const close = panel.querySelector('.shell-close');
   const drawer = document.createElement('dialog');
   drawer.id = 'dashboard-drawer';
@@ -63,8 +64,8 @@
   sidebar.id = 'dashboard-sidebar';
   sidebar.setAttribute('aria-label','Navigasi LAZISNU');
 
-  top.innerHTML = `<div class="wrap shell-topbar"><div class="shell-context"><button class="shell-control nav__toggle" type="button"></button><div class="shell-crumb"><span>${group}</span><i aria-hidden="true"></i><strong>${title}</strong></div></div><div class="shell-top-actions"><span class="demo shell-demo"><i aria-hidden="true"></i><span>Simulasi</span></span><button type="button" class="shell-control theme-toggle" aria-label="Mode gelap" aria-pressed="false"></button></div></div>`;
-  const toggle = top.querySelector('.nav__toggle');
+  top.innerHTML = `<div class="wrap shell-topbar"><div class="shell-context"><button class="shell-control nav__toggle" type="button" hidden></button><div class="shell-crumb"><span>${group}</span><i aria-hidden="true"></i><strong>${title}</strong></div></div><div class="shell-top-actions"><span class="demo shell-demo"><i aria-hidden="true"></i><span>Simulasi</span></span><button type="button" class="shell-control theme-toggle" aria-label="Mode gelap" aria-pressed="false"></button></div></div>`;
+  const mobileToggle = top.querySelector('.nav__toggle');
   const themeToggle = top.querySelector('.theme-toggle');
   function syncTheme() {
     const dark = document.documentElement.dataset.theme === 'dark';
@@ -79,26 +80,36 @@
   } else themeToggle.hidden = true;
   let compact = false;
   try { compact = localStorage.getItem(storageKey) === 'compact'; } catch { /* Preview also works with storage blocked. */ }
-  function setToggle() {
-    const mobile = media.matches;
-    const expanded = mobile ? drawer.open : !compact;
-    const label = mobile ? (expanded ? 'Tutup navigasi' : 'Buka navigasi') : (expanded ? 'Ringkas sidebar' : 'Lebarkan sidebar');
-    toggle.setAttribute('aria-expanded', String(expanded));
-    toggle.setAttribute('aria-controls', mobile ? drawer.id : sidebar.id);
-    if (mobile) toggle.setAttribute('aria-haspopup', 'dialog');
-    else toggle.removeAttribute('aria-haspopup');
-    toggle.setAttribute('aria-label', label);
-    toggle.title = label;
-    toggle.innerHTML = icon(mobile ? (expanded ? 'close' : 'menu') : (expanded ? 'collapse' : 'expand'));
+  desktopToggle.setAttribute('aria-controls', sidebar.id);
+  mobileToggle.setAttribute('aria-controls', drawer.id);
+  mobileToggle.setAttribute('aria-haspopup', 'dialog');
+  function setToggle(button, expanded, label, symbol) {
+    button.setAttribute('aria-expanded', String(expanded));
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    button.innerHTML = icon(symbol);
+  }
+  function updateDesktopToggle() {
+    setToggle(desktopToggle, !compact, compact ? 'Lebarkan sidebar' : 'Ringkas sidebar', compact ? 'panel-right' : 'panel-left');
+  }
+  function updateMobileToggle() {
+    setToggle(mobileToggle, drawer.open, drawer.open ? 'Tutup navigasi' : 'Buka navigasi', drawer.open ? 'close' : 'menu');
   }
   function syncLayout() {
-    if (!media.matches && drawer.open) drawer.close();
-    (media.matches ? drawer : sidebar).append(panel);
-    close.hidden = !media.matches;
-    if (!media.matches) document.body.classList.remove('shell-menu-open');
+    const mobile = media.matches;
+    const active = document.activeElement;
+    const moveFocus = mobile ? panel.contains(active) : active === mobileToggle || drawer.contains(active);
+    if (!mobile && drawer.open) drawer.close();
+    (mobile ? drawer : sidebar).append(panel);
+    desktopToggle.hidden = mobile;
+    mobileToggle.hidden = !mobile;
+    close.hidden = !mobile;
+    if (!mobile) document.body.classList.remove('shell-menu-open');
     layout.dataset.compact = String(compact);
-    setToggle();
-    if (!media.matches) revealCurrent();
+    updateDesktopToggle();
+    updateMobileToggle();
+    if (!mobile) revealCurrent();
+    if (moveFocus) (mobile ? mobileToggle : desktopToggle).focus();
   }
   function revealCurrent() {
     const current = nav.querySelector('[aria-current]');
@@ -111,29 +122,28 @@
   function openDrawer() {
     drawer.showModal();
     document.body.classList.add('shell-menu-open');
-    setToggle();
+    updateMobileToggle();
     close.focus();
     revealCurrent();
   }
-  toggle.addEventListener('click', () => {
-    if (media.matches) {
-      if (drawer.open) drawer.close();
-      else openDrawer();
-      return;
-    }
+  desktopToggle.addEventListener('click', () => {
     compact = !compact;
     layout.classList.add('shell-resize');
     layout.dataset.compact = String(compact);
     try { localStorage.setItem(storageKey, compact ? 'compact' : 'wide'); } catch { /* Optional preference. */ }
-    setToggle();
+    updateDesktopToggle();
+  });
+  mobileToggle.addEventListener('click', () => {
+    if (drawer.open) drawer.close();
+    else openDrawer();
   });
   close.addEventListener('click', () => drawer.close());
   drawer.addEventListener('click', (event) => { if (event.target === drawer) drawer.close(); });
   drawer.addEventListener('close', () => {
     if (drawer.open) return;
     document.body.classList.remove('shell-menu-open');
-    setToggle();
-    if (media.matches) toggle.focus();
+    updateMobileToggle();
+    if (media.matches) mobileToggle.focus();
   });
   nav.addEventListener('click', (event) => { if (drawer.open && event.target.closest('a')) drawer.close(); });
   media.addEventListener('change', syncLayout);
