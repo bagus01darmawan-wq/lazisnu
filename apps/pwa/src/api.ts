@@ -1,0 +1,244 @@
+import { beginWrite } from './app-activity.ts';
+import { BATCH_SIZE, toBatchItem } from './domain.ts';
+import type { BatchResult, HistoryItem, PwaUser, SyncTarget, Task, Workspace } from './domain.ts';
+import { storage } from './storage.ts';
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly retryAfterSeconds?: number;
+
+  constructor(message: string, status: number, code = '', retryAfterSeconds?: number) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
+export function connectionFailed(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 0 || [502, 503, 504].includes(error.status));
+}
+
+interface Envelope<T> {
+  success: boolean;
+  data: T;
+  error?: { code?: string; message?: string; details?: { retry_after_seconds?: number } };
+}
+
+type RequestOptions = { body?: object; account?: string; method?: 'DELETE' };
+
+async function request<T>(route: string, opts: RequestOptions = {}): Promise<T> {
+  const timeout = new AbortController();
+  const method = opts.method ?? (opts.body ? 'POST' : 'GET');
+  const timer = window.setTimeout(() => timeout.abort(), 15000);
+  const finishWrite = method === 'GET' ? undefined : beginWrite();
+  try {
+    const headers: Record<string, string> = {};
+    if (opts.body) headers['Content-Type'] = 'application/json';
+    if (opts.account) headers['X-PWA-Account'] = opts.account;
+    const response = await fetch('/api/' + route, {
+      method,
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+      headers, signal: timeout.signal, cache: 'no-store',
+    });
+    const result: Envelope<T> = await response.json().catch(() => ({ success: false }));
+    if (!response.ok || !result.success) {
+      throw new ApiError(
+        result.error?.message ?? 'Server belum dapat memproses permintaan.',
+        response.status,
+        result.error?.code,
+        result.error?.details?.retry_after_seconds,
+      );
+    }
+    return result.data;
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError('Koneksi ke server belum tersedia.', 0);
+  } finally {
+    window.clearTimeout(timer);
+    finishWrite?.();
+  }
+}
+
+const refreshing = new Map<string, Promise<void>>();
+
+function refresh(account: string) {
+  let pending = refreshing.get(account);
+  if (!pending) {
+    const renew = () => request<void>('refresh', { account, body: {} });
+    const run = navigator.locks ? navigator.locks.request('lazisnu-session', async () => {
+      try {
+        const user = await request<PwaUser>('session');
+        if (user.id !== account) throw new ApiError('Akun aktif telah berubah.', 403, 'ACCOUNT_CHANGED');
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 401) throw error;
+        await renew();
+      }
+    }) : renew();
+    pending = run.then(() => undefined).finally(() => {
+      refreshing.delete(account);
+    });
+    refreshing.set(account, pending);
+  }
+  return pending;
+}
+
+async function requestWithSession<T>(route: string, options: RequestOptions & { account: string }): Promise<T> {
+  try {
+    return await request<T>(route, options);
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 401 || error.code === 'INVALID_OTP' || error.code === 'SESSION_REVOKED') {
+      throw error;
+    }
+    await refresh(options.account);
+    return request<T>(route, options);
+  }
+}
+
+export function authenticated<T>(route: string, account: string, body?: object): Promise<T> {
+  return requestWithSession<T>(route, { account, body });
+}
+
+export function authenticatedDelete<T>(route: string, account: string): Promise<T> {
+  return requestWithSession<T>(route, { account, method: 'DELETE' });
+}
+
+export interface ConditionProposal {
+  from_condition: string;
+  to_condition: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  action_label?: string | null;
+  created_at: string;
+  decided_at?: string | null;
+}
+
+interface TaskDto extends Omit<Task, 'physical_condition' | 'kind'> {
+  physical_condition?: string | null;
+  condition: string;
+  is_active?: boolean;
+  kind: string;
+  status: string;
+}
+
+function fieldTask(item: TaskDto): Task | undefined {
+  const { kind } = item;
+  if (kind !== 'PICKUP' || item.is_active === false) return undefined;
+  if (kind === 'PICKUP' && item.condition === 'NON_AKTIF' && item.status === 'ACTIVE') return undefined;
+  const condition = item.physical_condition ?? item.condition;
+  return {
+    id: item.id,
+    kind,
+    can_id: item.can_id,
+    qr_code: item.qr_code,
+    owner_name: item.owner_name,
+    dukuh_name: item.dukuh_name,
+    period: item.period,
+    physical_condition: condition === 'RUSAK' || condition === 'HILANG' ? condition : 'BAIK',
+    skip_reason_code: item.skip_reason_code,
+    updated_at: item.updated_at,
+  };
+}
+
+type PeriodRef = { year: number; month: number };
+const periodKey = ({ year, month }: PeriodRef) => year + '-' + String(month).padStart(2, '0');
+const getPeriodContext = (account: string) => authenticated<{ display_period: PeriodRef }>('period-context', account);
+
+function readTasks(account: string, query: URLSearchParams) {
+  return authenticated<{ items: TaskDto[]; pagination: { total_pages: number } }>('tasks?' + query, account);
+}
+
+export async function withFieldLock<T>(account: string, work: () => Promise<T>): Promise<T> {
+  const finishWrite = beginWrite();
+  try {
+    if (navigator.locks) return await navigator.locks.request('lazisnu-sync-' + account, work);
+    return await work();
+  } finally {
+    finishWrite();
+  }
+}
+
+export const api = {
+  login(identifier: string, password: string, device_id: string) {
+    return request<PwaUser>('login', { body: { identifier, password, device_id } });
+  },
+
+  requestOtp(phone: string) {
+    return request<{ retry_after_seconds?: number }>('request-otp', { body: { phone } });
+  },
+
+  verifyOtp(phone: string, otp: string, device_id: string) {
+    return request<PwaUser>('verify-otp', { body: { phone, otp, device_id } });
+  },
+
+  session(account?: string): Promise<PwaUser> {
+    return account ? authenticated('session', account) : request('session');
+  },
+
+  logout() {
+    return request<void>('logout', { body: {} });
+  },
+
+  async displayPeriod(account: string) {
+    return periodKey((await getPeriodContext(account)).display_period);
+  },
+
+  async workspace(account: string): Promise<Workspace> {
+    const period = await api.displayPeriod(account);
+    const [year, month] = period.split('-');
+    const tasks = new Map<string, Task>();
+    let pages = 1;
+    for (let page = 1; page <= pages; page++) {
+      const query = new URLSearchParams({
+        year, month, page: String(page), limit: '100', status: 'ACTIVE',
+      });
+      const data = await readTasks(account, query);
+      pages = Math.max(0, data.pagination.total_pages);
+      for (const raw of data.items) {
+        const task = fieldTask(raw);
+        if (raw.status === 'ACTIVE' && task) tasks.set(task.id, task);
+      }
+    }
+    const workspace = {
+      account, period, fetchedAt: Date.now(), tasks: [...tasks.values()],
+    };
+    await storage.putWorkspace(workspace);
+    return workspace;
+  },
+
+  async scan(code: string, account: string): Promise<Task> {
+    const result = await authenticated<TaskDto>('scan/' + encodeURIComponent(code), account);
+    const task = fieldTask(result);
+    if (!task || result.status !== 'ACTIVE') throw new ApiError('Kaleng ini tidak memiliki tugas aktif.', 409);
+    return task;
+  },
+
+  async history(account: string, page: number) {
+    const data = await authenticated<{ items: HistoryItem[]; pagination: { total_pages: number } }>(
+      'history?' + new URLSearchParams({ page: String(page), limit: '30' }), account,
+    );
+    const items = data.items.map(item => ({
+      id: item.id, offline_id: item.offline_id, assignment_id: item.assignment_id, nominal: item.nominal,
+      collected_at: item.collected_at, owner_name: item.owner_name, period: item.period,
+      submit_sequence: item.submit_sequence ?? 1,
+    }));
+    await storage.putHistory(account, items);
+    return { pages: data.pagination.total_pages };
+  },
+
+  async sync(account: string, target?: SyncTarget) {
+    if (target && target.kind !== 'collection') return;
+    const pending = (await storage.entries(account)).filter(entry => entry.state === 'queued'
+      && !entry.visit_outcome && (!target || entry.offline_id === target.id));
+    const assignments = pending.map(entry => entry.assignment_id);
+    for (let index = 0; index < assignments.length; index += BATCH_SIZE) {
+      const batch = await storage.prepareBatch(account, assignments.slice(index, index + BATCH_SIZE));
+      if (!batch.length) continue;
+      const { results } = await authenticated<{ results: BatchResult[] }>('collections/batch', account, {
+        collections: batch.map(toBatchItem),
+      });
+      if (!Array.isArray(results)) throw new Error('Konfirmasi server belum lengkap. Catatan tetap dalam antrean.');
+      await storage.acknowledge(account, batch, results);
+    }
+  },
+};
