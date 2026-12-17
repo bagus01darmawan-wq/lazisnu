@@ -627,6 +627,7 @@ export async function tasksRoutes(fastify: FastifyInstance) {
           : null,
         status: a.status,
         skip_reason_code: a.skipReasonCode,
+        updated_at: a.updatedAt,
         assigned_at: a.assignedAt,
         period: `${a.periodYear}-${String(a.periodMonth).padStart(2, '0')}`,
       }));
@@ -867,7 +868,7 @@ export async function tasksRoutes(fastify: FastifyInstance) {
           eq(schema.assignments.officerId, officerId!),
           eq(schema.assignments.canId, can.id),
         ),
-        columns: { id: true, status: true, kind: true, periodYear: true, periodMonth: true, assignedAt: true },
+        columns: { id: true, status: true, kind: true, periodYear: true, periodMonth: true, assignedAt: true, updatedAt: true },
         orderBy: [desc(schema.assignments.periodYear), desc(schema.assignments.periodMonth)],
       });
 
@@ -919,6 +920,7 @@ export async function tasksRoutes(fastify: FastifyInstance) {
         physical_condition: can.physicalCondition,
         physical_condition_source: can.physicalConditionSource,
         assigned_at: activeAssignment.assignedAt,
+        updated_at: myAssignments.find(item => item.id === activeAssignment.id)?.updatedAt,
         period: verdict.period,
         // C1-T2: badge Toleransi (chip periode di HP pada T9) + countdown.
         tolerance: verdict.tolerance,
@@ -940,77 +942,78 @@ export async function tasksRoutes(fastify: FastifyInstance) {
         return sendError(reply, 403, 'FORBIDDEN', 'Bukan akun petugas');
       }
 
-      const assignment = await db.query.assignments.findFirst({
-        where: and(
-          eq(schema.assignments.id, id),
-          eq(schema.assignments.officerId, officerId),
-          eq(schema.assignments.status, 'ACTIVE')
-        ),
-      });
-
-      if (!assignment) {
-        return sendError(reply, 403, 'ASSIGNMENT_INVALID', 'Assignment tidak valid, bukan milik Anda, atau sudah selesai');
-      }
-
-      // APK lama (pra-rilis pemilih alasan) belum mengirim reason_code → OTHER.
+      const offline = Boolean(body.operation_id);
+      const owned = and(eq(schema.assignments.id, id), eq(schema.assignments.officerId, officerId));
+      const invalid = () => new AppError('ASSIGNMENT_INVALID', 'Tugas tidak valid atau bukan milik Anda.', 403);
+      const changed = () => new AppError('SKIP_ASSIGNMENT_CHANGED', 'Tugas atau periode telah berubah. Periksa catatan sebelum mencoba lagi.', 409);
       const reasonCode = body.reason_code ?? 'OTHER';
-      const isLegacySkip = !body.reason_code;
+      const notes = body.notes || (!body.reason_code ? 'APK lama tanpa reason_code (dipetakan ke OTHER)' : null);
+      const display = offline ? (await resolveDisplayPeriod(user)) ?? currentOperationalPeriod() : undefined;
 
       await db.transaction(async (tx) => {
-        // Urutan lock sama dengan submit/visit: kaleng dulu, lalu assignment.
-        await lockCanRow(tx, assignment.canId);
-        const [locked] = await tx
-          .select({
-            id: schema.assignments.id,
-            status: schema.assignments.status,
-            officerId: schema.assignments.officerId,
-            periodYear: schema.assignments.periodYear,
-            periodMonth: schema.assignments.periodMonth,
-          })
-          .from(schema.assignments)
-          .where(eq(schema.assignments.id, id))
-          .for('update');
-        if (
-          !locked
-          || locked.status !== 'ACTIVE'
-          || locked.officerId !== officerId
-        ) {
-          throw new AppError(
-            'ASSIGNMENT_INVALID',
-            'Assignment tidak valid, bukan milik Anda, atau sudah selesai',
-            409,
-          );
+        const snapshot = await tx.query.assignments.findFirst({
+          where: offline ? owned : and(owned, eq(schema.assignments.status, 'ACTIVE')),
+          columns: { canId: true },
+        });
+        if (!snapshot) throw invalid();
+
+        const can = await lockCanRow(tx, snapshot.canId);
+        // New offline requests yield instead of waiting if another submission
+        // already holds the assignment while it is acquiring the can lock.
+        const [locked] = await tx.select().from(schema.assignments).where(owned)
+          .for('update', { noWait: offline });
+        if (!locked) throw invalid();
+        if (locked.canId !== snapshot.canId) throw changed();
+
+        if (offline) {
+          const active = await tx.query.officers.findFirst({
+            where: and(eq(schema.officers.id, officerId), eq(schema.officers.userId, user.userId),
+              eq(schema.officers.isActive, true)),
+            columns: { branchId: true },
+          });
+          if (!active?.branchId || active.branchId !== can.branchId || user.role !== 'PETUGAS') throw invalid();
+
+          if (locked.skipOperationId === body.operation_id) {
+            if (locked.status === 'UNCOLLECTED' && locked.skipBaseRevision === body.assignment_updated_at
+              && locked.skipReasonCode === reasonCode && locked.notes === notes) return;
+            throw changed();
+          }
+
+          if (locked.updatedAt.toISOString() !== body.assignment_updated_at
+            || locked.kind !== 'PICKUP' || !can.isActive
+            || can.condition === 'NON_AKTIF' || can.condition === 'DIKEMBALIKAN'
+            || locked.periodYear !== display?.year || locked.periodMonth !== display?.month) throw changed();
         }
-        // C1-T4 (§7.5): skip pasca-FINAL ditolak (betulkan = reopen T7 dulu).
+        if (locked.status !== 'ACTIVE') throw changed();
         await assertSubmissionOpen(tx, officerId, locked.periodYear, locked.periodMonth);
 
+        const now = new Date();
         const updated = await tx.update(schema.assignments)
           .set({
-            status: 'UNCOLLECTED',
-            // Kode alasan baku. APK lama yang belum mengirim kode dipetakan ke OTHER
-            // (masa transisi) dan ditandai di `notes` agar tetap bisa diaudit.
-            skipReasonCode: reasonCode,
-            notes: body.notes || (isLegacySkip ? 'APK lama tanpa reason_code (dipetakan ke OTHER)' : null),
-            updatedAt: new Date(),
-            completedAt: new Date(),
+            status: 'UNCOLLECTED', skipReasonCode: reasonCode, notes,
+            skipOperationId: body.operation_id ?? null,
+            skipBaseRevision: body.assignment_updated_at ?? null,
+            updatedAt: new Date(Math.max(now.getTime(), locked.updatedAt.getTime() + 1)),
+            completedAt: now,
           })
-          .where(and(
-            eq(schema.assignments.id, id),
-            eq(schema.assignments.status, 'ACTIVE'),
-          ))
+          .where(and(owned, eq(schema.assignments.status, 'ACTIVE')))
           .returning({ id: schema.assignments.id });
-        if (updated.length !== 1) {
-          throw new AppError('CONFLICT', 'Tugas ini baru saja berubah. Muat ulang daftar.', 409);
-        }
+        if (updated.length !== 1) throw changed();
       });
 
       return sendSuccess(reply, {
-        id,
-        status: 'UNCOLLECTED',
-        reason_code: reasonCode,
+        id, status: 'UNCOLLECTED', reason_code: reasonCode,
+        ...(body.operation_id ? { operation_id: body.operation_id } : {}),
         message: 'Kaleng ditandai tidak dijemput',
       });
     } catch (error) {
+      if (error instanceof z.ZodError) {
+        return sendError(reply, 400, 'VALIDATION_ERROR', 'Alasan atau identitas operasi Tidak Dijemput tidak valid.');
+      }
+      const pg = error as { code?: string; cause?: { code?: string } } | undefined;
+      if (pg?.code === '55P03' || pg?.cause?.code === '55P03') {
+        return sendError(reply, 503, 'ASSIGNMENT_BUSY', 'Tugas sedang diproses. Catatan dapat dicoba lagi.');
+      }
       if (error instanceof AppError || isAppError(error)) {
         return sendError(reply, (error as AppError).statusCode, (error as AppError).code, (error as AppError).message);
       }
@@ -1069,7 +1072,7 @@ export async function tasksRoutes(fastify: FastifyInstance) {
           .set({
             status: 'ACTIVE',
             completedAt: null,
-            updatedAt: new Date(),
+            updatedAt: new Date(Math.max(Date.now(), existing.updatedAt.getTime() + 1)),
             notes: existing.notes ? `${existing.notes} | ${reopenNote}` : reopenNote,
           })
           .where(and(eq(schema.assignments.id, id), eq(schema.assignments.status, 'UNCOLLECTED')))

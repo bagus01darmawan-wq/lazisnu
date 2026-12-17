@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.ts';
-import { failureMessage, rupiah, time } from './domain.ts';
-import type { CollectionEntry, HistoryItem } from './domain.ts';
+import { failureMessage, rupiah, skipReasons, time } from './domain.ts';
+import type { CollectionEntry, HistoryItem, SkipEntry } from './domain.ts';
 import { storage } from './storage.ts';
 
 const statuses = { synced: 'Dikonfirmasi server', queued: 'Menunggu sinkronisasi', review: 'Perlu ditinjau' };
 
-export function CollectionHistory({ account, entries, offline, refreshKey }: {
-  account: string; entries: CollectionEntry[]; offline: boolean; refreshKey: number;
+export function CollectionHistory({ account, entries, skips, offline, refreshKey }: {
+  account: string; entries: CollectionEntry[]; skips: SkipEntry[]; offline: boolean; refreshKey: number;
 }) {
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [page, setPage] = useState(1);
@@ -60,5 +60,16 @@ export function CollectionHistory({ account, entries, offline, refreshKey }: {
       {item.error && <p className="muted">{item.error}</p>}
     </li>)}</ul>
     {!offline && page < pages && <button className="secondary after-list" type="button" onClick={() => setPage(value => value + 1)}>Muat riwayat lainnya</button>}
+    {skips.length > 0 && <section className="setoran-section" aria-labelledby="skip-history-title">
+      <h2 id="skip-history-title">Catatan Tidak Dijemput di perangkat</h2>
+      <ul className="task-list">{[...skips].sort((a, b) => b.created_at.localeCompare(a.created_at)).map(item => (
+        <li className="history-item" key={item.operation_id}>
+          <div className="history-top"><div><strong>{item.owner_name}</strong><small>{item.period} · {time.format(new Date(item.created_at))}</small></div></div>
+          <p>{skipReasons[item.reason_code]}</p>
+          <span className={'status ' + item.state}>{item.protocol_version !== 1 && item.state === 'queued' ? 'Tersimpan dari prototipe; tidak dikirim' : statuses[item.state]}</span>
+          {item.error && <p className="muted">{item.error}</p>}
+        </li>
+      ))}</ul>
+    </section>}
   </section>;
 }

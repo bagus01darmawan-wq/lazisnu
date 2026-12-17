@@ -307,4 +307,58 @@ describe('POST /mobile/assignments/:id/reopen', () => {
     expect(res.statusCode).toBe(409);
     expect(res.json().error.code).toBe('ASSIGNMENT_NOT_REOPENABLE');
   });
+
+  it('skip offline: scope, revisi, replay identik dan penolakan setelah reopen; APK lama tetap bisa skip', async () => {
+    const app = await getApp();
+    const row = await db.query.assignments.findFirst({ where: eq(schema.assignments.canId, IDS.canActive) });
+    if (!row) throw new Error('Fixture tugas aktif tidak tersedia');
+    const assignment = `/v1/mobile/assignments/${row.id}`;
+    const headers = { authorization: `Bearer ${token}` };
+    const payload = {
+      operation_id: randomUUID(), assignment_updated_at: row.updatedAt.toISOString(),
+      reason_code: 'OWNER_ABSENT', notes: 'Dicatat tanpa koneksi',
+    };
+    const submit = (input = payload, auth = headers) => app.inject({
+      method: 'POST', url: `${assignment}/skip`, headers: auth, payload: input,
+    });
+    expect((await submit(payload, { authorization: `Bearer ${otherToken}` })).statusCode).toBe(403);
+    expect((await submit({ ...payload, assignment_updated_at: '2025-01-01T00:00:00.000Z' })).statusCode).toBe(409);
+    const results = await Promise.all([submit(), submit()]);
+    for (const response of results) {
+      expect(response.statusCode).toBe(200);
+      expect(response.json().data).toMatchObject({
+        id: row.id, status: 'UNCOLLECTED', operation_id: payload.operation_id, reason_code: payload.reason_code,
+      });
+    }
+    const committed = await db.query.assignments.findFirst({ where: eq(schema.assignments.id, row.id) });
+    expect(committed).toMatchObject({ status: 'UNCOLLECTED', skipOperationId: payload.operation_id,
+      skipBaseRevision: payload.assignment_updated_at, notes: payload.notes });
+    expect((await submit()).statusCode).toBe(200);
+    expect((await submit({ ...payload, notes: 'Payload berbeda' })).statusCode).toBe(409);
+    const afterReplay = await db.query.assignments.findFirst({ where: eq(schema.assignments.id, row.id) });
+    expect(afterReplay?.updatedAt).toEqual(committed?.updatedAt);
+    expect(afterReplay?.completedAt).toEqual(committed?.completedAt);
+
+    expect((await app.inject({ method: 'POST', url: `${assignment}/reopen`, headers })).statusCode).toBe(200);
+    expect((await submit()).statusCode).toBe(409);
+    expect((await db.query.assignments.findFirst({ where: eq(schema.assignments.id, row.id) }))?.status).toBe('ACTIVE');
+    const legacy = await app.inject({ method: 'POST', url: `${assignment}/skip`, headers, payload: {} });
+    expect(legacy.statusCode).toBe(200);
+    expect(legacy.json().data).toMatchObject({ id: row.id, status: 'UNCOLLECTED', reason_code: 'OTHER' });
+    expect(legacy.json().data).not.toHaveProperty('operation_id');
+  });
+
+  it('skip offline tidak menutup tugas dari periode yang tidak lagi ditampilkan', async () => {
+    const app = await getApp();
+    const [old] = await db.update(schema.assignments).set({ status: 'ACTIVE', updatedAt: new Date() })
+      .where(eq(schema.assignments.canId, IDS.canPast)).returning();
+    if (!old) throw new Error('Fixture periode lama tidak tersedia');
+    const response = await app.inject({
+      method: 'POST', url: `/v1/mobile/assignments/${old.id}/skip`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { operation_id: randomUUID(), assignment_updated_at: old.updatedAt.toISOString(), reason_code: 'OWNER_ABSENT' },
+    });
+    expect(response.statusCode).toBe(409);
+    expect((await db.query.assignments.findFirst({ where: eq(schema.assignments.id, old.id) }))?.status).toBe('ACTIVE');
+  });
 });

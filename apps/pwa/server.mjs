@@ -24,6 +24,7 @@ const mobileRoutes = new Map([
   ['/api/history', 'GET'],
 ]);
 function mobileEndpoint(path) {
+  if (/^\/api\/assignments\/[0-9a-f-]{36}\/skip$/i.test(path)) return 'POST';
   return /^\/api\/scan\/LAZ-[A-Z0-9]+(?:-[A-Z0-9]+)+$/.test(path) ? 'GET' : mobileRoutes.get(path);
 }
 
