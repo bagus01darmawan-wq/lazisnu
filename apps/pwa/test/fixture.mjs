@@ -66,6 +66,9 @@ export function createFixture({ freshTask = false, waitingFor } = {}) {
       if (input.identifier === 'petugas-uji') return send(200, ok(session()));
       if (input.identifier === 'staf-uji') return send(200, ok(session({ ...user, id: 's1', role: 'UNSUPPORTED' })));
       if (input.identifier === 'keuangan-uji') return send(200, ok(session({ ...user, id: 'f1', role: 'STAF_KEUANGAN' })));
+      if (input.identifier === 'pengumpulan-uji') return send(200, ok(session({ ...user, id: 'p1', role: 'STAF_PENGUMPULAN' })));
+      if (input.identifier === 'admin-uji') return send(200, ok(session({ ...user, id: 'a1', role: 'ADMIN_RANTING' })));
+      if (input.identifier === 'kecamatan-uji') return send(200, ok(session({ ...user, id: 'k1', role: 'ADMIN_KECAMATAN' })));
       return send(401, error('INVALID_CREDENTIALS'));
     }
     if (path === '/v1/auth/request-otp') return send(200, ok({ retry_after_seconds: 300 }));
@@ -86,6 +89,12 @@ export function createFixture({ freshTask = false, waitingFor } = {}) {
       return send(401, error('UNAUTHORIZED'));
     }
     if (path === '/v1/auth/me') return send(200, ok({ ...user, id: claims.userId, role: claims.role, officer: { is_active: true } }));
+    if (path === '/v1/auth/password/status') return send(200, ok({ password_set: true, password_set_at: null, otp_phone: '628000000001' }));
+    if (path === '/v1/auth/sessions') return send(200, ok([{ id: 's1', device_label: 'Fixture', ip_address: 'fixture-private', is_current: true }]));
+    if (path === '/v1/admin/branch-submissions' || path === '/v1/admin/period-drafts' || path === '/v1/admin/laporan-mwc') {
+      return send(200, ok([]));
+    }
+    if (/^\/v1\/admin\/period-drafts\/[0-9a-f-]{36}\/approve$/.test(path)) return send(200, ok({ created_assignments: 1 }));
     if (/^\/v1\/mobile\/submissions\/[0-9a-f-]{36}\/(?:sign|countersign)$/.test(path)) {
       return send(200, ok({ status: path.endsWith('/countersign') ? 'FINAL' : 'PPK_SIGNED', version: input.expected_version + 1 }));
     }

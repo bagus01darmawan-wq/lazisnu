@@ -14,6 +14,21 @@ import { db } from '../../config/database';
 import { otpService } from '../../services/otp';
 import * as schema from '../../database/schema';
 
+// Fastify inject() does not wait for asynchronous onResponse hooks. Keep
+// the real audit writes and drain them before removing the test identities.
+const mockPendingAudits = new Set<Promise<void>>();
+jest.mock('../../middleware/audit-logger', () => {
+  const actual = jest.requireActual<typeof import('../../middleware/audit-logger')>('../../middleware/audit-logger');
+  return {
+    ...actual,
+    auditLogger(...args: Parameters<typeof actual.auditLogger>) {
+      const pending = actual.auditLogger(...args).finally(() => { mockPendingAudits.delete(pending); });
+      mockPendingAudits.add(pending);
+      return pending;
+    },
+  };
+});
+
 const TAG = randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
 
 const IDS = {
@@ -98,15 +113,21 @@ describe('Kata sandi mandiri petugas', () => {
   });
 
   afterAll(async () => {
-    await db
-      .delete(schema.activityLogs)
-      .where(or(eq(schema.activityLogs.userId, IDS.user), eq(schema.activityLogs.officerId, IDS.officer)));
-    await db.delete(schema.userSessions).where(eq(schema.userSessions.userId, IDS.user));
-    await db.delete(schema.officers).where(eq(schema.officers.id, IDS.officer));
-    await db.delete(schema.users).where(eq(schema.users.id, IDS.user));
-    await db.delete(schema.branches).where(eq(schema.branches.id, IDS.branch));
-    await db.delete(schema.districts).where(eq(schema.districts.id, IDS.district));
-    await closeApp();
+    try {
+      await Promise.all(mockPendingAudits);
+      await db.transaction(async (tx) => {
+        await tx
+          .delete(schema.activityLogs)
+          .where(or(eq(schema.activityLogs.userId, IDS.user), eq(schema.activityLogs.officerId, IDS.officer)));
+        await tx.delete(schema.userSessions).where(eq(schema.userSessions.userId, IDS.user));
+        await tx.delete(schema.officers).where(eq(schema.officers.id, IDS.officer));
+        await tx.delete(schema.users).where(eq(schema.users.id, IDS.user));
+        await tx.delete(schema.branches).where(eq(schema.branches.id, IDS.branch));
+        await tx.delete(schema.districts).where(eq(schema.districts.id, IDS.district));
+      });
+    } finally {
+      await closeApp();
+    }
   });
 
   it('awalnya password_set=false (hash masih acak buatan server)', async () => {

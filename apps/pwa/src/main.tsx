@@ -10,11 +10,14 @@ import { CollectionHistory } from './history.tsx';
 import { DashboardPage, RangePage } from './dashboard.tsx';
 import { TaskContext, TaskDetail } from './field-tasks.tsx';
 import { SyncRecovery } from './sync-recovery.tsx';
-import { fieldPages, fieldTab, navigateTo, useRequestedPage } from './navigation.ts';
+import { fieldPages, fieldTab, navigateTo, pageForRole, useRequestedPage } from './navigation.ts';
 import type { FieldTab, PwaPage } from './navigation.ts';
 import { InstallGuide, UpdateNotice, usePwaUpdate } from './pwa-controls.tsx';
 import { storage } from './storage.ts';
 import { SetoranPage } from './setoran.tsx';
+import { AccountProfile } from './account-profile.tsx';
+import { ApprovalPage } from './approvals.tsx';
+import { AdminRecapPage } from './admin-recap.tsx';
 import './styles.css';
 
 const markerKey = 'lazisnu.pwa.petugas';
@@ -57,12 +60,14 @@ function finishLogout(): Promise<void> {
 function AppHeader({ user, onLogout }: { user: PwaUser; onLogout: () => void }) {
   return <header className="app-header"><div className="header-inner">
     <img src="/logo.png" alt="Lazisnu" />
-    <div className="account"><strong>{user.full_name}</strong><span>{user.branch_name ?? roleNames[user.role]}</span></div>
+    <button className="account account-link" type="button" aria-label="Buka profil akun" onClick={() => navigateTo('profil')}>
+      <strong>{user.full_name}</strong><span>{user.branch_name ?? roleNames[user.role]}</span>
+    </button>
     <button className="link" type="button" onClick={onLogout}>Keluar</button>
   </div></header>;
 }
 
-function FinanceApp({ user, onLogout }: { user: PwaUser; onLogout: () => void }) {
+function OfficeApp({ user, page, onLogout }: { user: PwaUser; page: PwaPage; onLogout: () => void }) {
   const [offline, setOffline] = useState(!navigator.onLine);
   useEffect(() => {
     const update = () => setOffline(!navigator.onLine);
@@ -70,9 +75,20 @@ function FinanceApp({ user, onLogout }: { user: PwaUser; onLogout: () => void })
     window.addEventListener('offline', update);
     return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
   }, []);
+  const home = pageForRole(user.role);
+  const label = home === 'persetujuan' ? 'Persetujuan' : home === 'rekap' ? 'Rekap' : 'Setoran';
   return <div className="field-app">
     <AppHeader user={user} onLogout={onLogout} />
-    <main className="app-content"><SetoranPage user={user} offline={offline} /></main>
+    <main className="app-content">
+      {page === 'profil' ? <AccountProfile user={user} offline={offline} />
+        : user.role === 'STAF_KEUANGAN' ? <SetoranPage user={user} offline={offline} />
+        : user.role === 'STAF_PENGUMPULAN' ? <ApprovalPage account={user.id} offline={offline} />
+        : <AdminRecapPage account={user.id} district={user.role === 'ADMIN_KECAMATAN'} offline={offline} />}
+    </main>
+    <nav className="bottom-nav office-nav" aria-label="Navigasi akun">
+      <button type="button" aria-current={page === home ? 'page' : undefined} onClick={() => navigateTo(home)}>{label}</button>
+      <button type="button" aria-current={page === 'profil' ? 'page' : undefined} onClick={() => navigateTo('profil')}>Profil</button>
+    </nav>
   </div>;
 }
 
@@ -474,7 +490,7 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
             )}
             {notice && <p className="notice" role="status">{notice}</p>}
             {error && <p className="alert" role="alert">{error}</p>}
-            {recoveryOpen ? (
+            {page === 'profil' ? <AccountProfile user={user} offline={offline} /> : recoveryOpen ? (
               <SyncRecovery entries={entries} visits={visits} skips={skips} corrections={corrections}
                 online={navigator.onLine} busy={working} onClose={() => setRecoveryOpen(false)}
                 onRetry={target => void sync(target)} />
@@ -559,7 +575,7 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
             )}
       </main>
       <nav className="bottom-nav" aria-label="Navigasi petugas">
-        {tabs.map(item => <button key={item} type="button" aria-current={tab === item ? 'page' : undefined}
+        {tabs.map(item => <button key={item} type="button" aria-current={page !== 'profil' && tab === item ? 'page' : undefined}
           onClick={() => { setTab(item); setTask(undefined); setRecoveryOpen(false); setShowRange(false); setOrdering(false); setNotice(''); setError(''); }}>
           <Icon tab={item} /><span>{item}</span>
         </button>)}
@@ -634,7 +650,7 @@ function App() {
     };
   }, [verify]);
 
-  const destination = requested ?? 'beranda';
+  const destination = session ? pageForRole(session.user.role, requested) : 'beranda';
 
   return (
     <>
@@ -645,8 +661,8 @@ function App() {
         ) : session?.user.role === 'PETUGAS' ? (
           <FieldApp key={session.user.id} session={session} page={destination} onSignOut={signOut}
             onVerify={verify} initiallyOffline={initiallyOffline} />
-        ) : session?.user.role === 'STAF_KEUANGAN' ? (
-          <FinanceApp key={session.user.id} user={session.user} onLogout={() => signOut()} />
+        ) : session ? (
+          <OfficeApp key={session.user.id + ':' + session.user.role} user={session.user} page={destination} onLogout={() => signOut()} />
         ) : (
           <>
             {notice && <p className="session-notice" role="status">{notice}</p>}

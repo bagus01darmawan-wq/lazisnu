@@ -31,7 +31,7 @@ type RequestOptions = { body?: object; account?: string; method?: 'DELETE' };
 async function request<T>(route: string, opts: RequestOptions = {}): Promise<T> {
   const timeout = new AbortController();
   const method = opts.method ?? (opts.body ? 'POST' : 'GET');
-  const timer = window.setTimeout(() => timeout.abort(), route.endsWith('/pdf') ? 35000 : 15000);
+  const timer = window.setTimeout(() => timeout.abort(), route.endsWith('/pdf') || route.startsWith('account/') ? 35000 : 15000);
   const finishWrite = method === 'GET' ? undefined : beginWrite();
   try {
     const headers: Record<string, string> = {};
@@ -211,6 +211,16 @@ export const api = {
     const task = fieldTask(result);
     if (!task || result.status !== 'ACTIVE') throw new ApiError('Kaleng ini tidak memiliki tugas aktif.', 409);
     return task;
+  },
+
+  collectionOwnerWhatsapp(account: string, id: string) {
+    return authenticated<{ owner_whatsapp: string }>('collections/' + encodeURIComponent(id) + '/owner-whatsapp', account);
+  },
+
+  updateCollectionOwnerWhatsapp(account: string, id: string, number: string, expected: string) {
+    return authenticated<{ owner_whatsapp: string }>(
+      'collections/' + encodeURIComponent(id) + '/owner-whatsapp', account,
+      { owner_whatsapp: number, expected_owner_whatsapp: expected });
   },
 
   async history(account: string, page: number) {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { api, withFieldLock } from './api.ts';
 import { canCorrect, failureMessage, parseNominal, rupiah, skipReasons, time, validCollectionNominal, visitOutcomes } from './domain.ts';
 import type { CollectionEntry, CorrectionEntry, HistoryItem, SkipEntry, VisitEntry } from './domain.ts';
@@ -64,7 +64,8 @@ export function CollectionHistory({ account, entries, skips, visits, corrections
     onCorrection();
   }
 
-  if (target) return <CorrectionForm key={target.id} item={target} onBack={() => setTarget(undefined)}
+  if (target) return <CorrectionForm key={target.id} item={target} contact={offline ? undefined : <OwnerContact account={account} id={target.id} />}
+    onBack={() => setTarget(undefined)}
     onSave={(nominal, reason) => saveCorrection(target, nominal, reason)} />;
 
   return <section className="panel" aria-labelledby="history-title">
@@ -111,8 +112,75 @@ export function CollectionHistory({ account, entries, skips, visits, corrections
   </section>;
 }
 
-function CorrectionForm({ item, onBack, onSave }: {
-  item: HistoryItem; onBack: () => void; onSave: (nominal: number, reason: string) => Promise<void>;
+function OwnerContact({ account, id }: { account: string; id: string }) {
+  const [original, setOriginal] = useState<string>();
+  const [number, setNumber] = useState('');
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const activeSubmission = useRef(false);
+
+  async function load() {
+    if (activeSubmission.current) return;
+    activeSubmission.current = true;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const result = await api.collectionOwnerWhatsapp(account, id);
+      if (typeof result?.owner_whatsapp !== 'string') throw new Error('Nomor belum tersedia.');
+      setOriginal(result.owner_whatsapp);
+      setNumber(result.owner_whatsapp);
+    } catch (failure) {
+      setOriginal(undefined);
+      setNumber('');
+      setError(failureMessage(failure));
+    } finally {
+      activeSubmission.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (original === undefined || !number.trim() || activeSubmission.current || !navigator.onLine) return;
+    activeSubmission.current = true;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const result = await api.updateCollectionOwnerWhatsapp(account, id, number.trim(), original);
+      if (!result?.owner_whatsapp) throw new Error('Perubahan belum dikonfirmasi. Muat ulang nomor sebelum mencoba lagi.');
+      setOriginal(result.owner_whatsapp);
+      setNumber(result.owner_whatsapp);
+      setMessage('Nomor pemilik diperbarui untuk transaksi berikutnya.');
+    } catch (failure) {
+      setError(failureMessage(failure));
+    } finally {
+      activeSubmission.current = false;
+      setBusy(false);
+    }
+  }
+
+  return <section className="can-details" aria-labelledby="contact-title">
+    <h2 id="contact-title">Nomor WhatsApp pemilik</h2>
+    <button className="secondary" type="button" disabled={busy} onClick={() => void load()}>
+      {original === undefined ? 'Muat nomor pemilik' : 'Muat ulang nomor pemilik'}
+    </button>
+    {original !== undefined && <form className="form" onSubmit={save}>
+      <label htmlFor="owner-contact">Nomor WhatsApp</label>
+      <input id="owner-contact" type="tel" autoComplete="off" required maxLength={32} disabled={busy}
+        value={number} onChange={event => { setNumber(event.target.value); setMessage(''); }} />
+      <p className="muted">Perubahan ini tidak mengubah nominal atau mengirim ulang pesan lama.</p>
+      <button className="secondary" type="submit" disabled={busy || !number.trim() || number.trim() === original.trim()}>Simpan nomor pemilik</button>
+    </form>}
+    {message && <p role="status">{message}</p>}
+    {error && <p className="alert" role="alert">{error}</p>}
+  </section>;
+}
+
+function CorrectionForm({ item, contact, onBack, onSave }: {
+  item: HistoryItem; contact?: ReactNode; onBack: () => void; onSave: (nominal: number, reason: string) => Promise<void>;
 }) {
   const [amount, setAmount] = useState(String(item.nominal));
   const [reason, setReason] = useState('');
@@ -146,6 +214,7 @@ function CorrectionForm({ item, onBack, onSave }: {
     <button className="link back" type="button" disabled={busy} onClick={onBack}>‹ Kembali</button>
     <h1 id="correction-title">Koreksi nominal</h1>
     <p>{item.owner_name} · Nominal sebelumnya {rupiah.format(item.nominal)}</p>
+    {contact}
     <form className="form" onSubmit={submit}>
       <label htmlFor="correction-amount">Nominal baru (Rp)</label>
       <input id="correction-amount" inputMode="numeric" required pattern="[0-9]+" maxLength={10}
