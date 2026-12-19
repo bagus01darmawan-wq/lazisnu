@@ -1,0 +1,440 @@
+{
+  "F0-01": {
+    "verdict": "lulus",
+    "catatan": "Token warna brand, surface, teks, border, status, dan overlay blueprint sudah tersedia di :root styles.css dengan nilai sesuai.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F0-02": {
+    "verdict": "lulus",
+    "catatan": "Skala spacing xs sampai xxl (4/8/16/24/32/48) tersedia sebagai variabel CSS.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F0-03": {
+    "verdict": "lulus",
+    "catatan": "Skala radius sm sampai pill (8/12/16/20/24/32/999) tersedia sebagai variabel CSS.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F0-04": {
+    "verdict": "lulus",
+    "catatan": "Skala tipografi display sampai button termasuk ketebalan dan letter-spacing tombol 0.5px tersedia sebagai variabel CSS.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F0-05": {
+    "verdict": "lulus",
+    "catatan": "Token shadow soft/medium/strong dan ukuran touch target, tombol, field, serta tab tersedia sebagai variabel CSS.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F0-06": {
+    "verdict": "lulus",
+    "catatan": "AppHeader utama dihapus (keputusan pemilik 2026-12-19) agar layar langsung dimulai dari hero hijau dan SyncBanner pindah ke bawah hero; StackHeader dan AuthHeader tetap dipisah di app-header.tsx; bar periode dari penyimpanan tampil lewat StalePeriodBar saat workspace cache belum tersinkron.",
+    "ditinjau": "2026-12-19",
+    "oleh": "agen"
+  },
+  "F1-01": {
+    "verdict": "lulus",
+    "catatan": "Bottom nav memakai FloatingTabBar pil mengambang dengan FAB Scan emerald terangkat di tengah; safe-area bawah dan padding konten sudah diatur.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F1-02": {
+    "verdict": "lulus",
+    "catatan": "Rute per peran diperbarui (STAF_KEUANGAN memakai halaman laporan), label tab kantor Setujui/Laporan/Rekap sesuai blueprint, dan ikon tab dipusatkan di peta TAB_ICONS.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F1-03": {
+    "verdict": "lulus",
+    "catatan": "Listener visibilitychange dan online di main.tsx tetap memicu sinkronisasi saat aplikasi kembali terlihat/terhubung.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F1-04": {
+    "verdict": "ditunda",
+    "catatan": "Keputusan pemilik 2026-12-18: ditunda sampai kontrak Web Push/VAPID backend tersedia; item [~] tidak memblokir gerbang F1.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F1-05": {
+    "verdict": "lulus",
+    "catatan": "UpdateNotice dirender global di App dan memakai hasPendingWrites untuk menahan muat ulang selama ada penulisan tertunda.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F2-01": {
+    "verdict": "lulus",
+    "catatan": "Halaman login memakai logo berwarna (logo.svg) di atas latar polos dengan teks hitam serta tagline Lembaga Amil Zakat / Infak dan Sedekah Nahdlatul Ulama; hero hijau dan kartu tumpuk dihapus atas keputusan pemilik 2026-12-19.",
+    "ditinjau": "2026-12-19",
+    "oleh": "agen"
+  },
+  "F2-02": {
+    "verdict": "lulus",
+    "catatan": "Pilihan Kata Sandi/OTP berbentuk segmented pill; input sandi punya tombol lihat/sembunyikan berlabel; error tampil sebagai banner di dalam kartu login.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F2-03": {
+    "verdict": "lulus",
+    "catatan": "OTP memakai enam kotak input dengan auto-verifikasi saat 6 digit, dukungan paste, backspace memindah fokus, countdown dari retry_after_seconds (default 300 detik), dan tombol Kirim Ulang OTP setelah kedaluwarsa.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F2-04": {
+    "verdict": "lulus",
+    "catatan": "Halaman login menampilkan teks Versi dari __APP_VERSION__ yang diisi dari package.json lewat vite define.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F3-01": {
+    "verdict": "lulus",
+    "catatan": "Hero Beranda bergradien dengan logo, watermark, sapaan Assalamu'alaikum, tanggal panjang Indonesia, avatar inisial, dan tombol ikon sinkronisasi berbadge.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F3-02": {
+    "verdict": "lulus",
+    "catatan": "PeriodReminders dirender di Beranda; banner menunggu tanda tangan berupa tombol yang membuka Setoran; gaya period-banner ditambahkan.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F3-03": {
+    "verdict": "lulus",
+    "catatan": "Kartu utama memakai segmented Hari ini/Minggu ini, total besar 30px, chip jumlah penjemputan, dan baris meta status sinkron yang dapat ditekan.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F3-04": {
+    "verdict": "lulus",
+    "catatan": "Kartu bulanan bergradien hero dengan label periode, nominal, subteks aktif/selesai, dan RingProgress SVG 74x74 persen tugas.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F3-05": {
+    "verdict": "lulus",
+    "catatan": "Banner error memiliki tombol Coba lagi yang memicu refresh; Beranda mendukung tarik-untuk-refresh lewat touch handler dan indikator pull-refresh.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F3-06": {
+    "verdict": "lulus",
+    "catatan": "Dua baris kartu rekap berikon (Setoran & TTD dan Lihat Rekap Lengkap) menuju Setoran dan RangeStats.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F3-07": {
+    "verdict": "lulus",
+    "catatan": "Halaman Tugas memakai hero bergradien, judul/subjudul jumlah tugas, tombol sinkronisasi berbadge, dan TaskSearchBar bergaya mobile dengan tombol bersihkan.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F3-08": {
+    "verdict": "lulus",
+    "catatan": "TaskItem memuat pemilik, alamat (owner_address/dukuh/RT-RW), status badge, chip QR yang bisa disalin, chip periode, informasi penjemputan/kunjungan terakhir, dan badge Terlewat bila status UNCOLLECTED.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F3-09": {
+    "verdict": "lulus",
+    "catatan": "Empty state berikon dengan judul Semua tugas selesai dan subteks; daftar memakai IntersectionObserver untuk memuat 20 tugas berikutnya, dan mode atur urutan menampilkan semua tugas.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F3-10": {
+    "verdict": "lulus",
+    "catatan": "KalengInfoCard reusable dibuat dan dipakai di TaskDetail, form Collection, dan ScanResultCard; panel detail online tetap menampilkan penjemputan terakhir.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F3-11": {
+    "verdict": "lulus",
+    "catatan": "TaskDetail menampilkan KalengInfoCard dan status usulan; tugas kunjungan punya 4 aksi dan tugas biasa 2 aksi; alasan tidak dijemput memakai SkipReasonSheet bottom sheet.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F3-12": {
+    "verdict": "lulus",
+    "catatan": "Scanner menampilkan overlay gelap dengan header Scan QR Code, bingkai 264x264 berempat sudut, teks status dinamis, tombol Tempel Kode dan Pilih Gambar QR, serta modal input kode.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F3-13": {
+    "verdict": "lulus",
+    "catatan": "ScanResultCard menampilkan QR Code Terdeteksi, KalengInfoCard, dan aksi bercabang kunjungan/non-kunjungan; alur scan di FieldApp terhubung ke Collection, simpan kunjungan, dan sheet tidak dijemput.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F3-14": {
+    "verdict": "lulus",
+    "catatan": "Peta QR_ERROR_MESSAGES mencakup delapan kode QR yang diminta dan dipakai saat error scan diproses.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F3-15": {
+    "verdict": "lulus",
+    "catatan": "Scanner memiliki state izin kamera dengan tampilan Izin Kamera Diperlukan dan tombol coba lagi; getaran dipakai saat scan sukses/gagal lewat navigator.vibrate.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F3-16": {
+    "verdict": "lulus",
+    "catatan": "Form penjemputan memakai KalengInfoCard yang menampilkan QR, pemilik, nomor HP, alamat, periode, dan penjemputan terakhir dari data tugas/detail.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F3-17": {
+    "verdict": "lulus",
+    "catatan": "Sebelum menyimpan (BERISI maupun KOSONG) tampil modal konfirmasi dengan segmented kondisi fisik Aktif/Rusak/Hilang dan tombol Batal/Konfirmasi & Simpan.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F3-18": {
+    "verdict": "lulus",
+    "catatan": "Setelah simpan tampil panel sukses terpisah berisi ringkasan QR, pemilik, hasil/nominal, dan tombol Kembali ke Beranda.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F3-19": {
+    "verdict": "lulus",
+    "catatan": "RangeStats memakai empat preset dan RangeCalendar kustom: navigasi bulan, tanggal masa depan nonaktif, seleksi awal-akhir, dan batas 366 hari.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F3-20": {
+    "verdict": "lulus",
+    "catatan": "RangeStats menampilkan grid 4 StatBlock berikon, total infak rentang, daftar periode tugas tercakup, dan tombol coba lagi saat error.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F4-01": {
+    "verdict": "lulus",
+    "catatan": "Halaman Riwayat memakai hero bergradien berjudul Riwayat Tugas, subjudul, dan kartu ringkasan jumlah aktivitas periode berjalan.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F4-02": {
+    "verdict": "lulus",
+    "catatan": "Tiga tab filter Dijemput/Gagal/Tindakan memiliki jumlah count, role tablist/tab, panel masing-masing, dan empty state khusus tiap tab.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F4-03": {
+    "verdict": "lulus",
+    "catatan": "Gestur geser horizontal pada daftar riwayat berpindah tab dengan ambang 50px dan tidak melingkar dari ujung ke ujung.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F4-04": {
+    "verdict": "lulus",
+    "catatan": "Kartu penjemputan memuat tanggal, QR, pemilik, RT/RW, dukuh/alamat, chip Kosong/Rusak/Hilang, ikon status sinkron, dan tombol Detail Gagal untuk catatan review.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F4-05": {
+    "verdict": "lulus",
+    "catatan": "Kartu Tidak Dijemput menampilkan pemilik, QR, alasan, periode/waktu, serta tombol Jemput Sekarang untuk tugas server yang dapat dibuka kembali.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F4-06": {
+    "verdict": "lulus",
+    "catatan": "Kartu kunjungan menampilkan badge hasil, deskripsi, tanggal/periode, dan tombol Koreksi ke Berisi untuk kunjungan KOSONG; koreksi memakai endpoint online visits/:id/correct lewat proxy.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F4-07": {
+    "verdict": "lulus",
+    "catatan": "Layar Detail Penjemputan terpisah menampilkan KalengInfoCard, nominal diterima dengan tombol Koreksi, serta waktu penjemputan lengkap.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F4-08": {
+    "verdict": "lulus",
+    "catatan": "HistoryCorrectionModal berrole dialog menampilkan nominal baru dan alasan koreksi wajib minimal 5 karakter sebelum dikirim.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F4-09": {
+    "verdict": "lulus",
+    "catatan": "Detail Gagal Kirim punya tombol Kirim Ulang yang memicu sinkronisasi; banner koreksi ditolak membuka modal Koreksi Ditolak Server dengan aksi Hapus Catatan.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F4-10": {
+    "verdict": "lulus",
+    "catatan": "Riwayat kunjungan offline digabung dengan antrean lokal lewat mergeFieldHistory dan cache visits; daftar penjemputan memuat halaman berikutnya otomatis lewat IntersectionObserver dengan tombol fallback Muat penjemputan lainnya.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F5-01": {
+    "verdict": "lulus",
+    "catatan": "Profil memakai hero bergradien berjudul Profil Petugas dengan avatar inisial 92px, nama, peran, dan PeriodChip dari api.periodInfo.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F5-02": {
+    "verdict": "lulus",
+    "catatan": "Kartu Informasi akun berisi baris berikon untuk nama lengkap, nomor handphone (masked dari OTP untuk petugas bila tersedia), nama ranting, dan peran akun.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F5-03": {
+    "verdict": "lulus",
+    "catatan": "Manajer melihat bagian Berita Acara periode berjalan dari getBranchSubmissions, status terbit, tombol Generate PDF (POST pdf/generate) dan Unduh PDF (GET pdf) lewat proxy.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F5-04": {
+    "verdict": "lulus",
+    "catatan": "Bagian Keamanan Biometrik mendeteksi dukungan WebAuthn/passkey lewat PublicKeyCredential dan navigator.credentials, dengan keputusan tertulis bahwa pendaftaran passkey belum aktif karena backend belum menyediakan verifikasi WebAuthn.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F5-05": {
+    "verdict": "lulus",
+    "catatan": "Profil menampilkan security notice, Danger Area lipat berisi Selesai Periode dan Keluar dari Akun, baris versi __APP_VERSION__, serta Periksa Pembaruan service worker.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F5-06": {
+    "verdict": "lulus",
+    "catatan": "Setoran Saya menampilkan PeriodChip dan kartu submission berisi periode, total, jumlah kaleng, bisyaroh/bersih, status PPK/Bendahara, tombol baca draf, dan tanda tangan.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F5-07": {
+    "verdict": "lulus",
+    "catatan": "BaPreviewSheet membuka draf Berita Acara dalam sheet (judul, nomor, periode, tabel, pernyataan) tanpa meninggalkan halaman Setoran.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F5-08": {
+    "verdict": "lulus",
+    "catatan": "BaDocument menampilkan isi BA lalu SignatureForm berisi kanvas, checkbox persetujuan, batas PNG 50 KB, dan tombol kirim nonaktif sampai lengkap.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F5-09": {
+    "verdict": "lulus",
+    "catatan": "BaHistorySheet menampilkan riwayat BA dengan navigasi periode shiftPeriod dan unduh PDF per item; petugas memakai signedHistory, keuangan memuat arsip per periode.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F5-10": {
+    "verdict": "lulus",
+    "catatan": "Kartu ringkasan Persetujuan menampilkan draf menunggu/eskalasi/disetujui, PPK final, tugas aktif, serta teks tenggat dan toleransi periode.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F5-11": {
+    "verdict": "lulus",
+    "catatan": "Kartu draf memuat ranting, status badge, jumlah kaleng, periode, tombol Setujui inline, dan tetap bisa dibuka ke DraftReview.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F5-12": {
+    "verdict": "lulus",
+    "catatan": "STAF_KEUANGAN memakai tab/rute Laporan dan halaman Laporan menampilkan kartu rekap draft menunggu serta total nilai dari submissionApi.finance.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F5-13": {
+    "verdict": "lulus",
+    "catatan": "Antrean BA keuangan membuka BaPreviewSheet lalu tanda tangan countersign lewat BaDocument, dan riwayat BA dapat ditelusuri per periode di BaHistorySheet.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F5-14": {
+    "verdict": "lulus",
+    "catatan": "ADMIN_KECAMATAN melihat kartu Perolehan Ranting, Perolehan Program MWC, daftar wilayah dengan status badge dan flags.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F5-15": {
+    "verdict": "lulus",
+    "catatan": "ADMIN_RANTING melihat arahan bahwa pengelolaan setoran dan kunci/tanda tangan tingkat ranting dilakukan lewat web dashboard dan HP bendahara MWC.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F6-01": {
+    "verdict": "lulus",
+    "catatan": "Varian tombol primary, secondary, outline, danger, dangerOutline tersedia di CSS beserta state disabled (opacity) dan kelas button-loading; tombol loading memakai teks proses.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F6-02": {
+    "verdict": "lulus",
+    "catatan": "Pola input reusable memakai label, input-wrap + input-toggle (termasuk toggle kata sandi di login), serta kelas input-error/field-error dan field-helper.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F6-03": {
+    "verdict": "lulus",
+    "catatan": "Gaya kartu default (panel), card-elevated, card-dark, dan card-glass tersedia dengan bayangan bertingkat.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F6-04": {
+    "verdict": "lulus",
+    "catatan": "Kontrol segmen pil memakai kelas mode-switch/segmented dengan radius pill dan segmen aktif berbayangan; dipakai di login dan konfirmasi kondisi.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F6-05": {
+    "verdict": "lulus",
+    "catatan": "OptionList reusable dibuat dengan role radiogroup/radio, hint opsional, dan tinggi opsi minimal 44px; dipakai di SkipReasonSheet.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F6-06": {
+    "verdict": "lulus",
+    "catatan": "RangeCalendar kustom mendukung navigasi bulan, tanggal masa depan nonaktif, pemilihan awal-akhir, dan batas maksimal 366 hari.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F6-07": {
+    "verdict": "lulus",
+    "catatan": "PeriodChip menampilkan chip toleransi/dikunci dan teks countdown sisa hari penjemputan dari PeriodInfo.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F6-08": {
+    "verdict": "lulus",
+    "catatan": "StatusBadge reusable mendukung tujuh nada: success, pending, offline, syncing, corrected, warning, error beserta kelas CSS-nya.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F6-09": {
+    "verdict": "lulus",
+    "catatan": "SyncStatusModal triase (menunggu/perlu diperiksa) dan SyncIssuesSheet dengan aksi kirim ulang/buang catatan dibuat dan disambungkan di FieldApp; SyncRecovery tetap tersedia.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F6-10": {
+    "verdict": "lulus",
+    "catatan": "SyncBanner reusable dengan empat status synced/offline/syncing/failed (ikon, teks, subteks, chevron saat bisa ditekan) dipakai di layar utama petugas.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F6-11": {
+    "verdict": "lulus",
+    "catatan": "SkipReasonSheet berisi empat alasan baku dari skipReasons dan catatan opsional maksimal 255 karakter, dipakai di TaskDetail dan alur scan.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F6-12": {
+    "verdict": "lulus",
+    "catatan": "PasswordSheet empat langkah (kirim OTP -> OTP -> sandi baru -> ulangi sandi) dengan validasi kecocokan dan umpan balik error; dipakai dari Profil.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  },
+  "F6-13": {
+    "verdict": "lulus",
+    "catatan": "SignatureForm reusable menangani kanvas tanda tangan, checkbox persetujuan, batas PNG 50KB, dan tombol kirim nonaktif sampai lengkap.",
+    "ditinjau": "2026-12-18",
+    "oleh": "agen"
+  }
+}

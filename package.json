@@ -19,7 +19,8 @@
     "build:backend": "pnpm --filter lazisnu-backend build",
     "build:web": "pnpm --filter web build",
     "build:shared": "pnpm --filter @lazisnu/shared-types build",
-    "build:all": "pnpm build:shared && pnpm build:backend && pnpm build:web"
+    "build:all": "pnpm build:shared && pnpm build:backend && pnpm build:web",
+    "audit:mobile-pwa": "node scripts/audit-mobile-pwa.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
