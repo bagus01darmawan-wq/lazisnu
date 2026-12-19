@@ -2,7 +2,11 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 
+const packageJson = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version?: string };
+const appVersion = packageJson.version ?? '0.0.0';
+
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(appVersion) },
   esbuild: { jsx: 'automatic' },
   build: { target: 'safari16.4' },
   plugins: [{
@@ -10,7 +14,7 @@ export default defineConfig({
     apply: 'build',
     generateBundle(_options, bundle) {
       const worker = readFileSync(new URL('./src/service-worker.js', import.meta.url), 'utf8');
-      const publicFiles = ['manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'logo.png'];
+      const publicFiles = ['manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'logo.svg', 'logo-white.svg'];
       const files = ['/', ...publicFiles.map(name => '/' + name)];
       const hash = createHash('sha256').update(worker);
       for (const name of publicFiles) {

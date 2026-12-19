@@ -219,3 +219,87 @@ test('proxy tidak mengikuti atau meneruskan pengalihan dari backend', async (t) 
   assert.equal((await response.json()).error.code, 'BACKEND_UNAVAILABLE');
   assert.deepEqual(requests, ['/v1/auth/login']);
 });
+
+test('demo setoran: subjek PPK selalu tampil, total mengikuti penjemputan, teks BA dan antrean keuangan tersedia', async (t) => {
+  const setoranFixture = createFixture();
+  const apiUrl = await listen(setoranFixture.server);
+  const proxy = createPwaServer({ apiUrl, origin });
+  t.after(() => Promise.all([proxy, setoranFixture.server].map(service => new Promise(resolve => service.close(resolve)))));
+  const base = await listen(proxy);
+  const request = (route, options = {}) => fetch(base + '/api/' + route, options);
+  const login = async identifier => {
+    const response = await fetch(base + '/api/login', {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier, password: 'uji-saja' }),
+    });
+    assert.equal(response.status, 200);
+    const { data } = await response.json();
+    return { Cookie: cookieHeader(response), 'X-PWA-Account': data.id };
+  };
+  const field = await login('petugas-uji');
+  const office = await login('keuangan-uji');
+
+  const initial = await (await request('submissions', { headers: field })).json();
+  assert.equal(initial.data.status, 'DRAFT');
+  assert.equal(initial.data.total_amount, 0);
+  assert.equal(initial.data.collection_count, 0);
+  assert.deepEqual((await (await request('submissions/signed-history', { headers: field })).json()).data, []);
+
+  const batch = await fetch(base + '/api/collections/batch', {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json', ...field },
+    body: JSON.stringify({ collections: [{
+      assignment_id: setoranFixture.task.id, can_id: setoranFixture.task.can_id,
+      offline_id: 'setoran-1', result_outcome: 'BERISI', nominal: 12000,
+    }] }),
+  });
+  assert.equal(batch.status, 200);
+  const filled = await (await request('submissions', { headers: field })).json();
+  assert.equal(filled.data.total_amount, 12000);
+  assert.equal(filled.data.collection_count, 1);
+  assert.equal(filled.data.bisyaroh_amount, 2000);
+  assert.equal(filled.data.net_amount, 10000);
+  const historyItems = await (await request('history?page=1&limit=30', { headers: field })).json();
+  assert.equal(historyItems.data.items.length, 1);
+  assert.equal(typeof historyItems.data.items[0].collected_at, 'string');
+
+  const id = filled.data.id;
+  const ba = await (await request('submissions/' + id + '/berita-acara', { headers: field })).json();
+  assert.equal(ba.data.title, 'BERITA ACARA SERAH TERIMA (BAST)');
+  assert.equal(ba.data.draft_warning, 'Draf');
+  assert.equal(ba.data.table.length, 4);
+  assert.ok(ba.data.statements.length > 0);
+
+  const png = signatureFixture.syntheticSignature().toString('base64');
+  const sign = await fetch(base + '/api/submissions/' + id + '/sign', {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json', ...field },
+    body: JSON.stringify({ signature_png: png, consent: true, expected_version: 1 }),
+  });
+  assert.equal(sign.status, 200);
+  assert.equal((await sign.json()).data.status, 'PPK_SIGNED');
+
+  const inbox = await (await request('keuangan/inbox?year=2026&month=12', { headers: office })).json();
+  assert.equal(inbox.data.period, '2026-12');
+  assert.equal(inbox.data.items.length, 1);
+  assert.deepEqual(
+    [inbox.data.items[0].submission_id, inbox.data.items[0].officer_name, inbox.data.items[0].total, inbox.data.items[0].needs_force],
+    [id, 'Petugas Uji', 12000, false],
+  );
+
+  const countersign = await fetch(base + '/api/submissions/' + id + '/countersign', {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json', ...office },
+    body: JSON.stringify({ signature_png: png, consent: true, expected_version: 1 }),
+  });
+  assert.equal(countersign.status, 200);
+  assert.equal((await countersign.json()).data.status, 'FINAL');
+
+  const history = await (await request('submissions/signed-history', { headers: field })).json();
+  assert.equal(history.data.length, 1);
+  assert.equal(history.data[0].period, '2026-12');
+  const archives = await (await request('keuangan/history?year=2026&month=12', { headers: office })).json();
+  assert.equal(archives.data.items.length, 1);
+  assert.equal(archives.data.items[0].id, id);
+});

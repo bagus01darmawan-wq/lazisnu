@@ -155,6 +155,11 @@ export function AdminRecapPage({ account, district, offline }: {
       {offline && <p className="notice">Sambungkan internet untuk membuka rekap dan Berita Acara.</p>}
       {loading && <p className="muted" role="status">Memuat rekap…</p>}
       {error && !offline && <p className="alert" role="alert">{error}</p>}
+      {!district && (
+        <p className="notice">
+          Kelola setoran ranting melalui web dashboard. Kunci ranting & tanda tangan tingkat ranting dilakukan di HP bendahara MWC.
+        </p>
+      )}
       {!offline && report && (report.recap
         ? <DistrictReport data={report.recap} submissions={report.submissions} onOpen={setDetail} />
         : <BranchReports items={report.submissions} onOpen={setDetail} />)}

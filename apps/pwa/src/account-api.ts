@@ -1,4 +1,16 @@
 import { authenticated, authenticatedDelete } from './api.ts';
+import { periodQuery } from './period-controls.tsx';
+
+export interface BranchSubmissionSummary {
+  id: string;
+  branch_id: string;
+  branch_name: string | null;
+  period: string;
+  total_amount: number;
+  status: 'DRAFT' | 'FINAL' | 'FINAL_NOL';
+  ba_number?: string | null;
+  pdf_url?: string | null;
+}
 
 export interface PasswordStatus {
   password_set: boolean;
@@ -37,5 +49,10 @@ export const accountApi = {
 
   revokeOtherSessions(account: string) {
     return authenticatedDelete<{ revoked_count: number }>('account/sessions', account);
+  },
+
+  getBranchSubmissions(account: string, period: string) {
+    return authenticated<BranchSubmissionSummary[]>(
+      'admin/branch-submissions?' + periodQuery(period), account);
   },
 };

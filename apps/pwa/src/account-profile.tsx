@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
-import { ApiError } from './api.ts';
+import type { ReactNode } from 'react';
+import { ApiError, api } from './api.ts';
+import type { PeriodInfo } from './api.ts';
 import { accountApi } from './account-api.ts';
-import type { DeviceSession, PasswordStatus } from './account-api.ts';
-import { failureMessage, roleNames, time } from './domain.ts';
+import type { BranchSubmissionSummary, DeviceSession, PasswordStatus } from './account-api.ts';
+import { failureMessage, roleNames, rupiah, time } from './domain.ts';
 import type { PwaUser } from './domain.ts';
+import { officeApi } from './office-api.ts';
+import { PasswordSheet } from './password-sheet.tsx';
+import { PeriodChip } from './period-chip.tsx';
+import { formatPeriod } from './period-controls.tsx';
 import { InstallGuide } from './pwa-controls.tsx';
 
 function statusUncertain(failure: unknown) {
@@ -14,18 +19,9 @@ function statusUncertain(failure: unknown) {
 function PasswordPanel({ account, onChanged }: { account: string; onChanged: () => void }) {
   const [status, setStatus] = useState<PasswordStatus>();
   const [revision, setRevision] = useState(0);
-  const [editing, setEditing] = useState(false);
-  const [otp, setOtp] = useState('');
-  const [password, setPassword] = useState('');
-  const [repeated, setRepeated] = useState('');
-  const [expiresAt, setExpiresAt] = useState(0);
-  const [retryAt, setRetryAt] = useState(0);
-  const [now, setNow] = useState(Date.now);
-  const [busy, setBusy] = useState<'sending' | 'saving'>();
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [notice, setNotice] = useState('');
-  const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
-  const locked = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -38,95 +34,10 @@ function PasswordPanel({ account, onChanged }: { account: string; onChanged: () 
     return () => { active = false; };
   }, [account, revision]);
 
-  useEffect(() => {
-    if ((!retryAt && !expiresAt) || Math.max(retryAt, expiresAt) <= Date.now()) return;
-    const timer = window.setInterval(() => {
-      const tick = Date.now();
-      setNow(tick);
-      if (tick >= Math.max(retryAt, expiresAt)) window.clearInterval(timer);
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [expiresAt, retryAt]);
-
-  function reset() {
-    setEditing(false);
-    setOtp('');
-    setPassword('');
-    setRepeated('');
-    setExpiresAt(0);
-  }
-
-  async function sendCode() {
-    if (!status?.masked_phone || locked.current || Date.now() < retryAt) return;
-    locked.current = true;
-    setBusy('sending');
-    setNotice('');
-    setError('');
-    try {
-      const data = await accountApi.requestPasswordOtp(account);
-      const started = Date.now();
-      setNow(started);
-      setOtp('');
-      setExpiresAt(started + data.expires_in * 1000);
-      setRetryAt(started + data.retry_after_seconds * 1000);
-      setNotice('Kode diminta melalui WhatsApp ' + status.masked_phone + '.');
-    } catch (failure) {
-      if (failure instanceof ApiError && failure.retryAfterSeconds && failure.retryAfterSeconds > 0) {
-        const started = Date.now();
-        setNow(started);
-        setRetryAt(started + failure.retryAfterSeconds * 1000);
-      }
-      setError(failureMessage(failure));
-    } finally {
-      locked.current = false;
-      setBusy(undefined);
-    }
-  }
-
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    if (!status || locked.current || Date.now() >= expiresAt || !/^[0-9]{6}$/.test(otp)) return;
-    if (password.length === 0 || repeated !== password) {
-      setError('Ketik ulang kata sandi baru dengan nilai yang sama.');
-      return;
-    }
-    locked.current = true;
-    setBusy('saving');
-    setNotice('');
-    setError('');
-    try {
-      const data = await accountApi.savePassword(account, otp, password);
-      setStatus({ ...status, password_set: true, password_set_at: data.password_set_at });
-      reset();
-      setNotice('Kata sandi tersimpan.');
-      onChanged();
-    } catch (failure) {
-      if (statusUncertain(failure)) {
-        reset();
-        setRevision(value => value + 1);
-        onChanged();
-        setError('Hasil penyimpanan belum terkonfirmasi. Periksa status kata sandi sebelum mencoba lagi.');
-      } else {
-        if (failure instanceof ApiError && failure.code === 'OTP_TOO_MANY_ATTEMPTS') {
-          setExpiresAt(0);
-          setOtp('');
-        }
-        setError(failureMessage(failure));
-      }
-    } finally {
-      locked.current = false;
-      setBusy(undefined);
-    }
-  }
-
-  const retryIn = Math.max(0, Math.ceil((retryAt - now) / 1000));
-  const codeActive = expiresAt > now;
-
   return (
     <section className="panel" aria-labelledby="password-title">
       <h2 id="password-title">Kata sandi</h2>
       {notice && <p className="notice" role="status">{notice}</p>}
-      {error && <p className="alert" role="alert">{error}</p>}
       {loadError && (
         <>
           <p className="alert" role="alert">{loadError}</p>
@@ -134,41 +45,33 @@ function PasswordPanel({ account, onChanged }: { account: string; onChanged: () 
         </>
       )}
       {!status && !loadError && <p className="muted" role="status">Memuat status kata sandi…</p>}
-      {status && !editing && (
+      {status && (
         <div className="field-actions">
-          {status.password_set_at && <p className="muted">Terakhir disimpan {time.format(Date.parse(status.password_set_at))}</p>}
+          {status.password_set_at && (
+            <p className="muted">
+              Terakhir disimpan {Number.isFinite(Date.parse(status.password_set_at))
+                ? time.format(Date.parse(status.password_set_at)) : 'waktu tidak diketahui'}
+            </p>
+          )}
           {status.masked_phone ? (
-            <button className="secondary" type="button" onClick={() => { setError(''); setNotice(''); setEditing(true); }}>
+            <button className="secondary" type="button" onClick={() => { setNotice(''); setSheetOpen(true); }}>
               {status.password_set ? 'Ubah kata sandi' : 'Buat kata sandi'}
             </button>
           ) : <p className="muted">Nomor WhatsApp akun belum tersedia untuk konfirmasi OTP.</p>}
         </div>
       )}
-      {status && editing && (
-        <form className="form" onSubmit={save}>
-          <p className="muted">Konfirmasi melalui WhatsApp {status.masked_phone}. Penyimpanan kata sandi mencabut sesi perangkat lain.</p>
-          <button className="secondary" type="button" disabled={!!busy || retryIn > 0} onClick={() => void sendCode()}>
-            {busy === 'sending' ? 'Meminta kode…' : retryIn > 0 ? 'Kirim ulang (' + retryIn + ' dtk)' : expiresAt ? 'Kirim ulang kode' : 'Kirim kode OTP'}
-          </button>
-          {codeActive && (
-            <>
-              <label htmlFor="password-otp">Kode OTP</label>
-              <input id="password-otp" inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6}"
-                maxLength={6} value={otp} disabled={!!busy} onChange={event => setOtp(event.target.value.replace(/\D/g, ''))} />
-              <label htmlFor="new-password">Kata sandi baru</label>
-              <input id="new-password" autoComplete="new-password" type="password" required value={password}
-                disabled={!!busy} onChange={event => setPassword(event.target.value)} />
-              <label htmlFor="repeat-password">Ulangi kata sandi baru</label>
-              <input id="repeat-password" autoComplete="new-password" type="password" required value={repeated}
-                disabled={!!busy} onChange={event => setRepeated(event.target.value)} />
-              <button className="primary" type="submit" disabled={!!busy}>
-                {busy === 'saving' ? 'Menyimpan…' : 'Simpan kata sandi'}
-              </button>
-            </>
-          )}
-          {!codeActive && expiresAt > 0 && <p className="muted">Kode sudah kedaluwarsa. Minta kode baru.</p>}
-          <button className="link" type="button" disabled={!!busy} onClick={() => { reset(); setError(''); setNotice(''); }}>Batal</button>
-        </form>
+      {sheetOpen && status?.masked_phone && (
+        <PasswordSheet visible account={account} maskedPhone={status.masked_phone} passwordSet={status.password_set}
+          onDismiss={() => setSheetOpen(false)}
+          onSaved={passwordSetAt => {
+            setStatus(current => current
+              ? { ...current, password_set: true, password_set_at: passwordSetAt ?? current.password_set_at }
+              : current);
+            setSheetOpen(false);
+            setNotice('Kata sandi tersimpan.');
+            onChanged();
+          }}
+          onReload={() => { setRevision(value => value + 1); onChanged(); }} />
       )}
     </section>
   );
@@ -250,7 +153,7 @@ function SessionsPanel({ account, changed }: { account: string; changed: number 
               <div className="history-top">
                 <div>
                   <strong>{session.device_label || 'Perangkat tanpa nama'}</strong>
-                  <small>Terakhir aktif {time.format(Date.parse(session.last_used_at))}</small>
+                  <small>Terakhir aktif {Number.isFinite(Date.parse(session.last_used_at)) ? time.format(Date.parse(session.last_used_at)) : 'waktu tidak diketahui'}</small>
                 </div>
                 {session.is_current && <span className="status synced">Perangkat ini</span>}
               </div>
@@ -278,26 +181,297 @@ function SessionsPanel({ account, changed }: { account: string; changed: number 
   );
 }
 
-export function AccountProfile({ user, offline }: { user: PwaUser; offline: boolean }) {
-  const [changed, setChanged] = useState(0);
+function InfoRow({ icon, label, value }: { icon: string; label: string; value: string }) {
   return (
-    <div className="office-stack">
-      <section className="panel" aria-labelledby="profile-title">
-        <h1 id="profile-title">Profil</h1>
-        <dl className="amount-list">
-          <div><dt>Nama</dt><dd>{user.full_name}</dd></div>
-          <div><dt>Peran</dt><dd>{roleNames[user.role]}</dd></div>
-          {user.branch_name && <div><dt>Ranting atau program</dt><dd>{user.branch_name}</dd></div>}
-        </dl>
+    <div className="profile-info-row">
+      <span className="profile-info-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+          strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+          <path d={icon} />
+        </svg>
+      </span>
+      <span className="profile-info-label">{label}</span>
+      <strong className="profile-info-value">{value}</strong>
+    </div>
+  );
+}
+
+function ManagerBaSection({ account, offline }: { account: string; offline: boolean }) {
+  const [rows, setRows] = useState<BranchSubmissionSummary[]>([]);
+  const [period, setPeriod] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+  const [busyId, setBusyId] = useState<string>();
+  const [pdfReady, setPdfReady] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (offline) return;
+    let active = true;
+    setLoading(true);
+    setError('');
+    void api.displayPeriod(account).then(activePeriod => {
+      if (active) setPeriod(activePeriod);
+      return accountApi.getBranchSubmissions(account, activePeriod);
+    }).then(items => {
+      if (active) setRows(items);
+    }).catch(failure => {
+      if (active) setError(failureMessage(failure));
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [account, offline, revision]);
+
+  async function generateBa(id: string) {
+    if (busyId) return;
+    setBusyId(id);
+    setError('');
+    try {
+      await officeApi.generateBranchBaPdf(account, id);
+      setPdfReady(current => ({ ...current, [id]: true }));
+    } catch (failure) {
+      setError(failureMessage(failure));
+    } finally {
+      setBusyId(undefined);
+    }
+  }
+
+  async function downloadBa(id: string) {
+    if (busyId) return;
+    setBusyId(id);
+    setError('');
+    try {
+      const data = await officeApi.branchBaPdf(account, id);
+      const url = new URL(data.download_url);
+      if (url.protocol !== 'https:') throw new Error('Alamat unduhan PDF tidak valid.');
+      window.open(url.href, '_blank', 'noopener,noreferrer');
+    } catch (failure) {
+      setError(failureMessage(failure));
+    } finally {
+      setBusyId(undefined);
+    }
+  }
+
+  return (
+    <section className="panel profile-ba-section" aria-labelledby="profile-ba-title">
+      <div className="section-title setoran-heading">
+        <div>
+          <h2 id="profile-ba-title">Berita Acara</h2>
+          {period && <p>{formatPeriod(period)}</p>}
+        </div>
+        <button className="secondary" type="button" disabled={loading || offline} onClick={() => setRevision(value => value + 1)}>
+          Muat ulang
+        </button>
+      </div>
+      {offline && <p className="muted">Sambungkan internet untuk memuat Berita Acara ranting.</p>}
+      {loading && <p className="muted" role="status">Memuat Berita Acara…</p>}
+      {error && <p className="alert" role="alert">{error}</p>}
+      {!loading && !error && !rows.length && <p className="muted">Belum ada setoran ranting pada periode berjalan.</p>}
+      <ul className="task-list">
+        {rows.map(row => {
+          const final = row.status === 'FINAL' || row.status === 'FINAL_NOL';
+          const ready = Boolean(row.pdf_url) || Boolean(pdfReady[row.id]);
+          const rowPeriod = row.period || period;
+          const periodLabel = rowPeriod ? formatPeriod(rowPeriod) : 'Periode berjalan';
+          return (
+            <li className="history-item-card profile-ba-card" key={row.id}>
+              <div className="history-card-top">
+                <strong>{row.branch_name || periodLabel}</strong>
+                <span className={'status ' + (final ? 'synced' : 'queued')}>
+                  {final ? 'Sudah diterbitkan' : 'Belum diterbitkan'}
+                </span>
+              </div>
+              <p className="muted">
+                {periodLabel} · {rupiah.format(row.total_amount)}{row.ba_number ? ' · ' + row.ba_number : ''}
+              </p>
+              {!final ? (
+                <p className="profile-ba-warn">Belum sah — masih menunggu kedua tanda tangan.</p>
+              ) : (
+                <div className="profile-ba-actions">
+                  <button type="button" className="secondary" disabled={busyId === row.id}
+                    onClick={() => void generateBa(row.id)}>
+                    {busyId === row.id ? 'Menyiapkan…' : 'Generate PDF'}
+                  </button>
+                  <button type="button" className="secondary" disabled={busyId === row.id || !ready}
+                    onClick={() => void downloadBa(row.id)}>Unduh PDF</button>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+export function AccountProfile({ user, offline, onFinishPeriod, period, finishDisabled, onLogout, banner }: {
+  user: PwaUser; offline: boolean; onFinishPeriod?: () => void; period?: string;
+  finishDisabled?: boolean; onLogout?: () => void; banner?: ReactNode;
+}) {
+  const [changed, setChanged] = useState(0);
+  const [periodInfo, setPeriodInfo] = useState<PeriodInfo>();
+  const [maskedPhone, setMaskedPhone] = useState<string | null>(null);
+  const [advancedVisible, setAdvancedVisible] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateMessage, setUpdateMessage] = useState('');
+  const isManager = user.role === 'ADMIN_RANTING' || user.role === 'ADMIN_KECAMATAN';
+  const webauthnAvailable = typeof window !== 'undefined'
+    && 'PublicKeyCredential' in window && !!navigator.credentials;
+  const initials = user.full_name.trim().split(/\s+/).filter(Boolean).slice(0, 2)
+    .map(part => part[0]).join('').toUpperCase() || 'P';
+
+  useEffect(() => {
+    if (offline) {
+      setPeriodInfo(undefined);
+      return;
+    }
+    let active = true;
+    void api.periodInfo(user.id, period).then(info => {
+      if (active) setPeriodInfo(info);
+    }).catch(() => {
+      if (active) setPeriodInfo(undefined);
+    });
+    return () => { active = false; };
+  }, [user.id, offline, period]);
+
+  useEffect(() => {
+    if (user.role !== 'PETUGAS' || offline) return;
+    let active = true;
+    void accountApi.passwordStatus(user.id).then(status => {
+      if (active) setMaskedPhone(status.masked_phone);
+    }).catch(() => {
+      if (active) setMaskedPhone(null);
+    });
+    return () => { active = false; };
+  }, [user.id, user.role, offline, changed]);
+
+  async function checkUpdates() {
+    if (checkingUpdate) return;
+    setCheckingUpdate(true);
+    setUpdateMessage('');
+    try {
+      if ('serviceWorker' in navigator) {
+        const registration = await navigator.serviceWorker.getRegistration();
+        if (registration) {
+          await registration.update();
+          const waiting = registration.waiting || registration.installing;
+          if (waiting) {
+            setUpdateMessage('Pembaruan tersedia. Muat ulang aplikasi untuk menerapkannya.');
+            return;
+          }
+        }
+      }
+      setUpdateMessage('Aplikasi sudah versi terbaru.');
+    } catch {
+      setUpdateMessage('Gagal memeriksa pembaruan. Coba lagi saat terhubung.');
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }
+
+  return (
+    <div className="office-stack profile-page">
+      <header className="profile-hero">
+        <h1 id="profile-title">Profil Petugas</h1>
+        <span className="profile-avatar" aria-hidden="true">{initials}</span>
+        <strong className="profile-name">{user.full_name}</strong>
+        <span className="profile-role">{roleNames[user.role]}</span>
+        <div className="profile-period-chip"><PeriodChip info={periodInfo} onDark /></div>
+      </header>
+
+      {banner}
+
+      <section className="panel profile-info-card" aria-labelledby="profile-info-title">
+        <h2 id="profile-info-title">Informasi akun</h2>
+        <InfoRow icon="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-4 0-7 2-7 4v1h14v-1c0-2-3-4-7-4z"
+          label="Nama lengkap" value={user.full_name} />
+        <InfoRow icon="M6 3h4l2 5-3 2a12 12 0 0 0 5 5l2-3 5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 4 5a2 2 0 0 1 2-2z"
+          label="Nomor handphone" value={maskedPhone || 'Belum tersedia dari sesi'} />
+        <InfoRow icon="M12 21s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11zm0-8a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"
+          label="Nama ranting" value={user.branch_name || 'Belum tersedia'} />
+        <InfoRow icon="M4 6h16v12H4zM8 10h8m-8 4h5"
+          label="Peran akun" value={roleNames[user.role]} />
       </section>
+
+      {isManager && <ManagerBaSection account={user.id} offline={offline} />}
+
+      <section className="panel profile-biometric" aria-labelledby="profile-biometric-title">
+        <h2 id="profile-biometric-title">Keamanan Biometrik</h2>
+        <div className="profile-biometric-row">
+          <span className="profile-info-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+              strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 11a3 3 0 0 0-3 3c0 2.5 1 4.5 2 6M12 7a7 7 0 0 0-7 7c0 2 .4 4 1.2 5.5M12 7a7 7 0 0 1 7 7c0 2-.4 4-1.2 5.5M12 11a3 3 0 0 1 3 3c0 2.5-1 4.5-2 6" />
+            </svg>
+          </span>
+          <div>
+            <strong>Passkey / WebAuthn</strong>
+            <p className="muted">
+              {webauthnAvailable
+                ? 'Perangkat ini mendukung WebAuthn/passkey, tetapi pendaftaran passkey belum diaktifkan karena server belum menyediakan endpoint verifikasi WebAuthn. Gunakan kata sandi atau OTP WhatsApp.'
+                : 'Browser ini tidak mendukung WebAuthn/passkey. Gunakan kata sandi atau OTP WhatsApp.'}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <div className="security-notice">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+          strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z" />
+          <path d="M9 12l2 2 4-4" />
+        </svg>
+        <p>Akun ini digunakan untuk mencatat penjemputan. Jangan berikan akses kepada orang lain.</p>
+      </div>
+
+      {user.role === 'PETUGAS' && (
+        offline ? null : <PasswordPanel account={user.id} onChanged={() => setChanged(value => value + 1)} />
+      )}
       {offline ? (
         <p className="notice">Sambungkan internet untuk mengelola kata sandi dan sesi perangkat.</p>
       ) : (
-        <>
-          {user.role === 'PETUGAS' && <PasswordPanel account={user.id} onChanged={() => setChanged(value => value + 1)} />}
-          <SessionsPanel account={user.id} changed={changed} />
-        </>
+        <SessionsPanel account={user.id} changed={changed} />
       )}
+
+      <section className="panel danger-area">
+        <button type="button" className="danger-toggle" aria-expanded={advancedVisible}
+          onClick={() => setAdvancedVisible(value => !value)}>
+          <span>Danger Area</span>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+            strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+            style={{ transform: advancedVisible ? 'rotate(90deg)' : undefined }}>
+            <path d="M9 5l7 7-7 7" />
+          </svg>
+        </button>
+        {advancedVisible && (
+          <div className="danger-content">
+            {onFinishPeriod && period && (
+              <div className="danger-complete-period">
+                <p className="muted">
+                  Selesai Periode {period} mencakup tugas Aktif periode ini dan sebelumnya.
+                  Antrean perangkat lain yang masih offline tidak terlihat di sini.
+                </p>
+                <button className="secondary danger-action" type="button" disabled={finishDisabled}
+                  onClick={onFinishPeriod}>Selesai Periode</button>
+              </div>
+            )}
+            {onLogout && (
+              <button className="danger-outline" type="button" onClick={onLogout}>Keluar dari Akun</button>
+            )}
+          </div>
+        )}
+      </section>
+
+      <div className="profile-version-row">
+        <span>Lazisnu Collector • Versi {__APP_VERSION__}</span>
+        <button className="link" type="button" disabled={checkingUpdate || offline}
+          onClick={() => void checkUpdates()}>
+          {checkingUpdate ? 'Memeriksa…' : 'Periksa Pembaruan'}
+        </button>
+      </div>
+      {updateMessage && <p className="notice" role="status">{updateMessage}</p>}
+
       <InstallGuide />
     </div>
   );

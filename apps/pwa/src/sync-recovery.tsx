@@ -1,3 +1,4 @@
+import { StackHeader } from './app-header.tsx';
 import { rupiah, skipReasons, visitOutcomes } from './domain.ts';
 import type { CollectionEntry, CorrectionEntry, SkipEntry, SyncTarget, VisitEntry } from './domain.ts';
 
@@ -38,8 +39,7 @@ export function SyncRecovery({ entries, visits, skips, corrections, online, busy
 
   return (
     <section aria-labelledby="sync-recovery-title">
-      <button className="link back" type="button" onClick={onClose}>‹ Kembali</button>
-      <h1 id="sync-recovery-title">Tinjau antrean</h1>
+      <StackHeader title="Tinjau antrean" titleId="sync-recovery-title" onBack={onClose} />
       <p className="muted">Catatan di bawah ini belum dikonfirmasi server. Jangan catat ulang dari perangkat lain.</p>
       {!online && <p className="notice">Sambungkan internet untuk mencoba kirim ulang.</p>}
       {!unresolved.length && <p className="empty">Semua catatan dalam antrean sudah dikonfirmasi.</p>}

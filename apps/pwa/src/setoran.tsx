@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, withFieldLock } from './api.ts';
+import { ApiError, api, withFieldLock } from './api.ts';
+import type { PeriodInfo } from './api.ts';
+import { StackHeader } from './app-header.tsx';
 import { storage } from './storage.ts';
 import { failureMessage, rupiah } from './domain.ts';
 import type { PwaUser } from './domain.ts';
-import { PeriodControls } from './period-controls.tsx';
+import { PeriodChip } from './period-chip.tsx';
+import { formatPeriod, PeriodControls } from './period-controls.tsx';
 import { PeriodReminders } from './field-information.tsx';
 import { SignatureForm } from './signature.tsx';
 import { submissionApi } from './submissions-api.ts';
@@ -23,14 +26,137 @@ function submissionLabel(item: Submission) {
   return item.bendahara_signer_id ? 'Menunggu finalisasi' : 'Menunggu tanda tangan keuangan';
 }
 
-export function BaDocument({ account, target, offline, onBack, onSigned, backLabel = 'Kembali ke setoran' }: {
+function currentJakartaPeriod() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit',
+  }).format(new Date());
+}
+
+function shiftPeriod(period: string, delta: number) {
+  const [year, month] = period.split('-').map(Number);
+  const shifted = new Date(Date.UTC(year, month - 1 + delta, 1));
+  const result = shifted.getUTCFullYear() + '-' + String(shifted.getUTCMonth() + 1).padStart(2, '0');
+  return result >= '2020-01' && result <= '2100-12' ? result : period;
+}
+
+function BaPreviewSheet({ visible, ba, loading, error, onClose, onSign }: {
+  visible: boolean; ba?: BaText; loading: boolean; error: string;
+  onClose: () => void; onSign?: () => void;
+}) {
+  if (!visible) return null;
+  return (
+    <div className="sheet-overlay setoran-sheet-overlay" role="presentation" onClick={onClose}>
+      <section className="setoran-sheet" role="dialog" aria-modal="true" aria-labelledby="ba-preview-title"
+        onClick={event => event.stopPropagation()}>
+        <span className="sheet-handle" aria-hidden="true" />
+        <div className="modal-heading">
+          <h2 id="ba-preview-title">Draf Berita Acara</h2>
+          <button type="button" className="icon-button" aria-label="Tutup" onClick={onClose}>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+              strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        </div>
+        <div className="setoran-sheet-body">
+          {loading && <p className="muted" role="status">Memuat isi berita acara…</p>}
+          {error && <p className="alert" role="alert">{error}</p>}
+          {ba && (
+            <>
+              <h3>{ba.title}</h3>
+              <p className="muted">{[ba.form_code, ba.ba_number, formatPeriod(ba.period)].filter(Boolean).join(' · ')}</p>
+              {ba.draft_warning && <p className="notice">{ba.draft_warning}</p>}
+              <dl className="amount-list">
+                {ba.table.map((row, index) => (
+                  <div key={row.label + index}><dt>{row.label}</dt><dd>{row.value}</dd></div>
+                ))}
+              </dl>
+              {ba.statements.map((statement, index) => <p className="ba-statement" key={index}>{statement}</p>)}
+            </>
+          )}
+        </div>
+        <div className="field-actions setoran-sheet-actions">
+          {onSign && <button type="button" className="primary" onClick={onSign}>Tanda tangani</button>}
+          <button type="button" className="secondary" onClick={onClose}>Tutup</button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function BaHistorySheet({ visible, period, onPeriodChange, items, loading, error, downloadingId, downloadError, onDownload, onRetry, onClose, nextDisabled }: {
+  visible: boolean; period: string; onPeriodChange: (period: string) => void; items: BaArchive[];
+  loading: boolean; error: string; downloadingId: string | null; downloadError: string;
+  onDownload: (id: string) => void; onRetry: () => void; onClose: () => void; nextDisabled: boolean;
+}) {
+  if (!visible) return null;
+  return (
+    <div className="sheet-overlay setoran-sheet-overlay" role="presentation" onClick={onClose}>
+      <section className="setoran-sheet" role="dialog" aria-modal="true" aria-labelledby="ba-history-title"
+        onClick={event => event.stopPropagation()}>
+        <span className="sheet-handle" aria-hidden="true" />
+        <div className="modal-heading">
+          <div>
+            <h2 id="ba-history-title">Riwayat Berita Acara</h2>
+            <p className="muted">Unduh berita acara yang sudah ditandatangani lengkap.</p>
+          </div>
+          <button type="button" className="icon-button" aria-label="Tutup" onClick={onClose}>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+              strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        </div>
+        <div className="history-period-row">
+          <button type="button" className="calendar-nav" aria-label="Periode sebelumnya"
+            onClick={() => onPeriodChange(shiftPeriod(period, -1))}>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+              strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M15 5l-7 7 7 7" />
+            </svg>
+          </button>
+          <strong>{formatPeriod(period)}</strong>
+          <button type="button" className="calendar-nav" aria-label="Periode berikutnya" disabled={nextDisabled}
+            onClick={() => onPeriodChange(shiftPeriod(period, 1))}>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+              strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+        </div>
+        {downloadError && <p className="alert" role="alert">{downloadError}</p>}
+        <div className="setoran-sheet-body">
+          {loading && <p className="muted" role="status">Memuat riwayat berita acara…</p>}
+          {error && !loading && <p className="alert" role="alert">{error}</p>}
+          {!loading && !error && !items.length && (
+            <p className="empty">Belum ada berita acara yang ditandatangani lengkap pada periode ini.</p>
+          )}
+          {!loading && !error && items.map(item => (
+            <button key={item.id} type="button" className="secondary setoran-download"
+              disabled={downloadingId !== null} onClick={() => onDownload(item.id)}>
+              {downloadingId === item.id
+                ? 'Menyiapkan…'
+                : `Unduh BA ${formatPeriod(item.period || period)}${item.officer_name ? ' - ' + item.officer_name : ''}`}
+            </button>
+          ))}
+        </div>
+        <div className="field-actions setoran-sheet-actions">
+          {error && !loading && <button type="button" className="secondary" onClick={onRetry}>Coba muat ulang</button>}
+          <button type="button" className="secondary" disabled={downloadingId !== null} onClick={onClose}>Tutup</button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export function BaDocument({ account, target, offline, onBack, onSigned, backLabel = 'Kembali ke setoran', initialSigning = false }: {
   account: string; target: Target; offline: boolean; onBack: () => void;
-  onSigned?: (result: Submission) => void; backLabel?: string;
+  onSigned?: (result: Submission) => void; backLabel?: string; initialSigning?: boolean;
 }) {
   const [document, setDocument] = useState<BaText>();
   const [versions, setVersions] = useState<BaVersion[]>();
   const [pdfLink, setPdfLink] = useState('');
-  const [signing, setSigning] = useState(false);
+  const [signing, setSigning] = useState(initialSigning);
   const [submitting, setSubmitting] = useState(false);
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -108,13 +234,12 @@ export function BaDocument({ account, target, offline, onBack, onSigned, backLab
   }
 
   return (
-    <section className="panel document-panel">
-      <button className="link back" type="button" disabled={submitting} onClick={onBack}>‹ {backLabel}</button>
+    <section className="panel document-panel" aria-labelledby="ba-title">
+      <StackHeader title={document?.title ?? 'Berita Acara'} backLabel={backLabel} titleId="ba-title" disabled={submitting} onBack={onBack} />
       {offline ? <p className="alert">Sambungkan internet untuk membuka Berita Acara.</p> : !document ? (
-        <><h1>Berita Acara</h1>{!error && <p role="status">Memuat dokumen…</p>}</>
+        <>{!error && <p role="status">Memuat dokumen…</p>}</>
       ) : (
         <>
-          <h1>{document.title}</h1>
           <p className="muted">{[document.ba_number, document.form_code, document.period].filter(Boolean).join(' · ')}</p>
           {document.draft_warning && <p className="notice">{document.draft_warning}</p>}
           <dl className="amount-list">{document.table.map((row, index) => (
@@ -154,36 +279,31 @@ export function BaDocument({ account, target, offline, onBack, onSigned, backLab
   );
 }
 
-function Archives({ items, onOpen }: { items: BaArchive[]; onOpen: (item: Target) => void }) {
-  return (
-    <section className="setoran-section" aria-label="Riwayat Berita Acara">
-      <h2>Riwayat Berita Acara</h2>
-      {!items.length && <p className="empty">Belum ada Berita Acara final.</p>}
-      <ul className="task-list">
-        {items.map(item => (
-          <li key={item.id}>
-            <button type="button" className="task-item" onClick={() => onOpen({ id: item.id, status: 'FINAL' })}>
-              <span><strong>{item.ba_number || item.officer_name || 'Berita Acara'}</strong><small>Periode {item.period}</small></span>
-              <span className="code">Final</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
 export function SetoranPage({ user, offline, pendingForPeriod, refreshKey }: {
   user: PwaUser; offline: boolean; pendingForPeriod?: (period: string) => number; refreshKey?: number;
 }) {
   const [content, setContent] = useState<Content>();
   const [period, setPeriod] = useState<string>();
   const [target, setTarget] = useState<Target>();
+  const [startSigning, setStartSigning] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [periodInfo, setPeriodInfo] = useState<PeriodInfo>();
+  const [previewTarget, setPreviewTarget] = useState<Target>();
+  const [previewBa, setPreviewBa] = useState<BaText>();
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState('');
+  const [historyVisible, setHistoryVisible] = useState(false);
+  const [historyPeriod, setHistoryPeriod] = useState('');
+  const [historyItems, setHistoryItems] = useState<BaArchive[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState('');
   const request = useRef(0);
+  const previewRequest = useRef(0);
   const account = user.id;
   const role = user.role;
 
@@ -218,13 +338,58 @@ export function SetoranPage({ user, offline, pendingForPeriod, refreshKey }: {
     return () => { request.current++; };
   }, [account, role, period, offline, revision, refreshKey]);
 
+  const shownPeriod = content?.kind === 'petugas' ? content.submission.period : content?.period;
+  const pending = shownPeriod ? pendingForPeriod?.(shownPeriod) ?? 0 : 0;
+  const pickup = content?.kind === 'petugas' ? content.submission : undefined;
+
+  useEffect(() => {
+    if (offline || !shownPeriod) {
+      setPeriodInfo(undefined);
+      return;
+    }
+    let active = true;
+    void api.periodInfo(account, shownPeriod).then(info => {
+      if (active) setPeriodInfo(info);
+    }).catch(() => {
+      if (active) setPeriodInfo(undefined);
+    });
+    return () => { active = false; };
+  }, [account, offline, shownPeriod, revision]);
+
+  useEffect(() => {
+    if (!historyVisible || offline || !historyPeriod) return;
+    let active = true;
+    setHistoryLoading(true);
+    setHistoryError('');
+    if (role === 'PETUGAS') {
+      void submissionApi.signedHistory(account).then(items => {
+        if (active) setHistoryItems(items.filter(item => !item.period || item.period === historyPeriod));
+      }).catch(failure => {
+        if (active) setHistoryError(failureMessage(failure));
+      }).finally(() => {
+        if (active) setHistoryLoading(false);
+      });
+    } else {
+      void submissionApi.finance(account, historyPeriod).then(result => {
+        if (active) setHistoryItems(result.archives);
+      }).catch(failure => {
+        if (active) setHistoryError(failureMessage(failure));
+      }).finally(() => {
+        if (active) setHistoryLoading(false);
+      });
+    }
+    return () => { active = false; };
+  }, [account, role, offline, historyVisible, historyPeriod, revision]);
+
   function choose(next: Target) {
     setNotice('');
+    setStartSigning(false);
     setTarget(next);
   }
 
   function back() {
     setTarget(undefined);
+    setStartSigning(false);
     setRevision(value => value + 1);
   }
 
@@ -235,23 +400,73 @@ export function SetoranPage({ user, offline, pendingForPeriod, refreshKey }: {
     else setNotice('Tanda tangan tersimpan. Setoran menunggu tanda tangan keuangan.');
   }
 
+  async function openPreview(next: Target) {
+    const version = ++previewRequest.current;
+    setNotice('');
+    setPreviewTarget(next);
+    setPreviewBa(undefined);
+    setPreviewError('');
+    setPreviewLoading(true);
+    try {
+      const ba = await submissionApi.readBa(account, next.id, next.tier);
+      if (version === previewRequest.current) setPreviewBa(ba);
+    } catch (failure) {
+      if (version === previewRequest.current) setPreviewError(failureMessage(failure));
+    } finally {
+      if (version === previewRequest.current) setPreviewLoading(false);
+    }
+  }
+
+  function closePreview() {
+    previewRequest.current += 1;
+    setPreviewTarget(undefined);
+    setPreviewBa(undefined);
+    setPreviewError('');
+    setPreviewLoading(false);
+  }
+
+  function signFromPreview() {
+    if (!previewTarget?.action) return;
+    const next = previewTarget;
+    closePreview();
+    setStartSigning(true);
+    setTarget(next);
+  }
+
+  async function downloadBa(submissionId: string) {
+    if (downloadingId) return;
+    setDownloadingId(submissionId);
+    setDownloadError('');
+    try {
+      const data = await submissionApi.pdf(account, submissionId);
+      const url = new URL(data.download_url);
+      if (url.protocol !== 'https:') throw new Error('Alamat unduhan PDF tidak valid.');
+      window.open(url.href, '_blank', 'noopener,noreferrer');
+    } catch (failure) {
+      setDownloadError(failureMessage(failure));
+    } finally {
+      setDownloadingId(null);
+    }
+  }
+
   if (target) {
     const blocked = role === 'PETUGAS' && content?.kind === 'petugas'
       && (pendingForPeriod?.(content.submission.period) ?? 0) > 0;
-    // Hide signing immediately if a queue item appears while the document is open.
     const visibleTarget = blocked && target.tier !== 'branch' ? { ...target, action: undefined } : target;
-    return <BaDocument key={target.id} account={account} target={visibleTarget} offline={offline} onBack={back} onSigned={signed} />;
+    return <BaDocument key={target.id} account={account} target={visibleTarget} offline={offline}
+      initialSigning={startSigning} onBack={back} onSigned={signed} />;
   }
 
-  const shownPeriod = content?.kind === 'petugas' ? content.submission.period : content?.period;
-  const pending = shownPeriod ? pendingForPeriod?.(shownPeriod) ?? 0 : 0;
-  const pickup = content?.kind === 'petugas' ? content.submission : undefined;
+  const inboxTotal = content?.kind === 'keuangan' ? content.inbox.reduce((total, item) => total + item.total, 0) : 0;
+  const nextHistoryDisabled = !historyPeriod || historyPeriod >= (shownPeriod ?? currentJakartaPeriod());
 
   return (
     <section aria-labelledby="setoran-title">
       <div className="section-title setoran-heading">
-        <div><h1 id="setoran-title">{role === 'PETUGAS' ? 'Setoran saya' : 'Setoran petugas'}</h1>
-          {shownPeriod && <p>Periode {shownPeriod}</p>}</div>
+        <div>
+          <h1 id="setoran-title">{role === 'PETUGAS' ? 'Setoran Saya' : 'Laporan'}</h1>
+          {shownPeriod && <p>Periode {formatPeriod(shownPeriod)}</p>}
+        </div>
         <button className="secondary" type="button" disabled={loading || offline} onClick={() => setRevision(value => value + 1)}>Muat ulang</button>
       </div>
       {offline && <p className="alert">Sambungkan internet untuk memuat setoran dan menandatangani Berita Acara.</p>}
@@ -259,43 +474,158 @@ export function SetoranPage({ user, offline, pendingForPeriod, refreshKey }: {
       {error && <p className="alert" role="alert">{error}</p>}
       {pending > 0 && <p className="notice">{pending} catatan lokal periode ini masih menunggu sinkronisasi atau perlu ditinjau. Ringkasan berasal dari transaksi server.</p>}
       {loading && !content && <p className="muted" role="status">Memuat setoran…</p>}
+
       {!offline && pickup && (
-        <div className="panel">
-          <h2>Ringkasan setoran</h2>
-          <dl className="amount-list">
-            <div><dt>Penjemputan</dt><dd>{pickup.collection_count}</dd></div>
-            <div><dt>Total donasi</dt><dd>{rupiah.format(pickup.total_amount)}</dd></div>
-            <div><dt>Bisyaroh</dt><dd>{rupiah.format(pickup.bisyaroh_amount)}</dd></div>
-            <div><dt>Setoran bersih</dt><dd>{rupiah.format(pickup.net_amount)}</dd></div>
-          </dl>
-          <p className="muted">{submissionLabel(pickup)}</p>
-          <button className="primary after-list" type="button" onClick={() => choose({
-            id: pickup.id, status: pickup.status,
-            action: pickup.status === 'DRAFT' && pending === 0 ? { kind: 'sign', version: pickup.version } : undefined,
-          })}>Buka Berita Acara</button>
-        </div>
-      )}
-      {!offline && !loading && content?.kind === 'keuangan' && <PeriodReminders key={`${account}:${content.period}:${revision}`} account={account}
-        role={role} period={content.period} />}
-      {!offline && content?.kind === 'keuangan' && (
-        <div className="setoran-section">
-          <PeriodControls period={content.period} disabled={loading} onChange={setPeriod} />
-          <h2>Menunggu tindak lanjut</h2>
-          {!content.inbox.length && <p className="empty">Tidak ada setoran yang menunggu.</p>}
-          <ul className="task-list">{content.inbox.map(item => (
-            <li key={item.submission_id}>
-              <button className="task-item" type="button" onClick={() => choose({
-                id: item.submission_id, status: 'PPK_SIGNED',
-                action: { kind: 'countersign', version: item.version },
-              })}>
-                <span><strong>{item.officer_name || 'Petugas'}</strong><small>{item.needs_force ? 'Tugas aktif masih tersisa' : 'Sudah ditandatangani petugas'}</small></span>
-                <span>{rupiah.format(item.total)}</span>
+        <section className="panel setoran-card" aria-labelledby="setoran-card-title">
+          <div className="setoran-card-head">
+            <PeriodChip info={periodInfo} />
+            <span className={'status ' + (pickup.status === 'FINAL' ? 'synced' : 'queued')}>{submissionLabel(pickup)}</span>
+          </div>
+          <p className="muted setoran-card-period" id="setoran-card-title">Periode aksi {formatPeriod(pickup.period)}</p>
+          <strong className="dashboard-amount">{rupiah.format(pickup.total_amount)}</strong>
+          <p className="muted">{pickup.collection_count} kaleng • Bisyaroh {rupiah.format(pickup.bisyaroh_amount)} • Bersih {rupiah.format(pickup.net_amount)}</p>
+          <p className="muted">
+            PPK: {pickup.status === 'DRAFT' ? 'belum' : 'sudah'} • Bendahara: {pickup.status === 'FINAL' ? 'sudah' : 'belum'}
+          </p>
+          <div className="setoran-card-actions">
+            <button type="button" className="setoran-card-row"
+              onClick={() => void openPreview({ id: pickup.id, status: pickup.status, tier: 'ppk' })}>
+              <span className="dashboard-link-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                  strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                  <path d="M14 3v5h5M8 13h8m-8 4h8" />
+                </svg>
+              </span>
+              <span className="dashboard-link-text">
+                <strong>Baca draf berita acara</strong>
+                <small>Lihat dokumen sebelum menandatangani</small>
+              </span>
+            </button>
+            {pickup.status === 'DRAFT' && pending === 0 ? (
+              <button type="button" className="setoran-card-row"
+                onClick={() => { setStartSigning(true); setTarget({ id: pickup.id, status: pickup.status, action: { kind: 'sign', version: pickup.version } }); }}>
+                <span className="dashboard-link-icon gold" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                    strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M4 20h4l10-10-4-4L4 16v4zm12-12l2-2a2 2 0 0 1 3 3l-2 2" />
+                  </svg>
+                </span>
+                <span className="dashboard-link-text">
+                  <strong>Tanda tangani di HP ini</strong>
+                  <small>Penandatanganan PPK pada kanvas</small>
+                </span>
               </button>
-            </li>
-          ))}</ul>
-        </div>
+            ) : (
+              <p className="muted">
+                {pickup.status === 'DRAFT' && pending > 0
+                  ? 'Sinkronkan catatan lokal periode ini sebelum menandatangani.'
+                  : 'Penandatanganan dilakukan bersama bendahara (2 HP).'}
+              </p>
+            )}
+          </div>
+        </section>
       )}
-      {!offline && content && <Archives items={content.archives.filter(item => item.id !== pickup?.id)} onOpen={choose} />}
+
+      {!offline && content?.kind === 'petugas' && (
+        <button type="button" className="setoran-card-row setoran-history-card"
+          onClick={() => { setHistoryPeriod(content.submission.period); setHistoryVisible(true); setDownloadError(''); }}>
+          <span className="dashboard-link-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+              strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3 12a9 9 0 1 1 2.6 6.4M3 8v4h4m5-5v5l3 2" />
+            </svg>
+          </span>
+          <span className="dashboard-link-text">
+            <strong>Riwayat Berita Acara</strong>
+            <small>{content.archives.length} berita acara sudah ditandatangani lengkap · Pilih periode untuk mengunduh</small>
+          </span>
+        </button>
+      )}
+
+      {!offline && !loading && content?.kind === 'keuangan' && (
+        <>
+          <section className="panel setoran-rekap-card" aria-labelledby="setoran-rekap-title">
+            <div className="setoran-rekap-head">
+              <div>
+                <h2 id="setoran-rekap-title">Rekap Berita Acara PPK</h2>
+                <p className="muted">Laporan periode {formatPeriod(content.period)}</p>
+              </div>
+              <PeriodChip info={periodInfo} />
+            </div>
+            <div className="setoran-rekap-metrics">
+              <div><span className="muted">Draft menunggu</span><strong>{content.inbox.length}</strong></div>
+              <div><span className="muted">Total nilai</span><strong>{rupiah.format(inboxTotal)}</strong></div>
+            </div>
+          </section>
+          <PeriodReminders key={`${account}:${content.period}:${revision}`} account={account}
+            role={role} period={content.period} />
+          <div className="setoran-section">
+            <PeriodControls period={content.period} disabled={loading} onChange={setPeriod} />
+            <h2>Tanda tangan BA PPK</h2>
+            {!content.inbox.length && <p className="empty">Tidak ada antrean tanda tangan periode {formatPeriod(content.period)}.</p>}
+            <ul className="task-list">
+              {content.inbox.map(item => {
+                const previewTarget: Target = {
+                  id: item.submission_id, status: 'PPK_SIGNED',
+                  action: { kind: 'countersign', version: item.version },
+                };
+                return (
+                  <li key={item.submission_id}>
+                    {item.needs_force ? (
+                      <div className="panel setoran-inbox-blocked">
+                        <div className="history-top">
+                          <div><strong>{item.officer_name || 'Petugas'}</strong><small>{rupiah.format(item.total)}</small></div>
+                          <span className="status queued">Perlu admin</span>
+                        </div>
+                        <p className="notice">Masih ada tugas ACTIVE — teruskan ke Admin Ranting.</p>
+                      </div>
+                    ) : (
+                      <button className="task-item setoran-inbox-card" type="button"
+                        onClick={() => void openPreview(previewTarget)}>
+                        <span>
+                          <strong>{item.officer_name || 'Petugas'}</strong>
+                          <small>{rupiah.format(item.total)} · Baca lalu tandatangani</small>
+                        </span>
+                        <span className="status queued">Menunggu bendahara</span>
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+          <button type="button" className="setoran-card-row setoran-history-card"
+            onClick={() => { setHistoryPeriod(content.period); setHistoryVisible(true); setDownloadError(''); }}>
+            <span className="dashboard-link-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 12a9 9 0 1 1 2.6 6.4M3 8v4h4m5-5v5l3 2" />
+              </svg>
+            </span>
+            <span className="dashboard-link-text">
+              <strong>Riwayat Berita Acara</strong>
+              <small>{content.archives.length} arsip tersedia · Pilih periode untuk mengunduh</small>
+            </span>
+          </button>
+        </>
+      )}
+
+      {previewTarget && (
+        <BaPreviewSheet visible ba={previewBa} loading={previewLoading} error={previewError}
+          onClose={closePreview}
+          onSign={previewTarget.action && !(role === 'PETUGAS' && pending > 0) ? signFromPreview : undefined} />
+      )}
+      {historyVisible && historyPeriod && (
+        <BaHistorySheet visible period={historyPeriod}
+          onPeriodChange={next => { setDownloadError(''); setHistoryPeriod(next); }}
+          items={historyItems} loading={historyLoading} error={historyError}
+          downloadingId={downloadingId} downloadError={downloadError}
+          onDownload={id => void downloadBa(id)}
+          onRetry={() => setRevision(value => value + 1)}
+          onClose={() => { setHistoryVisible(false); setDownloadError(''); }}
+          nextDisabled={nextHistoryDisabled} />
+      )}
     </section>
   );
 }

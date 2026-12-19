@@ -43,6 +43,17 @@ export interface Task {
   updated_at?: string;
   physical_condition: Condition;
   period: string;
+  owner_whatsapp?: string | null;
+  owner_address?: string | null;
+  rt?: string | null;
+  rw?: string | null;
+  condition?: string | null;
+  physical_condition_source?: string | null;
+  is_active?: boolean;
+  status?: string;
+  last_visit?: string | null;
+  last_collection?: { nominal: number; date: string } | null;
+  assigned_at?: string;
 }
 
 // Detail online; sengaja terpisah dari Task dan HistoryItem yang disimpan offline.
@@ -147,6 +158,11 @@ export interface UncollectedHistoryItem {
   skip_reason_code?: SkipReason | null;
   skip_operation_id?: string | null;
   reopenable: boolean;
+  qr_code?: string | null;
+  dukuh_name?: string | null;
+  owner_address?: string | null;
+  rt?: string | null;
+  rw?: string | null;
 }
 
 export function pendingCloseCount(period: string, entries: CollectionEntry[], visits: VisitEntry[],
@@ -172,6 +188,13 @@ export interface VisitHistoryItem {
   period: string;
   outcome: VisitOutcome;
   visited_at: string;
+  assignment_id?: string | null;
+  can_id?: string | null;
+  qr_code?: string | null;
+  purpose?: string | null;
+  condition?: string | null;
+  notes?: string | null;
+  received_at?: string | null;
 }
 
 export interface BatchResult {
@@ -225,9 +248,20 @@ export interface HistoryItem {
   id: string;
   offline_id?: string | null;
   assignment_id: string;
+  can_id?: string | null;
+  qr_code?: string | null;
   nominal: number;
   collected_at: string;
   owner_name: string;
+  owner_whatsapp?: string | null;
+  owner_address?: string | null;
+  dukuh_name?: string | null;
+  rt?: string | null;
+  rw?: string | null;
+  result_outcome?: 'BERISI' | 'KOSONG';
+  physical_condition?: Condition | null;
+  condition?: string | null;
+  sync_status?: string;
   period?: string;
   submit_sequence: number;
 }

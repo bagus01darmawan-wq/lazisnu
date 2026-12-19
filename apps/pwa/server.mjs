@@ -36,6 +36,7 @@ function officeEndpoint(path) {
   if (path === '/api/admin/laporan-mwc') return ['GET', districtRoles];
   if (path === '/api/admin/branch-submissions'
       || /^\/api\/admin\/branch-submissions\/[0-9a-f-]{36}\/(?:berita-acara|pdf|pdf-versions)$/i.test(path)) return ['GET', reportingRoles];
+  if (/^\/api\/admin\/branch-submissions\/[0-9a-f-]{36}\/pdf\/generate$/i.test(path)) return ['POST', reportingRoles];
 }
 const submissionRoutes = new Map([
   ['/api/submissions', ['GET', pickupRoles]],
@@ -43,7 +44,7 @@ const submissionRoutes = new Map([
   ['/api/keuangan/inbox', ['GET', financeRoles]],
   ['/api/keuangan/history', ['GET', financeRoles]],
   ['/api/period-context', ['GET', pwaRoles]],
-  ['/api/period-info', ['GET', setoranRoles]],
+  ['/api/period-info', ['GET', pwaRoles]],
 ]);
 
 function submissionEndpoint(path) {
@@ -67,14 +68,15 @@ function mobileEndpoint(path) {
   if (/^\/api\/assignments\/[0-9a-f-]{36}\/(?:field-state|can-details|proposal-status)$/i.test(path)) return 'GET';
   if (/^\/api\/assignments\/[0-9a-f-]{36}\/(?:skip|reopen)$/i.test(path)
       || /^\/api\/cans\/[0-9a-f-]{36}\/visits$/i.test(path)
+      || /^\/api\/visits\/[0-9a-f-]{36}\/correct$/i.test(path)
       || /^\/api\/collections\/[0-9a-f-]{36}\/resubmit$/i.test(path)) return 'POST';
   return /^\/api\/scan\/LAZ-[A-Z0-9]+(?:-[A-Z0-9]+)+$/.test(path) ? 'GET' : mobileRoutes.get(path);
 }
 
-const publicFiles = new Set(['/', '/manifest.webmanifest', '/sw.js', '/icon-192.png', '/icon-512.png', '/logo.png']);
+const publicFiles = new Set(['/', '/manifest.webmanifest', '/sw.js', '/icon-192.png', '/icon-512.png', '/logo.svg', '/logo-white.svg']);
 const types = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8', '.png': 'image/png',
+  '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml',
   '.webmanifest': 'application/manifest+json',
 };
 

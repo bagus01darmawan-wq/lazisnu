@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from './api.ts';
+import { StackHeader } from './app-header.tsx';
 import { failureMessage, time } from './domain.ts';
 import { officeApi } from './office-api.ts';
 import type { DraftDetail, PeriodDraft } from './office-api.ts';
@@ -69,8 +70,7 @@ function DraftReview({ account, draft, offline, onBack, onApproved }: {
 
   return (
     <section className="panel" aria-labelledby="draft-title">
-      <button className="link back" type="button" disabled={busy} onClick={onBack}>‹ Kembali ke persetujuan</button>
-      <h1 id="draft-title">{draft.branch_name || 'Draf penugasan'}</h1>
+      <StackHeader title={draft.branch_name || 'Draf penugasan'} backLabel="Kembali ke persetujuan" titleId="draft-title" disabled={busy} onBack={onBack} />
       <p className="muted">{formatPeriod(draft.period)}</p>
       {offline && <p className="notice">Sambungkan internet untuk membaca dan menyetujui draf.</p>}
       {actionError && <p className="alert" role="alert">{actionError}</p>}
@@ -125,6 +125,7 @@ export function ApprovalPage({ account, offline }: { account: string; offline: b
   const [draft, setDraft] = useState<PeriodDraft>();
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [approvingId, setApprovingId] = useState<string>();
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
@@ -151,6 +152,30 @@ export function ApprovalPage({ account, offline }: { account: string; offline: b
   function back() {
     setDraft(undefined);
     setRevision(value => value + 1);
+  }
+
+  async function approveFromList(item: PeriodDraft) {
+    if (approvingId || busy || offline || !navigator.onLine) return;
+    setApprovingId(item.id);
+    setNotice('');
+    setError('');
+    try {
+      const result = await officeApi.approve(account, item.id);
+      if (result?.draft_id !== item.id || result.period !== item.period
+        || !Number.isInteger(result.created_assignments)) {
+        throw new Error('Status persetujuan belum terkonfirmasi. Muat ulang daftar sebelum mencoba lagi.');
+      }
+      setNotice('Draf disetujui. ' + result.created_assignments + ' tugas aktif dibuat.');
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.code === 'PREVIOUS_PERIOD_NOT_SETTLED') {
+        setError('Periode sebelumnya perlu dituntaskan sebelum draf ini bisa disetujui.');
+      } else {
+        setError(failureMessage(failure));
+      }
+    } finally {
+      setApprovingId(undefined);
+      setRevision(value => value + 1);
+    }
   }
 
   if (draft) return (
@@ -201,11 +226,21 @@ export function ApprovalPage({ account, offline }: { account: string; offline: b
             {!content.drafts.length && <p className="empty">Belum ada draf untuk periode ini.</p>}
             <ul className="task-list">
               {content.drafts.map(item => (
-                <li key={item.id}>
-                  <button className="task-item" type="button" onClick={() => { setNotice(''); setDraft(item); }}>
-                    <span><strong>{item.branch_name || 'Draf penugasan'}</strong><small>{item.item_count} kaleng</small></span>
+                <li key={item.id} className="approval-draft-row">
+                  <button className="task-item approval-draft-main" type="button" onClick={() => { setNotice(''); setDraft(item); }}>
+                    <span>
+                      <strong>{item.branch_name || 'Draf penugasan'}</strong>
+                      <small>{item.item_count} kaleng · {formatPeriod(item.period)}</small>
+                    </span>
                     <span className={'status ' + (item.status === 'APPROVED' ? 'synced' : 'queued')}>{draftStatus[item.event_kind]}</span>
                   </button>
+                  {item.status !== 'APPROVED' && (
+                    <button className="primary approval-draft-approve" type="button"
+                      disabled={approvingId === item.id || busy || offline}
+                      onClick={() => void approveFromList(item)}>
+                      {approvingId === item.id ? 'Menyetujui…' : 'Setujui'}
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>

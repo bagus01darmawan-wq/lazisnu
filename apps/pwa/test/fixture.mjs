@@ -36,6 +36,18 @@ function collectionStats(items) {
   return { collected: items.length, total_nominal: items.reduce((total, item) => total + item.nominal, 0) };
 }
 
+function rupiah(amount) {
+  return 'Rp ' + String(Math.max(0, Math.round(amount))).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+function calcBisyaroh(total) {
+  return Math.ceil((total * 10) / 100 / 1000) * 1000;
+}
+
+const DEMO_SUBMISSION_ID = '11111111-1111-4111-8111-111111111111';
+const SIGNED_BA_NUMBER = '001/BA/XII/2026';
+const BA_DRAFT_WARNING = 'Draf';
+
 export function createFixture({ freshTask = false, waitingFor } = {}) {
   const task = { ...demoTask, ...(freshTask ? { id: randomUUID() } : {}) };
   const saved = new Map();
@@ -44,6 +56,61 @@ export function createFixture({ freshTask = false, waitingFor } = {}) {
   let ownerWhatsapp = task.owner_whatsapp;
   const sessions = new Set();
   const requests = [];
+  function periodTotals(period) {
+    const items = period === task.period ? [...saved.values()] : [];
+    const total = items.reduce((sum, item) => sum + (item.result_outcome === 'KOSONG' ? 0 : Number(item.nominal ?? 0)), 0);
+    const bisyaroh = calcBisyaroh(total);
+    return { total_amount: total, collection_count: items.length, bisyaroh_amount: bisyaroh, net_amount: total - bisyaroh };
+  }
+  function submissionState(id) {
+    return submissions.get(id) ?? { id, status: 'DRAFT', version: 1 };
+  }
+  function submissionDto(id, period = task.period) {
+    const state = submissionState(id);
+    const [year, month] = period.split('-').map(Number);
+    const final = state.status === 'FINAL';
+    return {
+      id, officer_id: user.id, branch_id: 'branch-uji', period, period_year: year, period_month: month,
+      ...periodTotals(period), status: state.status, version: state.version,
+      ppk_signer_id: state.status === 'DRAFT' ? null : state.ppk_signer_id ?? user.id,
+      bendahara_signer_id: final ? state.bendahara_signer_id ?? 'bendahara-uji' : null,
+      finalized_at: final ? state.finalized_at ?? null : null,
+      ba_number: final ? SIGNED_BA_NUMBER : null, pdf_url: null, formula_snapshot: null,
+    };
+  }
+  function ppkBaText(id) {
+    const state = submissionState(id);
+    const totals = periodTotals(task.period);
+    const final = state.status === 'FINAL';
+    return {
+      kind: 'ppk',
+      title: 'BERITA ACARA SERAH TERIMA (BAST)',
+      form_code: 'F-NUCARE/PYL-10 Rev. 0',
+      ba_number: final ? SIGNED_BA_NUMBER : null,
+      period: task.period,
+      officer_name: user.full_name,
+      branch_name: user.branch_name,
+      table: [
+        { label: 'Total setoran', value: rupiah(totals.total_amount) },
+        { label: 'Bisyaroh (10%)', value: rupiah(totals.bisyaroh_amount) },
+        { label: 'Bersih', value: rupiah(totals.net_amount) },
+        { label: 'Jumlah kaleng', value: String(totals.collection_count) },
+      ],
+      statements: [
+        'Pada hari ini Sabtu tanggal 19 bulan Desember tahun 2026 (19/12/2026) diserah terimakan hasil penghimpunan infaq/sedekah Koin NU oleh :',
+        `Nama Petugas Amil / Relawan : ${user.full_name}`,
+        `Alamat : ${user.branch_name}`,
+        'No. SK / Surat Tugas : -',
+        `Bertindak sebagai petugas amil atau relawan penghimpun koin NU Ranting ${user.branch_name} yang selanjutnya disebut PIHAK PERTAMA`,
+        'Nama : Bendahara Ranting',
+        'Jabatan NU Care Lazisnu : Bendahara Ranting',
+        `Alamat : ${user.branch_name}`,
+        `Bertindak sebagai pengurus / manajemen NU Care Lazisnu Ranting ${user.branch_name} yang selanjutnya disebut PIHAK KEDUA`,
+        `PIHAK PERTAMA telah menyerahkan uang hasil penghimpunan koin NU periode bulan Desember 2026 kepada PIHAK KEDUA sejumlah ${rupiah(totals.net_amount)} (${rupiah(totals.net_amount)}) yang telah dihimpun pada Desember 2026.`,
+      ],
+      draft_warning: final ? null : BA_DRAFT_WARNING,
+    };
+  }
   const server = createServer(async (req, res) => {
     const { pathname: path, searchParams } = new URL(req.url, 'http://localhost');
     let input;
@@ -56,6 +123,11 @@ export function createFixture({ freshTask = false, waitingFor } = {}) {
     const send = (status, body) => {
       res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(body));
+    };
+    const queryPeriod = () => {
+      const year = Number(searchParams.get('year')) || 2026;
+      const month = Number(searchParams.get('month')) || 12;
+      return year + '-' + String(month).padStart(2, '0');
     };
     const session = (person = user) => {
       sessions.add(person.id);
@@ -97,12 +169,39 @@ export function createFixture({ freshTask = false, waitingFor } = {}) {
       return send(200, ok([]));
     }
     if (/^\/v1\/admin\/period-drafts\/[0-9a-f-]{36}\/approve$/.test(path)) return send(200, ok({ created_assignments: 1 }));
+    if (path === '/v1/mobile/submissions' && req.method === 'GET') {
+      return send(200, ok(submissionDto(DEMO_SUBMISSION_ID, queryPeriod())));
+    }
+    if (path === '/v1/mobile/submissions/signed-history' && req.method === 'GET') {
+      const state = submissionState(DEMO_SUBMISSION_ID);
+      return send(200, ok(state.status === 'FINAL' ? [{
+        id: DEMO_SUBMISSION_ID, period: task.period, period_year: 2026, period_month: 12,
+        ba_number: SIGNED_BA_NUMBER, finalized_at: state.finalized_at ?? null,
+      }] : []));
+    }
+    if (path === '/v1/mobile/keuangan/inbox' && req.method === 'GET') {
+      const period = queryPeriod();
+      const state = submissionState(DEMO_SUBMISSION_ID);
+      const items = period === task.period && state.status === 'PPK_SIGNED' ? [{
+        kind: 'ppk', submission_id: DEMO_SUBMISSION_ID, branch_id: 'branch-uji',
+        branch_name: user.branch_name, officer_name: user.full_name,
+        total: periodTotals(period).total_amount, status: state.status, version: state.version, needs_force: false,
+      }] : [];
+      return send(200, ok({ period, items }));
+    }
+    if (path === '/v1/mobile/keuangan/history' && req.method === 'GET') {
+      const period = queryPeriod();
+      const state = submissionState(DEMO_SUBMISSION_ID);
+      const items = period === task.period && state.status === 'FINAL' ? [{
+        id: DEMO_SUBMISSION_ID, period, period_year: 2026, period_month: 12, officer_name: user.full_name,
+      }] : [];
+      return send(200, ok({ period, items }));
+    }
     const submissionRoute = path.match(/^\/v1\/mobile\/submissions\/([0-9a-f-]{36})\/(sign|countersign|berita-acara|pdf|pdf-versions)$/);
     if (submissionRoute) {
       const [, id, action] = submissionRoute;
-      const state = submissions.get(id) ?? { id, status: 'DRAFT', version: 1 };
-      if (action === 'berita-acara') return send(200, ok({ kind: 'ppk', period: task.period,
-        ba_number: state.status === 'FINAL' ? '001/BA/XII/2026' : null, draft_warning: state.status === 'FINAL' ? null : 'Draf' }));
+      const state = submissionState(id);
+      if (action === 'berita-acara') return send(200, ok(ppkBaText(id)));
       if (action === 'pdf-versions') return send(200, ok([{ ...state, is_current: true }]));
       if (action === 'pdf') return state.status === 'FINAL'
         ? send(200, ok({ download_url: 'https://signed.example.invalid/ba.pdf?fixture=only', expires_in_seconds: 300 }))
@@ -114,9 +213,14 @@ export function createFixture({ freshTask = false, waitingFor } = {}) {
       if (input.consent !== true || signature.length > 50 * 1024 || signature.subarray(0, 4).toString('hex') !== '89504e47') {
         return send(400, error('VALIDATION_ERROR'));
       }
-      const result = { ...state, status: action === 'countersign' ? 'FINAL' : 'PPK_SIGNED' };
+      const result = {
+        ...state,
+        status: action === 'countersign' ? 'FINAL' : 'PPK_SIGNED',
+        ...(action === 'sign' ? { ppk_signer_id: user.id } : { bendahara_signer_id: 'bendahara-uji' }),
+        ...(action === 'countersign' ? { finalized_at: new Date().toISOString() } : {}),
+      };
       submissions.set(id, result);
-      return send(200, ok(result));
+      return send(200, ok(id === DEMO_SUBMISSION_ID ? submissionDto(id) : result));
     }
     if (path === '/v1/mobile/period-context') return send(200, ok({
       display_period: { year: 2026, month: 12 },
@@ -225,7 +329,7 @@ export function createFixture({ freshTask = false, waitingFor } = {}) {
           return { offline_id: id, status: 'FAILED', can_retry: false, error: 'Penugasan tidak dapat diproses.' };
         }
         const serverId = randomUUID();
-        saved.set(id, { ...item, server_id: serverId });
+        saved.set(id, { ...item, collected_at: item.collected_at ?? new Date().toISOString(), server_id: serverId });
         return { offline_id: id, server_id: serverId, status: 'COMPLETED' };
       });
       return send(200, ok({ results }));

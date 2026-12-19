@@ -1,6 +1,6 @@
 import { beginWrite } from './app-activity.ts';
 import { applyAcknowledgement, canCorrect, skipBlocksTask, validCollectionNominal } from './domain.ts';
-import type { BatchResult, CollectionEntry, CorrectionEntry, DashboardSnapshot, HistoryItem, SkipEntry, VisitEntry, Workspace } from './domain.ts';
+import type { BatchResult, CollectionEntry, CorrectionEntry, DashboardSnapshot, HistoryItem, SkipEntry, SyncTarget, VisitEntry, Workspace } from './domain.ts';
 
 let connection: Promise<IDBDatabase> | undefined;
 
@@ -308,6 +308,51 @@ export const storage = {
       if (current?.operation_id === entry.operation_id && current.state === 'queued') {
         store.put({ ...current, ...result });
       }
+    };
+    await waitForTransaction(transaction);
+  },
+
+  async dismissCorrection(account: string, sourceId: string) {
+    const db = await database();
+    const transaction = db.transaction('corrections', 'readwrite');
+    transaction.objectStore('corrections').delete([account, sourceId]);
+    await waitForTransaction(transaction);
+  },
+
+  async discard(account: string, target: SyncTarget) {
+    const db = await database();
+    if (target.kind === 'collection' || target.kind === 'visit') {
+      const storeName = target.kind === 'collection' ? 'collections' : 'visits';
+      const transaction = db.transaction(storeName, 'readwrite');
+      const store = transaction.objectStore(storeName);
+      const request = store.index('account').getAll(account);
+      request.onsuccess = () => {
+        const rows = request.result as Array<CollectionEntry | VisitEntry>;
+        const row = rows.find(item => item.offline_id === target.id);
+        if (row) store.delete([account, row.assignment_id]);
+      };
+      await waitForTransaction(transaction);
+      return;
+    }
+    if (target.kind === 'skip') {
+      const transaction = db.transaction('skips', 'readwrite');
+      const store = transaction.objectStore('skips');
+      const request = store.index('account').getAll(account);
+      request.onsuccess = () => {
+        const rows = request.result as SkipEntry[];
+        const row = rows.find(item => item.operation_id === target.id);
+        if (row) store.delete([account, row.operation_id]);
+      };
+      await waitForTransaction(transaction);
+      return;
+    }
+    const transaction = db.transaction('corrections', 'readwrite');
+    const store = transaction.objectStore('corrections');
+    const request = store.index('account').getAll(account);
+    request.onsuccess = () => {
+      const rows = request.result as CorrectionEntry[];
+      const row = rows.find(item => item.operation_id === target.id);
+      if (row) store.delete([account, row.source.id]);
     };
     await waitForTransaction(transaction);
   },

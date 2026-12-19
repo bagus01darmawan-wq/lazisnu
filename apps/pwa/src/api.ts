@@ -146,6 +146,17 @@ function fieldTask(item: TaskDto): Task | undefined {
     physical_condition: condition === 'RUSAK' || condition === 'HILANG' ? condition : 'BAIK',
     skip_reason_code: item.skip_reason_code,
     updated_at: item.updated_at,
+    owner_whatsapp: item.owner_whatsapp ?? null,
+    owner_address: item.owner_address ?? null,
+    rt: item.rt ?? null,
+    rw: item.rw ?? null,
+    condition: item.condition,
+    physical_condition_source: item.physical_condition_source ?? null,
+    is_active: item.is_active,
+    status: item.status,
+    last_visit: item.last_visit ?? null,
+    last_collection: item.last_collection ?? null,
+    assigned_at: item.assigned_at,
   };
 }
 
@@ -156,6 +167,16 @@ const getPeriodContext = (account: string) => authenticated<{
 }>('period-context', account);
 
 interface CalendarInfo { period: string; due_date: string; tolerance_end: string }
+
+export interface PeriodInfo {
+  period: string;
+  period_status?: 'OPEN' | 'TOLERANCE' | 'LOCKED' | 'DIBUKA_SEBAGIAN';
+  due_date?: string;
+  tolerance_end?: string;
+  days_to_due?: number;
+  days_to_lock?: number;
+  in_tolerance?: boolean;
+}
 
 function readTasks(account: string, query: URLSearchParams) {
   return authenticated<{ items: TaskDto[]; pagination: { total_pages: number } }>('tasks?' + query, account);
@@ -214,6 +235,14 @@ export const api = {
 
   async displayPeriod(account: string) {
     return periodKey((await getPeriodContext(account)).display_period);
+  },
+
+  async periodInfo(account: string, requestedPeriod?: string): Promise<PeriodInfo> {
+    const period = requestedPeriod ?? await api.displayPeriod(account);
+    const [year, month] = period.split('-');
+    const result = await authenticated<PeriodInfo>(
+      'period-info?' + new URLSearchParams({ year, month }), account);
+    return { ...result, period: result.period || period };
   },
 
   async workspace(account: string): Promise<Workspace> {
@@ -293,9 +322,22 @@ export const api = {
         id: item.id, owner_name: item.owner_name, period: item.period, updated_at: item.updated_at,
         skip_reason_code: item.skip_reason_code, skip_operation_id: item.skip_operation_id,
         reopenable: !!fieldTask(item),
+        ...(item.qr_code ? { qr_code: item.qr_code } : {}),
+        ...(item.dukuh_name ? { dukuh_name: item.dukuh_name } : {}),
+        ...(item.owner_address ? { owner_address: item.owner_address } : {}),
+        ...(item.rt ? { rt: item.rt } : {}),
+        ...(item.rw ? { rw: item.rw } : {}),
       }] : []),
-      visits: visits.items.map(({ id, offline_id, owner_name, period, outcome, visited_at }) => ({
-        id, offline_id, owner_name, period, outcome, visited_at,
+      visits: visits.items.map(item => ({
+        id: item.id, offline_id: item.offline_id, owner_name: item.owner_name, period: item.period,
+        outcome: item.outcome, visited_at: item.visited_at,
+        ...(item.assignment_id ? { assignment_id: item.assignment_id } : {}),
+        ...(item.can_id ? { can_id: item.can_id } : {}),
+        ...(item.qr_code ? { qr_code: item.qr_code } : {}),
+        ...(item.purpose ? { purpose: item.purpose } : {}),
+        ...(item.condition ? { condition: item.condition } : {}),
+        ...(item.notes ? { notes: item.notes } : {}),
+        ...(item.received_at ? { received_at: item.received_at } : {}),
       })),
     };
   },
@@ -351,12 +393,26 @@ export const api = {
       'history?' + new URLSearchParams({ page: String(page), limit: '30' }), account,
     );
     const items = data.items.map(item => ({
-      id: item.id, offline_id: item.offline_id, assignment_id: item.assignment_id, nominal: item.nominal,
-      collected_at: item.collected_at, owner_name: item.owner_name, period: item.period,
+      id: item.id, offline_id: item.offline_id, assignment_id: item.assignment_id, can_id: item.can_id ?? null,
+      qr_code: item.qr_code ?? null, nominal: item.nominal, collected_at: item.collected_at,
+      owner_name: item.owner_name, owner_whatsapp: item.owner_whatsapp ?? null,
+      owner_address: item.owner_address ?? null, dukuh_name: item.dukuh_name ?? null,
+      rt: item.rt ?? null, rw: item.rw ?? null, result_outcome: item.result_outcome,
+      physical_condition: item.physical_condition ?? null, condition: item.condition ?? null,
+      sync_status: item.sync_status, period: item.period,
       submit_sequence: item.submit_sequence ?? 1,
     }));
     await storage.putHistory(account, items);
     return { pages: data.pagination.total_pages };
+  },
+
+  async correctVisit(account: string, visitId: string, nominal: number, reason: string) {
+    const ack = await authenticated<{ id: string; submit_sequence: number }>(
+      'visits/' + encodeURIComponent(visitId) + '/correct', account, {
+        nominal, alasan_resubmit: reason, operation_id: crypto.randomUUID(), corrected_at: new Date().toISOString(),
+      });
+    if (!ack?.id) throw new Error('Koreksi kunjungan belum dikonfirmasi.');
+    return ack;
   },
 
   async sync(account: string, target?: SyncTarget) {

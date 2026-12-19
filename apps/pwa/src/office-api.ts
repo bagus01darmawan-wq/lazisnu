@@ -90,4 +90,14 @@ export const officeApi = {
     ]);
     return { period, submissions, recap };
   },
+
+  generateBranchBaPdf(account: string, id: string) {
+    return authenticated<{ pdf_hash?: string; version?: number; reused?: boolean }>(
+      'admin/branch-submissions/' + encodeURIComponent(id) + '/pdf/generate', account, {});
+  },
+
+  branchBaPdf(account: string, id: string) {
+    return authenticated<{ download_url: string }>(
+      'admin/branch-submissions/' + encodeURIComponent(id) + '/pdf', account);
+  },
 };

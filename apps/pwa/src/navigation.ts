@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { PwaRole } from './domain.ts';
 
-export const fieldPages = { Beranda: 'beranda', Tugas: 'tugas', Scan: 'scan', Riwayat: 'riwayat', Setoran: 'setoran' } as const;
+export const fieldPages = { Beranda: 'beranda', Tugas: 'tugas', Scan: 'scan', Riwayat: 'riwayat', Setoran: 'setoran', Profil: 'profil' } as const;
 export type FieldTab = keyof typeof fieldPages;
-export type PwaPage = (typeof fieldPages)[FieldTab] | 'profil' | 'persetujuan' | 'rekap';
+export type PwaPage = (typeof fieldPages)[FieldTab] | 'profil' | 'persetujuan' | 'laporan' | 'rekap';
 const routes: Record<PwaRole, readonly PwaPage[]> = {
   PETUGAS: [...Object.values(fieldPages), 'profil'],
-  STAF_KEUANGAN: ['setoran', 'profil'],
+  STAF_KEUANGAN: ['laporan', 'profil'],
   STAF_PENGUMPULAN: ['persetujuan', 'profil'],
   ADMIN_RANTING: ['rekap', 'profil'],
   ADMIN_KECAMATAN: ['rekap', 'profil'],
@@ -15,7 +15,8 @@ const pages = new Set<string>(Object.values(routes).flat());
 
 export function pageForRole(role: PwaRole, requested?: PwaPage): PwaPage {
   const allowed = routes[role];
-  return requested && allowed.includes(requested) ? requested : allowed[0];
+  const normalized = requested === 'setoran' && role === 'STAF_KEUANGAN' ? 'laporan' : requested;
+  return normalized && allowed.includes(normalized) ? normalized : allowed[0];
 }
 
 function pageFromUrl(): PwaPage | undefined {

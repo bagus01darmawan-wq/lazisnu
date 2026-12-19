@@ -60,13 +60,31 @@ export function PeriodReminders({ account, role, period, onSetoran }: {
   useEffect(() => readOnline(true, () => api.periodReminders(account, role, period), setReminder,
     () => setReminder(undefined)), [account, role, period]);
   if (!reminder?.waitingFor && !reminder?.calendar) return null;
+  const bannerText = reminder.waitingFor === 'PPK'
+    ? 'BA periode aksi menunggu tanda tangan Anda sebagai PPK.'
+    : 'BA periode aksi menunggu tanda tangan Keuangan Ranting.';
+  const bannerBody = <>
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+      strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 8v5m0 3h.01" />
+    </svg>
+    <span className="period-banner-text">
+      <strong>Menunggu tanda tangan</strong>
+      <span>{bannerText}</span>
+    </span>
+    {onSetoran && (
+      <svg className="period-banner-chevron" viewBox="0 0 24 24" width="20" height="20" fill="none"
+        stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M9 5l7 7-7 7" />
+      </svg>
+    )}
+  </>;
   return <section className="panel" aria-label="Pengingat periode aksi">
     <h2>Pengingat periode {formatPeriod(period)}</h2>
-    {reminder.waitingFor && <div className="notice">
-      <p>{reminder.waitingFor === 'PPK' ? 'BA periode aksi menunggu tanda tangan Anda sebagai PPK.'
-        : 'BA periode aksi menunggu tanda tangan Keuangan Ranting.'}</p>
-      {onSetoran && <button className="secondary" type="button" onClick={onSetoran}>Lihat setoran</button>}
-    </div>}
+    {reminder.waitingFor && (onSetoran
+      ? <button className="period-banner" type="button" onClick={onSetoran}>{bannerBody}</button>
+      : <div className="period-banner">{bannerBody}</div>)}
     {reminder.calendar && <p className="muted">Jadwal penjemputan: {date(reminder.calendar.due_date)}. Masa toleransi kalender: hingga {date(reminder.calendar.tolerance_end)}. Jadwal ini hanya pengingat; status aksi dan setoran FINAL tetap mengikuti server.</p>}
   </section>;
 }
