@@ -146,6 +146,19 @@ describe('Integritas penulisan assignment', () => {
     );
     await db.delete(schema.assignments).where(eq(schema.assignments.canId, IDS.can));
     await db.delete(schema.cans).where(eq(schema.cans.id, IDS.can));
+    // Hapus ulang log audit tepat sebelum officers/users: hook onResponse bisa
+    // mendarat sesudah pembersihan pertama dan mengunci delete users
+    // (FK activity_logs_user_id_users_id_fk — flake CI 2026-12-23).
+    await db.delete(schema.activityLogs).where(
+      or(
+        inArray(schema.activityLogs.userId, [
+          IDS.adminUser,
+          IDS.officerUser,
+          IDS.officer2User,
+        ]),
+        inArray(schema.activityLogs.officerId, [IDS.officer, IDS.officer2])
+      )
+    );
     await db
       .delete(schema.officers)
       .where(inArray(schema.officers.id, [IDS.officer, IDS.officer2]));
