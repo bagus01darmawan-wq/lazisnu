@@ -79,3 +79,7 @@ apps/mobile/android/**/.cxx/
 
 # MCP local config berisi token 21st — jangan di-commit
 .mcp.json
+
+# Skill files dikelola di repo skill terpisah — jangan duplikat ke lazisnu
+.agents/
+skills-lock.json
