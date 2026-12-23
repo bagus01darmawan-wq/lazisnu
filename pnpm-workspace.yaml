@@ -99,6 +99,9 @@ overrides:
   'ws@>=7.0.0 <7.5.14': 7.5.14 # GHSA-37g9-w4hg-h9qr
   'ws@>=8.0.0 <8.23.0': 8.23.1 # GHSA-37g9-w4hg-h9qr
   'yaml@2': 2.9.0 # >=2.0.0 <2.8.3 (GHSA-xxxx) — dulu via eas-cli (dihapus 2026-09-02); yaml@1 tetap
+  'parse5': 8.1.1 # GHSA-wp8c-jm64-5g84 (high, CVE-2026-133245) DoS via uncaught RangeError — via jsdom (transitive)
+  'es-toolkit': 1.53.1 # GHSA-mc5p-3gj7-h877 (high, CVE-2026-144776) code injection via template() — via recharts (transitive)
+  'cron-parser': 5.10.1 # GHSA-r9w7-75q6-r884 (medium, CVE-2026-137058) heap exhaustion DoS — via bullmq (transitive)
   # fast-jwt: upgrade @fastify/jwt@8 → @10 (membawa ^6.2.4) menutup advisory lama,
   #   tetapi GHSA-x937-hj6v-793p (>=6.3.4) muncul lagi — kini lewat override di atas
   #   karena 6.3.4 masih masuk rentang ^6.2.4 (plugin tetap kompatibel).
