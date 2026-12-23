@@ -102,6 +102,7 @@ overrides:
   'parse5': 8.1.1 # GHSA-wp8c-jm64-5g84 (high, CVE-2026-133245) DoS via uncaught RangeError — via jsdom (transitive)
   'es-toolkit': 1.53.1 # GHSA-mc5p-3gj7-h877 (high, CVE-2026-144776) code injection via template() — via recharts (transitive)
   'cron-parser': 5.10.1 # GHSA-r9w7-75q6-r884 (medium, CVE-2026-137058) heap exhaustion DoS — via bullmq (transitive)
+  'css-select@5>domutils': 4.1.0 # GHSA-42h4/qx47/f3vc/5pwf/pvqx/67qx (2 high, 4 moderate) — 3.x tanpa patch; css-select@5 hanya dipakai react-native-svg dengan adapter sendiri (domutils tidak dijalankan)
   # fast-jwt: upgrade @fastify/jwt@8 → @10 (membawa ^6.2.4) menutup advisory lama,
   #   tetapi GHSA-x937-hj6v-793p (>=6.3.4) muncul lagi — kini lewat override di atas
   #   karena 6.3.4 masih masuk rentang ^6.2.4 (plugin tetap kompatibel).

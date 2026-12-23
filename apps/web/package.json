@@ -15,7 +15,7 @@
     "@lazisnu/shared-types": "file:../../packages/shared-types",
     "@tanstack/react-table": "^8.21.3",
     "@types/js-cookie": "^3.0.6",
-    "axios": "^1.18.0",
+    "axios": "^1.21.0",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
     "firebase": "^12.19.0",
