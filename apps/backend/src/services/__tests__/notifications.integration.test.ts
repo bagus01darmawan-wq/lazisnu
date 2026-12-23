@@ -327,8 +327,10 @@ describe('C1-T11 dispatcher + hook + sapu (DB, fcm/WA mock)', () => {
 
   test('draft baru: APPROVE_DIMINTA berteks netral ke SP + SK se-scope', async () => {
     const now = T0;
+    // Periode lain agar tidak bentrok unique (satu draft per ranting per
+    // periode) dengan draft 2026-09 yang dibuat tes "sapu" di atas.
     const [draftBaru] = await db.insert(schema.periodDrafts).values({
-      periodYear: 2026, periodMonth: 9, branchId: bR1, districtId: dt11, status: 'DRAFT',
+      periodYear: 2026, periodMonth: 8, branchId: bR1, districtId: dt11, status: 'DRAFT',
       preparedAt: now,
     }).returning();
 
