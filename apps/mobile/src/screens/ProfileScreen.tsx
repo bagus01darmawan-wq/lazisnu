@@ -35,7 +35,7 @@ import {getInitials} from '../utils';
 const roleLabels: Record<string, string> = {
   PETUGAS: 'Petugas Penjemputan',
   STAF_PENGUMPULAN: 'Staf Pengumpulan',
-  STAF_KEUANGAN: 'Staf Keuangan (Bendahara)',
+  STAF_KEUANGAN: 'Staf Keuangan',
   ADMIN_RANTING: 'Admin Ranting',
   ADMIN_KECAMATAN: 'Admin Kecamatan',
 };
@@ -301,7 +301,7 @@ const ProfileScreen: React.FC = () => {
       <LinearGradient
         colors={[Colors.brand.heroStart, Colors.brand.deepGreen, Colors.brand.heroEnd]}
         style={[styles.header, {paddingTop: insets.top + Spacing.lg}]}>
-        <Text style={styles.headerLabel}>Profil Petugas</Text>
+        <Text style={styles.headerLabel}>Profil {role}</Text>
         <View style={styles.avatar}>
           <Text style={styles.avatarText}>{getInitials(user?.full_name)}</Text>
         </View>

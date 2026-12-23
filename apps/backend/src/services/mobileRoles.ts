@@ -7,7 +7,7 @@
  *   tanpa DB — dipakai chip toleransi & countdown semua peran).
  * - `saveDeviceToken`: simpan fcm_token milik sendiri (fondasi push T11).
  * - `getStafSummary`: ringkasan Staf Pengumpulan (setuju/monitor).
- * - `getKeuanganInbox`: antrean countersign Bendahara/Sekretaris.
+ * - `getKeuanganInbox`: antrean countersign Staf Keuangan.
  */
 import { db } from '../config/database';
 import * as schema from '../database/schema';
@@ -254,7 +254,7 @@ export async function getKeuanganInbox(
   month: number,
 ): Promise<KeuanganInbox> {
   if (actor.role !== 'STAF_KEUANGAN') {
-    throw Errors.FORBIDDEN('Hanya Bendahara/Sekretaris');
+    throw Errors.FORBIDDEN('Hanya Staf Keuangan');
   }
   try {
     buildPeriodBoundaries(year, month);
@@ -328,7 +328,7 @@ export async function getKeuanganHistory(
   month: number,
 ): Promise<{ period: string; items: KeuanganHistoryItem[] }> {
   if (actor.role !== 'STAF_KEUANGAN') {
-    throw Errors.FORBIDDEN('Hanya Bendahara/Sekretaris');
+    throw Errors.FORBIDDEN('Hanya Staf Keuangan');
   }
   try {
     buildPeriodBoundaries(year, month);

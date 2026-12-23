@@ -113,7 +113,7 @@ export async function rolesRoutes(fastify: FastifyInstance) {
     },
   );
 
-  // GET /mobile/keuangan/inbox — Bendahara/Sekretaris (TTD kedua + unduh).
+  // GET /mobile/keuangan/inbox — Staf Keuangan (TTD kedua + unduh).
   fastify.get(
     '/keuangan/inbox',
     { preHandler: [authorize('STAF_KEUANGAN')] },

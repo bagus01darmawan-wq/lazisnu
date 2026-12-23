@@ -268,7 +268,7 @@ export async function countersignPpkSubmission(
   now: Date = new Date(),
 ) {
   if (actor.role !== 'STAF_KEUANGAN' || !actor.branchId) {
-    throw Errors.FORBIDDEN('Hanya Bendahara/Sekretaris ranting yang meng-counter-sign');
+    throw Errors.FORBIDDEN('Hanya Staf Keuangan ranting yang meng-counter-sign');
   }
   requireConsent(input.consent);
 

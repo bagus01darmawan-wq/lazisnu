@@ -534,8 +534,16 @@ export default function MasterDataPage() {
     }
   ];
 
-  const roleLabel = (role: string) =>
-    role === 'ADMIN_KECAMATAN' ? 'Admin Kecamatan' : role === 'ADMIN_RANTING' ? 'Admin Ranting' : 'Petugas';
+  const roleLabel = (role: string) => {
+    const labels: Record<string, string> = {
+      ADMIN_KECAMATAN: 'Admin Kecamatan',
+      ADMIN_RANTING: 'Admin Ranting',
+      STAF_KEUANGAN: 'Staf Keuangan',
+      STAF_PENGUMPULAN: 'Staf Pengumpulan',
+      PETUGAS: 'Petugas Penjemputan',
+    };
+    return labels[role] ?? role;
+  };
 
   const accountColumns: ColumnDef<UserAccount>[] = [
     {
@@ -1057,7 +1065,7 @@ export default function MasterDataPage() {
                 options={[
                   { label: 'Admin Ranting', value: 'ADMIN_RANTING' },
                   { label: 'Admin Kecamatan', value: 'ADMIN_KECAMATAN' },
-                  { label: 'Staf Keuangan (Bendahara)', value: 'STAF_KEUANGAN' },
+                  { label: 'Staf Keuangan', value: 'STAF_KEUANGAN' },
                   { label: 'Staf Pengumpulan', value: 'STAF_PENGUMPULAN' },
                 ]}
               />

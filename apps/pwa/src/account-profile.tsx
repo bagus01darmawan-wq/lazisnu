@@ -373,7 +373,7 @@ export function AccountProfile({ user, offline, onFinishPeriod, period, finishDi
   return (
     <div className="office-stack profile-page">
       <header className="profile-hero">
-        <h1 id="profile-title">Profil Petugas</h1>
+        <h1 id="profile-title">Profil {roleNames[user.role]}</h1>
         <span className="profile-avatar" aria-hidden="true">{initials}</span>
         <strong className="profile-name">{user.full_name}</strong>
         <span className="profile-role">{roleNames[user.role]}</span>

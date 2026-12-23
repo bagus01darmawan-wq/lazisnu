@@ -107,8 +107,8 @@ export const PersetujuanScreen: React.FC = () => {
               {displayKey ? formatPeriod(displayKey) : summary.period}
             </Text>
             <Text style={styles.meta}>
-              Draft: {summary.drafts.pending} menunggu • {summary.drafts.escalated} eskalasi •{' '}
-              {summary.drafts.approved} disetujui
+              Draft: {summary.drafts.pending} menunggu • {summary.drafts.escalated} menunggu lama
+              (&gt;24 jam) • {summary.drafts.approved} disetujui
             </Text>
             <Text style={styles.meta}>
               PPK FINAL: {summary.ppk.final_count}/{summary.ppk.total_count} • Tugas aktif:{' '}
@@ -131,7 +131,15 @@ export const PersetujuanScreen: React.FC = () => {
                       ? 'warning'
                       : 'pending'
                 }
-                label={d.event_kind}
+                label={
+                  d.event_kind === 'ESCALATED'
+                    ? 'Menunggu lama'
+                    : d.event_kind === 'PENDING'
+                      ? 'Menunggu persetujuan'
+                      : d.event_kind === 'APPROVED'
+                        ? 'Disetujui'
+                        : d.event_kind
+                }
               />
             </View>
             <Text style={styles.meta}>

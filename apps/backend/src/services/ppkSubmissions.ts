@@ -520,10 +520,10 @@ export async function assertPpkBendaharaScope(
   });
   // Kontrak T4 dipertahankan: peran salah → 400; scope salah → 403 (baru T5).
   if (!row || row.role !== 'STAF_KEUANGAN') {
-    throw Errors.VALIDATION_ERROR('Penandatangan kedua harus Staf Keuangan (Bendahara/Sekretaris).');
+    throw Errors.VALIDATION_ERROR('Penandatangan kedua harus Staf Keuangan.');
   }
   if (row.branchId !== submissionBranchId) {
-    throw Errors.FORBIDDEN_SCOPE('Penandatangan kedua harus Bendahara/Sekretaris ranting setoran ini.');
+    throw Errors.FORBIDDEN_SCOPE('Penandatangan kedua harus Staf Keuangan dari ranting setoran ini.');
   }
 }
 

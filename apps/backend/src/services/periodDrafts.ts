@@ -11,8 +11,10 @@
  *    draft (ganti petugas, hapus item) lalu menyetujui → draft jadi tugas aktif
  *    dalam 1 transaksi; tombol mati sekali (setujui dua kali ditolak, aman dari
  *    klik ganda maupun cron ganda).
- * 3. Staf diam 24 jam → eskalasi: STAF_KEUANGAN (Bendahara/Sekretaris, scope
- *    sama) boleh menyetujui. Sekali salah satu setuju → selesai.
+ * 3. Staf Pengumpulan dan Staf Keuangan (scope sama) sama-sama dapat menyetujui
+ *    kapan pun; sejak revisi 2026-11-03 ambang 24 jam BUKAN gerbang approve,
+ *    draft yang menunggu >24 jam hanya memicu pengingat ke Staf Keuangan.
+ *    Sekali salah satu setuju → selesai.
  * 4. Telat = tugas telat lahir (`assignedAt` = saat setuju, tidak dimajukan).
  *    Draft periode yang sudah dikunci / masih masa depan tidak bisa disetujui
  *    (menyetujui hanya melahirkan tugas mati).
@@ -44,7 +46,7 @@ import { getRoleScope } from '../utils/role-scope';
 import type { JWTPayload } from '../middleware/auth';
 import { assertPreviousPeriodSettled } from './periodState';
 
-/** C1-T3 (§14.12): diam 24 jam → approve diteruskan ke Bendahara/Sekretaris. */
+/** C1-T3 (§14.12): ambang 24 jam untuk pengingat menunggu lama ke Staf Keuangan, bukan gerbang atau perpindahan kewenangan approve (sejak revisi 2026-11-03 SP dan SK dapat menyetujui kapan pun). */
 export const ESCALATION_HOURS = 24;
 
 export interface DraftActor {
@@ -413,7 +415,7 @@ export interface DraftListItem {
   status: 'DRAFT' | 'APPROVED';
   preparedAt: Date;
   itemCount: number;
-  /** PENDING = menunggu Staf; ESCALATED = lewat 24 jam, giliran Keuangan. */
+  /** PENDING = menunggu persetujuan; ESCALATED = draft menunggu >24 jam (penanda pengingat, bukan giliran eksklusif — SP dan SK tetap dapat menyetujui); APPROVED = disetujui. */
   eventKind: 'APPROVED' | 'ESCALATED' | 'PENDING';
   periodStatus: 'OPEN' | 'TOLERANCE' | 'LOCKED' | 'DIBUKA_SEBAGIAN';
 }
@@ -600,7 +602,7 @@ export interface ApproveResult {
   itemCount: number;
   createdAssignments: number;
   approvedByRole: string;
-  /** True bila yang menyetujui adalah Keuangan via eskalasi 24 jam. */
+  /** True bila yang menyetujui adalah Staf Keuangan (penanda peran, bukan gerbang 24 jam). */
   escalated: boolean;
 }
 
@@ -608,7 +610,7 @@ export interface ApproveResult {
  * Setujui draft → tugas aktif dalam 1 transaksi (§14.12).
  * - Tombol mati sekali: WHERE status='DRAFT' + cek baris terpengaruh (aman
  *   dari klik ganda / cron ganda / dua admin barengan).
- * - Keuangan hanya bila sudah eskalasi (24 jam). Telat = tugas telat lahir.
+ * - SP dan SK dapat menyetujui kapan pun; ambang 24 jam hanya pengingat, bukan gerbang. Telat = tugas telat lahir.
  * - Draft periode masa depan / sudah dikunci → ditolak (tugas mati).
  */
 export async function approveDraft(

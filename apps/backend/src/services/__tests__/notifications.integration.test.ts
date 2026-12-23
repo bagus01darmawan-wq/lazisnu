@@ -13,7 +13,9 @@ import {
   notifySelisih,
   recentlyNotified,
   sweepNotifs,
+  notifyApproveDiminta,
 } from '../notifications';
+import { collectApprovalRecipients } from '../periodDrafts';
 import { saveDeviceToken } from '../mobileRoles';
 import { listPpkBaVersions } from '../baPdfService';
 import { ensurePpkSubmission, ensureBranchSubmission } from '../ppkSubmissions';
@@ -167,7 +169,7 @@ describe('C1-T11 dispatcher + hook + sapu (DB, fcm/WA mock)', () => {
     const uKeu = await mkUser('keur-t11@test.com', T11_PHONES[1]!, 'STAF_KEUANGAN', bR1, null, 'fcm-keu-t11');
     const uAdm = await mkUser('adminr-t11@test.com', T11_PHONES[2]!, 'ADMIN_RANTING', bR1, null);
     adminPhone = T11_PHONES[2]!;
-    await mkUser('staf-t11@test.com', T11_PHONES[3]!, 'STAF_PENGUMPULAN', bR1, null);
+    await mkUser('staf-t11@test.com', T11_PHONES[3]!, 'STAF_PENGUMPULAN', bR1, null, 'fcm-sp-t11');
     await mkUser('keumwc-t11@test.com', T11_PHONES[4]!, 'STAF_KEUANGAN', null, dt11, 'fcm-mwc-keu-t11');
     await mkUser('adminkec-t11@test.com', T11_PHONES[5]!, 'ADMIN_KECAMATAN', null, dt11);
     adminR1 = { userId: uAdm, role: 'ADMIN_RANTING', branchId: bR1, districtId: dt11 };
@@ -301,8 +303,57 @@ describe('C1-T11 dispatcher + hook + sapu (DB, fcm/WA mock)', () => {
     const r1 = await sweepNotifs(2026, 9, h3now);
     expect(r1.escalated).toBeGreaterThanOrEqual(1);
     expect(r1.h3).toBeGreaterThanOrEqual(1);
+
+    // Pengingat >24 jam hanya ke Staf Keuangan (SK), berteks netral tanpa janji
+    // perpindahan kewenangan; Staf Pengumpulan tidak menerima APPROVE_ESKALASI.
+    const eskKeu = await db.select().from(schema.notifications).where(
+      and(eq(schema.notifications.messageTemplate, 'APPROVE_ESKALASI'), eq(schema.notifications.recipientPhone, T11_PHONES[1]!)),
+    );
+    expect(eskKeu.length).toBeGreaterThanOrEqual(1);
+    const eskBody = eskKeu[0]?.messageContent ?? '';
+    expect(eskBody).toContain('24 jam');
+    expect(eskBody).toContain('menunggu persetujuan');
+    expect(eskBody).not.toContain('Giliran');
+    expect(eskBody).not.toContain('Bendahara');
+    const eskSp = await db.select().from(schema.notifications).where(
+      and(eq(schema.notifications.messageTemplate, 'APPROVE_ESKALASI'), eq(schema.notifications.recipientPhone, T11_PHONES[3]!)),
+    );
+    expect(eskSp.length).toBe(0);
+
+    // Dedup: sapuan kedua tidak mengirim apa pun.
     const r2 = await sweepNotifs(2026, 9, h3now);
     expect(r2).toMatchObject({ escalated: 0, h3: 0, near_lock: 0 });
+  });
+
+  test('draft baru: APPROVE_DIMINTA berteks netral ke SP + SK se-scope', async () => {
+    const now = T0;
+    const [draftBaru] = await db.insert(schema.periodDrafts).values({
+      periodYear: 2026, periodMonth: 9, branchId: bR1, districtId: dt11, status: 'DRAFT',
+      preparedAt: now,
+    }).returning();
+
+    // Penerima notifikasi awal adalah Staf Pengumpulan + Staf Keuangan se-scope.
+    const recipients = await collectApprovalRecipients(draftBaru.id);
+    const recipientRoles = recipients.map((r) => r.role);
+    expect(recipientRoles).toContain('STAF_PENGUMPULAN');
+    expect(recipientRoles).toContain('STAF_KEUANGAN');
+
+    const hasil = await notifyApproveDiminta([draftBaru.id], now);
+    expect(hasil).not.toBeNull();
+
+    const terkirim = await db.select().from(schema.notifications).where(
+      eq(schema.notifications.messageTemplate, 'APPROVE_DIMINTA'),
+    );
+    const phones = terkirim.map((n) => n.recipientPhone);
+    expect(phones).toContain(T11_PHONES[1]!); // SK cabang
+    expect(phones).toContain(T11_PHONES[3]!); // SP
+    for (const row of terkirim) {
+      const c = row.messageContent ?? '';
+      expect(c).toContain('dapat menyetujui kapan pun');
+      expect(c).not.toContain('Bendahara');
+      expect(c).not.toContain('diteruskan');
+      expect(c).not.toContain('24 jam');
+    }
   });
 
   test('K3: device-token mencatat audit; K2: arsip non-FINAL tak tampil', async () => {

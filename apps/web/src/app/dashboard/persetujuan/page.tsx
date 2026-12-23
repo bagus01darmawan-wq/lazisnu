@@ -23,7 +23,7 @@ const MONTHS = [
 const YEARS = ['2024', '2025', '2026', '2027'].map((y) => ({ label: y, value: y }));
 
 /**
- * C1-T10 — Persetujuan draft tugas (Staf Pengumpulan + Keuangan eskalasi).
+ * C1-T10 — Persetujuan draft tugas (Staf Pengumpulan + Staf Keuangan).
  * Monitor scope + setujui (server menegakkan: tanpa FINAL/kunci/nominal).
  */
 export default function PersetujuanPage() {
@@ -99,7 +99,7 @@ export default function PersetujuanPage() {
       header: 'Status',
       cell: ({ row }) => (
         <Badge variant={row.original.status === 'APPROVED' ? 'success' : row.original.eventKind === 'ESCALATED' ? 'failed' : 'pending'}>
-          {row.original.eventKind}
+          {row.original.eventKind === 'ESCALATED' ? 'Menunggu lama' : row.original.eventKind === 'PENDING' ? 'Menunggu persetujuan' : row.original.eventKind === 'APPROVED' ? 'Disetujui' : row.original.eventKind}
         </Badge>
       ),
     },
@@ -149,9 +149,9 @@ export default function PersetujuanPage() {
             <p className="text-2xl font-bold text-slate-900">{summary.drafts.pending}</p>
             <p className="text-xs text-slate-500">draft menunggu persetujuan</p>
           </Card>
-          <Card title="Eskalasi">
+          <Card title="Menunggu lama (>24 jam)">
             <p className="text-2xl font-bold text-slate-900">{summary.drafts.escalated}</p>
-            <p className="text-xs text-slate-500">lewat 24 jam (giliran Keuangan)</p>
+            <p className="text-xs text-slate-500">draft menunggu persetujuan</p>
           </Card>
           <Card title="PPK FINAL">
             <p className="text-2xl font-bold text-slate-900">{summary.ppk.finalCount}/{summary.ppk.totalCount}</p>

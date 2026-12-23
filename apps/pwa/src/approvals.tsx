@@ -6,7 +6,7 @@ import { officeApi } from './office-api.ts';
 import type { DraftDetail, PeriodDraft } from './office-api.ts';
 import { formatPeriod, PeriodControls } from './period-controls.tsx';
 
-const draftStatus = { PENDING: 'Menunggu persetujuan', ESCALATED: 'Eskalasi', APPROVED: 'Disetujui' };
+const draftStatus = { PENDING: 'Menunggu persetujuan', ESCALATED: 'Menunggu lama', APPROVED: 'Disetujui' };
 const periodStatus: Record<string, string> = {
   OPEN: 'Terbuka', TOLERANCE: 'Masa toleransi', LOCKED: 'Dikunci', DIBUKA_SEBAGIAN: 'Dibuka sebagian',
 };
@@ -215,7 +215,7 @@ export function ApprovalPage({ account, offline }: { account: string; offline: b
             </p>
             <dl className="amount-list">
               <div><dt>Menunggu persetujuan</dt><dd>{summary.drafts.pending}</dd></div>
-              <div><dt>Eskalasi</dt><dd>{summary.drafts.escalated}</dd></div>
+              <div><dt>Menunggu lama (&gt;24 jam)</dt><dd>{summary.drafts.escalated}</dd></div>
               <div><dt>Disetujui</dt><dd>{summary.drafts.approved}</dd></div>
               <div><dt>Tugas aktif</dt><dd>{summary.tugas_active}</dd></div>
               <div><dt>Setoran petugas final</dt><dd>{summary.ppk.final_count} dari {summary.ppk.total_count}</dd></div>

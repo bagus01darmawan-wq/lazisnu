@@ -45,12 +45,12 @@ export function buildNotifBody(template: NotifTemplate, p: Record<string, string
     case 'APPROVE_DIMINTA':
       return {
         title: 'Minta persetujuan draft',
-        body: `Robot menyiapkan draft ${p.branch} periode ${period} (${p.count} kaleng). Setujui di aplikasi — diam 24 jam diteruskan ke Bendahara.`,
+        body: `Robot menyiapkan draft ${p.branch} periode ${period} (${p.count} kaleng). Staf Pengumpulan dan Staf Keuangan dapat menyetujui kapan pun di aplikasi.`,
       };
     case 'APPROVE_ESKALASI':
       return {
-        title: 'Eskalasi persetujuan',
-        body: `Draft ${p.branch} periode ${period} belum disetujui >24 jam. Giliran Anda menyetujui agar tugas lahir tepat waktu.`,
+        title: 'Pengingat persetujuan draft',
+        body: `Draft ${p.branch} periode ${period} belum disetujui lebih dari 24 jam dan masih menunggu persetujuan di aplikasi.`,
       };
     case 'PENGINGAT_H3':
       return {
