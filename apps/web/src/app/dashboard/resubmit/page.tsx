@@ -58,7 +58,7 @@ export default function ResubmitPage() {
     setLoading(true);
     setError(null);
     try {
-      const response = await api.get('/bendahara/resubmits', {
+      const response = await api.get('/laporan/resubmits', {
         params: { page: currentPage, limit, search: searchQuery || undefined },
       }) as unknown as ApiResponse<{ items: ResubmitTrackerRow[]; pagination: { total: number; totalPages: number } }>;
       if (!response.success || !response.data) {

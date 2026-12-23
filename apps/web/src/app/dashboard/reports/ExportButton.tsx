@@ -38,7 +38,7 @@ export default function ExportButton({
       if (months) params.set('months', months);
       else if (month) params.set('month', month);
 
-      const res = await fetch(`${API_URL}/v1/bendahara/export?${params.toString()}`, {
+      const res = await fetch(`${API_URL}/v1/laporan/export?${params.toString()}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
 

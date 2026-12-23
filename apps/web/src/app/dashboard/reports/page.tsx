@@ -58,7 +58,7 @@ async function getStatsData(month: string, months: string, year: string, branch:
   if (!token) return null;
 
   try {
-    const url = apiUrl('/v1/bendahara/reports/summary');
+    const url = apiUrl('/v1/laporan/reports/summary');
     url.searchParams.append('year', year);
     if (months) url.searchParams.append('months', months);
     else if (month) url.searchParams.append('month', month);
@@ -86,7 +86,7 @@ async function getAdditionalStats(month: string, months: string, year: string, b
   if (!token) return null;
 
   try {
-    const url = apiUrl('/v1/bendahara/reports/stats');
+    const url = apiUrl('/v1/laporan/reports/stats');
     url.searchParams.append('year', year);
     if (months) url.searchParams.append('months', months);
     else if (month) url.searchParams.append('month', month);
@@ -116,7 +116,7 @@ async function TransactionList({ month, months, year, branch, officer, search, p
   let paginationData: ReportPagination | undefined;
 
   try {
-    const url = apiUrl('/v1/bendahara/collections');
+    const url = apiUrl('/v1/laporan/collections');
 
     // Laporan = periode assignment, bukan rentang collected_at.
     url.searchParams.append('year', year);

@@ -754,7 +754,7 @@ pdf_hash, reused }`. Idempoten: versi sama + berkas sudah ada → `reused: true`
 
 ### 4.9 Dashboard Bendahara
 
-**Endpoint:** `GET /bendahara/dashboard`
+**Endpoint:** `GET /laporan/dashboard`
 
 **Response (200):**
 ```json
@@ -786,7 +786,7 @@ pdf_hash, reused }`. Idempoten: versi sama + berkas sudah ada → `reused: true`
 
 ### 4.10 Detail Transaksi
 
-**Endpoint:** `GET /bendahara/collections/{id}`
+**Endpoint:** `GET /laporan/collections/{id}`
 
 **Response (200):**
 ```json

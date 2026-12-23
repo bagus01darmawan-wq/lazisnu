@@ -33,7 +33,7 @@ async function resolveReportPeriod(request: FastifyRequest): Promise<{
   return { year: Number.isInteger(year) ? year : fallback.year, months };
 }
 
-export async function bendaharaRoutes(fastify: FastifyInstance) {
+export async function laporanRoutes(fastify: FastifyInstance) {
   fastify.addHook('preHandler', authenticate);
   fastify.addHook('preHandler', authorize('ADMIN_KECAMATAN', 'ADMIN_RANTING'));
 

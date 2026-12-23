@@ -9,7 +9,7 @@ import { authRoutes } from './routes/auth';
 import { mobileRoutes } from './routes/mobile';
 import { versionRoutes } from './routes/mobile/version';
 import adminRoutes from './routes/admin';
-import { bendaharaRoutes } from './routes/bendahara';
+import { laporanRoutes } from './routes/laporan';
 import { schedulerRoutes } from './routes/scheduler';
 import { healthRoutes } from './routes/health';
 import { whatsappGatewayDirectoryRoutes } from './routes/whatsappGatewayDirectory';
@@ -315,7 +315,7 @@ export async function buildApp() {
   await server.register(verifyRoutes, { prefix: '/v1/verify' });
   await server.register(mobileRoutes, { prefix: '/v1/mobile' });
   await server.register(adminRoutes, { prefix: '/v1/admin' });
-  await server.register(bendaharaRoutes, { prefix: '/v1/bendahara' });
+  await server.register(laporanRoutes, { prefix: '/v1/laporan' });
   await server.register(schedulerRoutes, { prefix: '/v1/scheduler' });
   await server.register(whatsappGatewayDirectoryRoutes, { prefix: '/v1/internal/whatsapp-gateway' });
 
