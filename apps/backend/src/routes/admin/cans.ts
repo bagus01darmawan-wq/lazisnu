@@ -167,7 +167,14 @@ export async function cansRoutes(fastify: FastifyInstance) {
   fastify.post('/cans/:id/generate-qr', rantingOrKec, async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const { id } = request.params as { id: string };
-      
+      const user = request.currentUser!;
+      const can = await db.query.cans.findFirst({
+        where: eq(schema.cans.id, id),
+        columns: { id: true, branchId: true },
+      });
+      if (!can) throw new AppError('COLLECTION_NOT_FOUND', 'Kaleng tidak ditemukan', 404);
+      await canService.assertCanAccess(user, can);
+
       const result = await generateSingleQRPDF(id);
 
       return sendSuccess(reply, result);
@@ -267,7 +274,7 @@ export async function cansRoutes(fastify: FastifyInstance) {
 
       const cans = await db.query.cans.findMany({
         where: inArray(schema.cans.id, ids),
-        with: { branch: { columns: { code: true } }, dukuhDetails: { columns: { name: true } } },
+        with: { branch: { columns: { code: true, districtId: true } }, dukuhDetails: { columns: { name: true } } },
       });
 
       if (cans.length === 0) {
@@ -278,6 +285,9 @@ export async function cansRoutes(fastify: FastifyInstance) {
       if (user.role === 'ADMIN_RANTING') {
         const unauthorized = cans.some(c => c.branchId !== user.branchId);
         if (unauthorized) return sendError(reply, 403, 'FORBIDDEN', 'Beberapa kaleng bukan milik ranting Anda');
+      } else if (user.role === 'ADMIN_KECAMATAN') {
+        const unauthorized = cans.some(c => c.branch?.districtId !== user.districtId);
+        if (unauthorized) return sendError(reply, 403, 'FORBIDDEN', 'Beberapa kaleng bukan milik kecamatan Anda');
       }
 
       const mappedCans = cans.map(c => ({
@@ -330,6 +340,13 @@ export async function cansRoutes(fastify: FastifyInstance) {
     try {
       const { id } = request.params as { id: string };
       const user = request.currentUser!;
+      const can = await db.query.cans.findFirst({
+        where: eq(schema.cans.id, id),
+        columns: { id: true, branchId: true },
+      });
+      if (!can) throw new AppError('COLLECTION_NOT_FOUND', 'Kaleng tidak ditemukan', 404);
+      await canService.assertCanAccess(user, can);
+
       const [pending] = await db.query.canVisits.findMany({
         where: and(
           eq(schema.canVisits.canId, id),
