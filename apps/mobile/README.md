@@ -28,7 +28,7 @@ Urutan startup dari [`index.js`](index.js) → [`App.tsx`](App.tsx) → [`AppNav
 3. Jika status fallback adalah `wiped`, sesi dipaksa logout; jika `ephemeral_default`, pengguna diberi peringatan bahwa antrean offline telah dibersihkan.
 4. `useAuthStore.getState().initializeAuth()` dijalankan **sebelum** migrasi dan hidrasi antrean/cache (`offlineQueue.runMigration()`, `useDashboardStore`, `useTasksStore`, `useCollectionsStore`), karena kunci MMKV antrean diberi suffix `user.id`.
 5. `syncService.startNetworkListener()` diaktifkan untuk memantau perubahan koneksi melalui NetInfo.
-6. Setelah autentikasi aktif di [`AppNavigator.tsx`](src/navigation/AppNavigator.tsx), aplikasi menjalankan pengecekan pembaruan (`checkOnLaunch()`), auto-sync saat aplikasi kembali ke *foreground* (`AppState`), serta pendaftaran token push FCM beserta navigasi ketukan notifikasi ke layar `Setoran`.
+6. Setelah autentikasi aktif di [`AppNavigator.tsx`](src/navigation/AppNavigator.tsx), aplikasi menjalankan pengecekan pembaruan (`checkOnLaunch()`), auto-sync saat aplikasi kembali ke _foreground_ (`AppState`), serta pendaftaran token push FCM beserta navigasi ketukan notifikasi ke layar `Setoran`.
 
 ```mermaid
 flowchart LR
@@ -45,17 +45,17 @@ flowchart LR
 
 ## Tech stack
 
-| Bagian | Teknologi |
-| --- | --- |
-| Core | React Native `0.88.0` (Hermes), React `19.3.0`, TypeScript `6.0.3` (`strict`, `noUncheckedIndexedAccess`) |
-| Navigasi & animasi | React Navigation 7 (`native-stack`, `bottom-tabs`), Gesture Handler 3, Reanimated 4 + `react-native-worklets`, Safe Area Context, SVG, Linear Gradient |
-| State management | Zustand 4 (`8` store di [`src/stores/`](src/stores/)) |
-| Penyimpanan & keamanan | `react-native-mmkv` v4 (Nitro Modules), `react-native-keychain` v10 (Android Keystore), `react-native-get-random-values` |
-| Jaringan | `fetch` wrapper kustom ([`api.ts`](src/services/api.ts)), `@react-native-community/netinfo` |
-| Kamera, QR & TTD | `react-native-camera-kit`, modul native Kotlin + Google ML Kit (`barcode-scanning:17.0.2`), `react-native-signature-canvas` + `react-native-webview` |
-| Firebase & update | `@react-native-firebase/{app,crashlytics,messaging}`, `react-native-device-info`, `react-native-blob-util` |
-| Paket bersama | `@lazisnu/shared-types` (`../../packages/shared-types`) |
-| Pengujian & kualitas | Jest 29 (`@react-native/jest-preset`), React Test Renderer, ESLint 8, Prettier 3 |
+| Bagian                 | Teknologi                                                                                                                                              |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Core                   | React Native `0.88.0` (Hermes), React `19.3.0`, TypeScript `6.0.3` (`strict`, `noUncheckedIndexedAccess`)                                              |
+| Navigasi & animasi     | React Navigation 7 (`native-stack`, `bottom-tabs`), Gesture Handler 3, Reanimated 4 + `react-native-worklets`, Safe Area Context, SVG, Linear Gradient |
+| State management       | Zustand 4 (`8` store di [`src/stores/`](src/stores/))                                                                                                  |
+| Penyimpanan & keamanan | `react-native-mmkv` v4 (Nitro Modules), `react-native-keychain` v10 (Android Keystore), `react-native-get-random-values`                               |
+| Jaringan               | `fetch` wrapper kustom ([`api.ts`](src/services/api.ts)), `@react-native-community/netinfo`                                                            |
+| Kamera, QR & TTD       | `react-native-camera-kit`, modul native Kotlin + Google ML Kit (`barcode-scanning:17.0.2`), `react-native-signature-canvas` + `react-native-webview`   |
+| Firebase & update      | `@react-native-firebase/{app,crashlytics,messaging}`, `react-native-device-info`, `react-native-blob-util`                                             |
+| Paket bersama          | `@lazisnu/shared-types` (`../../packages/shared-types`)                                                                                                |
+| Pengujian & kualitas   | Jest 29 (`@react-native/jest-preset`), React Test Renderer, ESLint 8, Prettier 3                                                                       |
 
 ## Struktur direktori
 
@@ -106,13 +106,13 @@ apps/mobile/
 
 Pemetaan tampilan per peran dikendalikan oleh fungsi murni di [`src/roles/roleMap.ts`](src/roles/roleMap.ts) (otorisasi tetap ditegakkan oleh server):
 
-| Peran | Tab bawah (`MainTabs`) | Keterangan |
-| --- | --- | --- |
-| `PETUGAS` (PPK) | `Dashboard`, `Tasks`, `Scan` (FAB), `History`, `Profile` | Alur lengkap penjemputan, scan QR, kunjungan, dan riwayat. |
-| `STAF_PENGUMPULAN` | `Persetujuan`, `Profile` | Persetujuan draft penugasan dan pemantauan. |
-| `STAF_KEUANGAN` | `Laporan`, `Profile` | Kotak masuk setoran, co-sign/TTD, dan unduh BA. |
-| `ADMIN_RANTING` / `ADMIN_KECAMATAN` | `Rekap`, `Profile` | Tampilan rekap wilayah (read-only di mobile). |
-| Peran tidak dikenal | `Profile` | Fallback aman. |
+| Peran                               | Tab bawah (`MainTabs`)                                   | Keterangan                                                 |
+| ----------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------- |
+| `PETUGAS` (PPK)                     | `Dashboard`, `Tasks`, `Scan` (FAB), `History`, `Profile` | Alur lengkap penjemputan, scan QR, kunjungan, dan riwayat. |
+| `STAF_PENGUMPULAN`                  | `Persetujuan`, `Profile`                                 | Persetujuan draft penugasan dan pemantauan.                |
+| `STAF_KEUANGAN`                     | `Laporan`, `Profile`                                     | Kotak masuk setoran, co-sign/TTD, dan unduh BA.            |
+| `ADMIN_RANTING` / `ADMIN_KECAMATAN` | `Rekap`, `Profile`                                       | Tampilan rekap wilayah (read-only di mobile).              |
+| Peran tidak dikenal                 | `Profile`                                                | Fallback aman.                                             |
 
 Layar pada stack autentikasi (`AuthStack`): `Login`, `OTP`.
 Layar pada stack utama (`MainStack`): `Main` (tabs), `Collection`, `TaskDetail`, `RangeStats`, dan `Setoran`.
@@ -125,37 +125,38 @@ Layar pada stack utama (`MainStack`): `Main` (tabs), `Collection`, `TaskDetail`,
   - Saat kunci baru dibuat (`source === 'generated'`), file MMKV versi lama tanpa enkripsi dimigrasi lewat `instance.recrypt(encryptionKey)`.
 - **API client & sesi permanen sliding** ([`api.ts`](src/services/api.ts), [`authSessionPolicy.ts`](src/services/authSessionPolicy.ts)):
   - Timeout default **15 detik** (`DEFAULT_API_TIMEOUT_MS = 15_000`) menggunakan `AbortController`.
-  - Pembaharuan token memakai mekanisme *single-flight* (`isRefreshing`) agar banyak request paralel yang kena `401` tidak memicu refresh ganda.
+  - Pembaharuan token memakai mekanisme _single-flight_ (`isRefreshing`) agar banyak request paralel yang kena `401` tidak memicu refresh ganda.
   - **Tidak pernah logout karena gangguan teknis** (jaringan putus, timeout, error server sementara). Pembersihan sesi lokal hanya dipicu penolakan bisnis eksplisit: `REFRESH_REVOKED`, `ACCOUNT_DISABLED`, atau `OFFICER_DISABLED`.
   - Menyediakan 6 kelompok service: `authService`, `dashboardService`, `tasksService`, `collectionService`, `networkService`, dan `c1Service`.
 - **Biometrik pola GERBANG + GUDANG** ([`biometric.ts`](src/services/biometric.ts)):
   - Service A (`com.lazisnu.biometric.refresh-token`, `BIOMETRY_ANY`) = **gerbang**: hanya memicu `BiometricPrompt` saat pengguna menekan tombol login biometrik atau saat mengaktifkan/mematikan fitur di Profil.
-  - Service B (`com.lazisnu.biometric.refresh-token.silent`, `AFTER_FIRST_UNLOCK`) = **gudang**: selalu diperbarui diam-diam dengan refresh token terbaru setiap kali rotasi terjadi tanpa memunculkan prompt liar di latar belakang (menghindari perilaku jalur *encrypt* pada `react-native-keychain` v10 Android).
+  - Service B (`com.lazisnu.biometric.refresh-token.silent`, `AFTER_FIRST_UNLOCK`) = **gudang**: selalu diperbarui diam-diam dengan refresh token terbaru setiap kali rotasi terjadi tanpa memunculkan prompt liar di latar belakang (menghindari perilaku jalur _encrypt_ pada `react-native-keychain` v10 Android).
 
 ## Arsitektur offline dan sinkronisasi
 
 Seluruh antrean offline tersimpan di MMKV `@lazisnu/offline-queue` dengan isolasi per akun (`_${user.id}`):
 
-| Antrean | File | Isi & cara kirim |
-| --- | --- | --- |
-| Penjemputan (`collection_queue`) | [`queue.ts`](src/services/offline/queue.ts) | Pencatatan penjemputan / kunjungan `ISI` (skema v6, `offline_id` acak kriptografis). Dikirim secara *batch* ke backend. |
+| Antrean                               | File                                                    | Isi & cara kirim                                                                                                                                                                      |
+| ------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Penjemputan (`collection_queue`)      | [`queue.ts`](src/services/offline/queue.ts)             | Pencatatan penjemputan / kunjungan `ISI` (skema v6, `offline_id` acak kriptografis). Dikirim secara _batch_ ke backend.                                                               |
 | Aksi non-penjemputan (`action_queue`) | [`actionQueue.ts`](src/services/offline/actionQueue.ts) | Aksi `SKIP` (**Tidak Dijemput**) dan `VISIT` (kunjungan `NON_AKTIF`). Direplay satu per satu ke endpoint masing-masing (`POST /assignments/:id/skip` dan `POST /cans/:canId/visits`). |
-| Koreksi (`correction_queue`) | [`corrections.ts`](src/services/offline/corrections.ts) | Niat koreksi nominal/riwayat yang sudah tersinkron (`target_kind`: `'collection'` atau `'visit'`), membawa `correction_id` stabil agar aman dikirim ulang. |
+| Koreksi (`correction_queue`)          | [`corrections.ts`](src/services/offline/corrections.ts) | Niat koreksi nominal/riwayat yang sudah tersinkron (`target_kind`: `'collection'` atau `'visit'`), membawa `correction_id` stabil agar aman dikirim ulang.                            |
 
 Mekanisme di [`sync.ts`](src/services/offline/sync.ts):
+
 - Lock tingkat modul `syncInProgress` mencegah dua proses `autoSync()` berjalan bersamaan.
-- Batas percobaan ulang persisten **`MAX_RETRIES = 3`** (*poison-pill quarantine*). Item yang melampaui batas atau mendapat kode penolakan bisnis permanen (mis. `NOT_LATEST`, `CONFLICT`, `VALIDATION_ERROR`, `ASSIGNMENT_INVALID`, `CORRECTION_WINDOW_EXPIRED`) dipindahkan ke antrean gagal permanen agar ditindaklanjuti pengguna lewat modal/sheet `SyncIssuesSheet`.
-- Pemicu sinkronisasi: listener NetInfo saat online kembali, transisi `AppState` ke *foreground*, serta setelah pencatatan baru.
+- Batas percobaan ulang persisten **`MAX_RETRIES = 3`** (_poison-pill quarantine_). Item yang melampaui batas atau mendapat kode penolakan bisnis permanen (mis. `NOT_LATEST`, `CONFLICT`, `VALIDATION_ERROR`, `ASSIGNMENT_INVALID`, `CORRECTION_WINDOW_EXPIRED`) dipindahkan ke antrean gagal permanen agar ditindaklanjuti pengguna lewat modal/sheet `SyncIssuesSheet`.
+- Pemicu sinkronisasi: listener NetInfo saat online kembali, transisi `AppState` ke _foreground_, serta setelah pencatatan baru.
 
 ## Fitur native dan integrasi
 
 - **Scan QR kamera & galeri**: kamera real-time memakai `react-native-camera-kit`, sementara pemilihan gambar QR dari galeri menggunakan modul native Kotlin kustom [`QrImageScannerModule.kt`](android/app/src/main/java/com/lazisnucollectorapp/qr/QrImageScannerModule.kt) berbasis **Google ML Kit Barcode Scanning** (`17.0.2`), diakses lewat [`qrImageScanner.ts`](src/services/qrImageScanner.ts).
 - **Tanda tangan digital**: komponen [`SignaturePad.tsx`](src/components/SignaturePad.tsx) dengan `react-native-signature-canvas` dan `react-native-webview` untuk alur co-sign setoran PPK/Keuangan.
-- **Push notification (FCM) & Crashlytics**: keduanya ([`pushNotifications.ts`](src/services/push/pushNotifications.ts), [`crashlytics.ts`](src/config/crashlytics.ts)) hanya memuat modul Firebase secara *lazy* bila app `[DEFAULT]` tersedia, sehingga aman pada build tanpa konfigurasi Firebase. Di Android 13+ (API 33+), izin runtime `POST_NOTIFICATIONS` diminta eksplisit. Pengiriman Crashlytics dimatikan saat `__DEV__`.
+- **Push notification (FCM) & Crashlytics**: keduanya ([`pushNotifications.ts`](src/services/push/pushNotifications.ts), [`crashlytics.ts`](src/config/crashlytics.ts)) hanya memuat modul Firebase secara _lazy_ bila app `[DEFAULT]` tersedia, sehingga aman pada build tanpa konfigurasi Firebase. Di Android 13+ (API 33+), izin runtime `POST_NOTIFICATIONS` diminta eksplisit. Pengiriman Crashlytics dimatikan saat `__DEV__`.
 - **In-app update Tingkat 1** ([`src/services/updates/`](src/services/updates/)):
   - Memanggil endpoint publik `GET /v1/mobile/version` dengan `fetch` mentah (timeout 5 detik, tanpa interceptor auth).
   - Memilih URL APK sesuai ABI perangkat (`arm64-v8a` atau `armeabi-v7a`, fallback ke `apk_url`) lewat [`abi.ts`](src/services/updates/abi.ts). Sejak v1.2.0 rilis hanya membangun 2 APK per-ABI (tanpa universal).
-  - Mendukung *force update* (`minimum_version_code`) tanpa tombol "Nanti". Sejak v1.2.0, tombol "Nanti" hanya menunda untuk sesi berjalan (*in-memory*).
+  - Mendukung _force update_ (`minimum_version_code`) tanpa tombol "Nanti". Sejak v1.2.0, tombol "Nanti" hanya menunda untuk sesi berjalan (_in-memory_).
   - Unduhan APK memakai `react-native-blob-util` dengan izin `REQUEST_INSTALL_PACKAGES`.
 
 Permission Android di [`AndroidManifest.xml`](android/app/src/main/AndroidManifest.xml): `INTERNET`, `CAMERA`, `VIBRATE`, `POST_NOTIFICATIONS`, dan `REQUEST_INSTALL_PACKAGES`.
@@ -212,18 +213,18 @@ Untuk backend lokal dari emulator AVD, set `API_URL=http://10.0.2.2:3001` saat m
 
 Semua skrip dijalankan dari root dengan `pnpm --filter lazisnu-collector-app <skrip>` (atau dari folder `apps/mobile`):
 
-| Skrip | Fungsi |
-| --- | --- |
-| `start` | Menjalankan Metro bundler dengan `--reset-cache`. |
-| `start:staging` | Menjalankan [`scripts/start-staging.mjs`](scripts/start-staging.mjs) dengan `API_URL=https://staging-api.lazisnu.site`. |
-| `android` / `ios` | Menjalankan `react-native run-android` / `run-ios`. |
-| `build:debug` / `build:android` | Perakitan APK mode debug / release. |
-| `test` / `test:watch` | Menjalankan Jest (50 file test di `__tests__/` dan `src/`). |
-| `test:coverage` | Menjalankan Jest dengan coverage report (`statements ≥ 50%`, `branches ≥ 35%`, `functions ≥ 45%`, `lines ≥ 50%`). |
-| `lint` | ESLint (`eslint .`). |
-| `format` / `format:check` | Prettier (`--write` / `--check`). |
-| `typecheck` | Pengecekan tipe TypeScript (`tsc --noEmit`). |
-| `generate:icon` / `preview:icon` / `verify:icon` | Utilitas pembuatan, pratinjau, dan verifikasi ikon aplikasi. |
+| Skrip                                            | Fungsi                                                                                                                  |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `start`                                          | Menjalankan Metro bundler dengan `--reset-cache`.                                                                       |
+| `start:staging`                                  | Menjalankan [`scripts/start-staging.mjs`](scripts/start-staging.mjs) dengan `API_URL=https://staging-api.lazisnu.site`. |
+| `android` / `ios`                                | Menjalankan `react-native run-android` / `run-ios`.                                                                     |
+| `build:debug` / `build:android`                  | Perakitan APK mode debug / release.                                                                                     |
+| `test` / `test:watch`                            | Menjalankan Jest (50 file test di `__tests__/` dan `src/`).                                                             |
+| `test:coverage`                                  | Menjalankan Jest dengan coverage report (`statements ≥ 50%`, `branches ≥ 35%`, `functions ≥ 45%`, `lines ≥ 50%`).       |
+| `lint`                                           | ESLint (`eslint .`).                                                                                                    |
+| `format` / `format:check`                        | Prettier (`--write` / `--check`).                                                                                       |
+| `typecheck`                                      | Pengecekan tipe TypeScript (`tsc --noEmit`).                                                                            |
+| `generate:icon` / `preview:icon` / `verify:icon` | Utilitas pembuatan, pratinjau, dan verifikasi ikon aplikasi.                                                            |
 
 ## Build APK, CI, dan rilis
 
@@ -235,7 +236,7 @@ Semua skrip dijalankan dari root dengan `pnpm --filter lazisnu-collector-app <sk
 - **Rilis produksi ([`.github/workflows/release.yml`](../../.github/workflows/release.yml))**:
   - Dipicu oleh push tag `v*` (dibuat dengan [`scripts/release-bump.mjs`](../../scripts/release-bump.mjs) `--publish`) atau `workflow_dispatch` (mendukung `dry_run`).
   - Memvalidasi kecocokan tag dengan `versionName` di `android/app/build.gradle`.
-  - Membangun matriks 2 APK bertanda tangan produksi secara paralel (`arm64-v8a` dan `armeabi-v7a`), memvalidasi artefak (tepat 1 APK, ABI eksak, ukuran), mengunggah keduanya ke Cloudflare R2, memverifikasi URL publik, lalu men-dispatch `ci.yml` secara *fail-closed*.
+  - Membangun matriks 2 APK bertanda tangan produksi secara paralel (`arm64-v8a` dan `armeabi-v7a`), memvalidasi artefak (tepat 1 APK, ABI eksak, ukuran), mengunggah keduanya ke Cloudflare R2, memverifikasi URL publik, lalu men-dispatch `ci.yml` secara _fail-closed_.
 
 ## Dokumentasi terkait
 
