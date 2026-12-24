@@ -1,6 +1,8 @@
 import React from 'react';
 import renderer, {act} from 'react-test-renderer';
 import {DraftDetailSheet} from '../DraftDetailSheet';
+import type {DraftDetailSheetProps} from '../DraftDetailSheet';
+import type {DraftDetailDto} from '../../services/api';
 
 function pressableWithLabel(tree: renderer.ReactTestRenderer, label: string) {
   const node = tree.root.findAllByType(require('react-native').TouchableOpacity).find(t => {
@@ -10,10 +12,16 @@ function pressableWithLabel(tree: renderer.ReactTestRenderer, label: string) {
   return node;
 }
 
-const detail = {
+const detail: DraftDetailDto = {
   id: 'd1',
   period: '2026-09',
+  period_year: 2026,
+  period_month: 9,
+  branch_id: 'b1',
   status: 'DRAFT',
+  prepared_at: '',
+  approved_at: null,
+  approved_by_role: null,
   items: [
     {
       id: 'i1',
@@ -33,9 +41,9 @@ const detail = {
     },
   ],
   candidates: [{id: 'offR2', name: 'Petugas T3 R2'}],
-} as any;
+};
 
-const baseProps = {
+const baseProps: DraftDetailSheetProps = {
   visible: true,
   loading: false,
   busy: false,
@@ -43,10 +51,10 @@ const baseProps = {
   error: null,
   editable: true,
   onClose: jest.fn(),
-  onReplace: jest.fn().mockResolvedValue(undefined),
-  onDelete: jest.fn().mockResolvedValue(undefined),
-  onApprove: jest.fn().mockResolvedValue(undefined),
-} as any;
+  onReplace: jest.fn(),
+  onDelete: jest.fn(),
+  onApprove: jest.fn(),
+};
 
 describe('DraftDetailSheet — rincian draft Staf Pengumpulan', () => {
   let tree: renderer.ReactTestRenderer | undefined;
@@ -59,7 +67,7 @@ describe('DraftDetailSheet — rincian draft Staf Pengumpulan', () => {
     jest.clearAllMocks();
   });
 
-  const renderSheet = (props: any = baseProps) => {
+  const renderSheet = (props: DraftDetailSheetProps = baseProps) => {
     let t!: renderer.ReactTestRenderer;
     act(() => {
       t = renderer.create(<DraftDetailSheet {...props} />);
@@ -118,7 +126,7 @@ describe('DraftDetailSheet — rincian draft Staf Pengumpulan', () => {
   });
 
   it('mode baca-saja (SK/APPROVED): tanpa aksi ganti/hapus/setujui', () => {
-    const readOnlyDetail = {...detail, status: 'APPROVED'};
+    const readOnlyDetail: DraftDetailDto = {...detail, status: 'APPROVED'};
     const t = renderSheet({...baseProps, detail: readOnlyDetail, editable: false});
     expect(pressableWithLabel(t, 'Ganti petugas')).toBeUndefined();
     expect(pressableWithLabel(t, 'Keluarkan dari draft')).toBeUndefined();
