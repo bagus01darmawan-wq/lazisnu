@@ -1044,6 +1044,34 @@ export interface StafSummaryDto {
   tugas_active: number;
 }
 
+export interface DraftCandidateDto {
+  id: string;
+  name: string;
+}
+
+export interface DraftItemDto {
+  id: string;
+  can_id: string;
+  qr_code: string | null;
+  owner_name: string;
+  officer_id: string;
+  officer_name: string;
+}
+
+export interface DraftDetailDto {
+  id: string;
+  period: string;
+  period_year: number;
+  period_month: number;
+  branch_id: string;
+  status: 'DRAFT' | 'APPROVED' | string;
+  prepared_at: string;
+  approved_at: string | null;
+  approved_by_role: string | null;
+  items: DraftItemDto[];
+  candidates: DraftCandidateDto[];
+}
+
 export interface KeuanganInboxItemDto {
   /** BA PPK menunggu counter-sign Bendahara Ranting. */
   kind: 'ppk';
@@ -1197,6 +1225,18 @@ export const c1Service = {
       method: 'POST',
       body: JSON.stringify({}),
     });
+  },
+  getDraftDetail: async (id: string): Promise<ApiResponse<DraftDetailDto>> => {
+    return apiRequest<DraftDetailDto>(`/admin/period-drafts/${id}`);
+  },
+  updateDraftItem: async (itemId: string, officerId: string): Promise<ApiResponse<unknown>> => {
+    return apiRequest(`/admin/period-drafts/items/${itemId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({officer_id: officerId}),
+    });
+  },
+  deleteDraftItem: async (itemId: string): Promise<ApiResponse<unknown>> => {
+    return apiRequest(`/admin/period-drafts/items/${itemId}`, {method: 'DELETE'});
   },
   getStafSummary: async (year?: number, month?: number): Promise<ApiResponse<StafSummaryDto>> => {
     return apiRequest<StafSummaryDto>(`/mobile/staf/ringkasan${periodQuery(year, month)}`);

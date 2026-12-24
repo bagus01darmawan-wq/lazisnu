@@ -272,10 +272,33 @@ describe('C1-T3 generate approve (DB)', () => {
     });
   });
 
+  test('kunci status: draft APPROVED tidak bisa diedit/dihapus itemnya', async () => {
+    // rDraftId disetujui pada tes "Staf setujui draft R"; item draft tetap ada.
+    const rows = await db
+      .select({ id: schema.periodDraftItems.id })
+      .from(schema.periodDraftItems)
+      .where(eq(schema.periodDraftItems.draftId, rDraftId))
+      .limit(1);
+    expect(rows[0]?.id).toBeTruthy();
+    const approvedItemId = rows[0]!.id;
+
+    await expect(updateDraftItem(stafR, approvedItemId, { officerId: offA })).rejects.toMatchObject({
+      code: ErrorCode.VALIDATION_ERROR,
+    });
+    await expect(deleteDraftItem(stafR, approvedItemId)).rejects.toMatchObject({
+      code: ErrorCode.VALIDATION_ERROR,
+    });
+  });
+
   test('edit draft R2: ganti petugas + tolak lintas-ranting + tolak Keuangan + hapus', async () => {
     const detail = await getDraftDetail(stafR2, r2DraftId);
     expect(detail.items).toHaveLength(1);
     const itemId = detail.items[0].id;
+
+    // Batch 4: rincian draft memuat kandidat petugas pengganti aktif se-ranting.
+    // R2 hanya punya satu petugas (offR2); petugas ranting lain (offA) tak boleh muncul.
+    expect(detail.candidates).toEqual([{ id: offR2, name: 'Petugas T3 R2' }]);
+    expect(detail.candidates.some((c) => c.id === offA)).toBe(false);
 
     const edited = await updateDraftItem(stafR2, itemId, { officerId: offR2 });
     expect(edited.officerId).toBe(offR2);
@@ -283,6 +306,16 @@ describe('C1-T3 generate approve (DB)', () => {
     await expect(updateDraftItem(stafR2, itemId, { officerId: offA })).rejects.toMatchObject({
       code: ErrorCode.VALIDATION_ERROR,
     });
+
+    // Petugas pengganti yang dinonaktifkan juga ditolak (bukan hanya beda ranting).
+    await db.update(schema.officers).set({ isActive: false }).where(eq(schema.officers.id, offR2));
+    try {
+      await expect(updateDraftItem(stafR2, itemId, { officerId: offR2 })).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_ERROR,
+      });
+    } finally {
+      await db.update(schema.officers).set({ isActive: true }).where(eq(schema.officers.id, offR2));
+    }
 
     // Keuangan se-scope pun tidak boleh mengedit (hanya menyetujui eskalasi).
     await expect(updateDraftItem(keuR2, itemId, { officerId: offR2 })).rejects.toMatchObject({

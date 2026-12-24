@@ -497,6 +497,20 @@ export async function getDraftDetail(actor: DraftActor, draftId: string) {
     officerId: it.officerId,
     officerName: it.officer?.fullName ?? '',
   }));
+
+  // Kandidat petugas pengganti: aktif satu ranting/program dengan draft,
+  // mengikuti kriteria validasi updateDraftItem. Endpoint officers penuh
+  // khusus admin; di sini hanya id+nama untuk pemilih di layar Staf.
+  const candidateRows = await db.query.officers.findMany({
+    where: and(
+      eq(schema.officers.branchId, draft.branchId),
+      eq(schema.officers.isActive, true),
+    ),
+    columns: { id: true, fullName: true },
+    orderBy: (officers, { asc }) => [asc(officers.fullName)],
+  });
+  const candidates = candidateRows.map((o) => ({ id: o.id, name: o.fullName }));
+
   return {
     id: draft.id,
     period: periodKey(draft.periodYear, draft.periodMonth),
@@ -508,6 +522,7 @@ export async function getDraftDetail(actor: DraftActor, draftId: string) {
     approvedAt: draft.approvedAt,
     approvedByRole: draft.approvedByRole,
     items: detailItems,
+    candidates,
   };
 }
 
