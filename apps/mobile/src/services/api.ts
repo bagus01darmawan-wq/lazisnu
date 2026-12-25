@@ -1260,9 +1260,10 @@ export const c1Service = {
     return apiRequest(`/mobile/keuangan/history${periodQuery(year, month)}`);
   },
   /**
-   * Daftar setoran ranting dalam cakupan akun (halaman Profil → Berita Acara).
-   * Gerbang server `rantingOnly` = ADMIN_RANTING (rantingnya) / ADMIN_KECAMATAN
-   * (sedistrik). Side effect yang disengaja server: daftar ini juga menyegarkan
+   * Daftar setoran ranting dalam cakupan akun (Profil → Berita Acara; juga
+   * dipakai bagian BA ranting Staf Keuangan). Gerbang baca `baReadRoles` =
+   * ADMIN_RANTING / ADMIN_KECAMATAN / STAF_KEUANGAN; SK ranting hanya melihat
+   * rantingnya. Side effect yang disengaja server: daftar ini juga menyegarkan
    * angka cache baris ranting.
    */
   getBranchSubmissions: async (

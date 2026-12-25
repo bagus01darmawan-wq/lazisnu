@@ -8,10 +8,15 @@ const TAG = randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
 const ids = {
   district: randomUUID(),
   branch: randomUUID(),
+  branch2: randomUUID(),
   user: randomUUID(),
+  userSk: randomUUID(),
+  userSk2: randomUUID(),
 };
 const updatedAt = new Date('2026-10-20T00:00:00.000Z');
 let token = '';
+let skToken = '';
+let sk2Token = '';
 let existingSubmissionId = '';
 
 describe('GET /v1/admin/branch-submissions is read-only', () => {
@@ -23,22 +28,52 @@ describe('GET /v1/admin/branch-submissions is read-only', () => {
       name: 'Kecamatan Branch Submission Read',
       regionCode: '35',
     });
-    await db.insert(schema.branches).values({
-      id: ids.branch,
-      districtId: ids.district,
-      code: `BSB${TAG}`,
-      name: 'Ranting Branch Submission Read',
-    });
-    await db.insert(schema.users).values({
-      id: ids.user,
-      email: `branch-submission-read-${TAG}@example.test`,
-      passwordHash: 'x',
-      fullName: 'Admin Ranting Read Test',
-      phone: `62855${TAG}`,
-      role: 'ADMIN_RANTING',
-      districtId: ids.district,
-      branchId: ids.branch,
-    });
+    await db.insert(schema.branches).values([
+      {
+        id: ids.branch,
+        districtId: ids.district,
+        code: `BSB${TAG}`,
+        name: 'Ranting Branch Submission Read',
+      },
+      {
+        id: ids.branch2,
+        districtId: ids.district,
+        code: `BSB2${TAG}`,
+        name: 'Ranting Lain Branch Submission Read',
+      },
+    ]);
+    await db.insert(schema.users).values([
+      {
+        id: ids.user,
+        email: `branch-submission-read-${TAG}@example.test`,
+        passwordHash: 'x',
+        fullName: 'Admin Ranting Read Test',
+        phone: `62855${TAG}`,
+        role: 'ADMIN_RANTING',
+        districtId: ids.district,
+        branchId: ids.branch,
+      },
+      {
+        id: ids.userSk,
+        email: `branch-submission-sk-${TAG}@example.test`,
+        passwordHash: 'x',
+        fullName: 'Staf Keuangan Ranting Satu',
+        phone: `62856${TAG}`,
+        role: 'STAF_KEUANGAN',
+        districtId: ids.district,
+        branchId: ids.branch,
+      },
+      {
+        id: ids.userSk2,
+        email: `branch-submission-sk2-${TAG}@example.test`,
+        passwordHash: 'x',
+        fullName: 'Staf Keuangan Ranting Dua',
+        phone: `62857${TAG}`,
+        role: 'STAF_KEUANGAN',
+        districtId: ids.district,
+        branchId: ids.branch2,
+      },
+    ]);
     const [submission] = await db.insert(schema.branchSubmissions).values({
       branchId: ids.branch,
       districtId: ids.district,
@@ -56,12 +91,27 @@ describe('GET /v1/admin/branch-submissions is read-only', () => {
       branchId: ids.branch,
       districtId: ids.district,
     });
+    skToken = app.jwt.sign({
+      userId: ids.userSk,
+      role: 'STAF_KEUANGAN',
+      branchId: ids.branch,
+      districtId: ids.district,
+    });
+    sk2Token = app.jwt.sign({
+      userId: ids.userSk2,
+      role: 'STAF_KEUANGAN',
+      branchId: ids.branch2,
+      districtId: ids.district,
+    });
   });
 
   afterAll(async () => {
     await db.delete(schema.branchSubmissions).where(eq(schema.branchSubmissions.branchId, ids.branch));
     await db.delete(schema.users).where(eq(schema.users.id, ids.user));
+    await db.delete(schema.users).where(eq(schema.users.id, ids.userSk));
+    await db.delete(schema.users).where(eq(schema.users.id, ids.userSk2));
     await db.delete(schema.branches).where(eq(schema.branches.id, ids.branch));
+    await db.delete(schema.branches).where(eq(schema.branches.id, ids.branch2));
     await db.delete(schema.districts).where(eq(schema.districts.id, ids.district));
     await closeApp();
   });
@@ -109,5 +159,27 @@ describe('GET /v1/admin/branch-submissions is read-only', () => {
     });
     expect(row?.totalAmount).toBe(123n);
     expect(row?.updatedAt).toEqual(updatedAt);
+  });
+
+  it('SK ranting boleh membaca daftar BA rantingnya (200)', async () => {
+    const app = await getApp();
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/admin/branch-submissions?year=2026&month=10',
+      headers: { authorization: `Bearer ${skToken}` },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data).toMatchObject([{ id: existingSubmissionId }]);
+  });
+
+  it('SK ranting lain tidak melihat BA ranting ini (daftar kosong, bukan bocor lintas ranting)', async () => {
+    const app = await getApp();
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/admin/branch-submissions?year=2026&month=10',
+      headers: { authorization: `Bearer ${sk2Token}` },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data).toEqual([]);
   });
 });

@@ -14,21 +14,29 @@ export type DraftDetailSheetProps = {
   detail: DraftDetailDto | null;
   error?: string | null;
   /**
-   * Mode Staf Pengumpulan: boleh ganti petugas, keluarkan item, dan setujui.
-   * Batch 5 (Staf Keuangan) memakai sheet ini dalam mode baca-saja, jadi default true.
+   * Mode Staf Pengumpulan (SP): boleh ganti petugas, keluarkan item, dan setujui.
+   * Default true agar layar SP (PersetujuanScreen) tidak berubah.
    */
   editable?: boolean;
+  /**
+   * Mode Staf Keuangan (SK): item draft dibaca-saja (tanpa ganti/hapus),
+   * tetapi SK tetap boleh menyetujui draft. Dipakai KeuanganScreen (Batch 5).
+   */
+  approveOnly?: boolean;
   onClose: () => void;
-  onReplace: (itemId: string, officerId: string) => void | Promise<void>;
-  onDelete: (itemId: string) => void | Promise<void>;
+  /** Hanya dipakai pada mode SP (editable). */
+  onReplace?: (itemId: string, officerId: string) => void | Promise<void>;
+  /** Hanya dipakai pada mode SP (editable). */
+  onDelete?: (itemId: string) => void | Promise<void>;
   onApprove: () => void | Promise<void>;
 };
 
 /**
- * Lembar rincian draft untuk Staf Pengumpulan (mobile acuan).
- * Menampilkan item kaleng -> petugas, kandidat pengganti, dan aksi koreksi
- * (ganti/keluarkan) plus persetujuan dengan konfirmasi. Tanpa tombol tolak:
- * jalur koreksi resmi adalah ganti/hapus item, sesuai keputusan pemilik.
+ * Lembar rincian draft untuk mobile acuan.
+ * Menampilkan item kaleng -> petugas dan aksi sesuai peran:
+ * - SP: kandidat pengganti, hapus item, dan persetujuan (semua dengan konfirmasi).
+ * - SK: rincian dibaca-saja, tanpa edit/hapus, tetapi tetap ada tombol setujui.
+ * Tanpa tombol tolak: jalur koreksi resmi adalah ganti/hapus item (SP).
  */
 export const DraftDetailSheet: React.FC<DraftDetailSheetProps> = ({
   visible,
@@ -37,6 +45,7 @@ export const DraftDetailSheet: React.FC<DraftDetailSheetProps> = ({
   detail,
   error,
   editable = true,
+  approveOnly = false,
   onClose,
   onReplace,
   onDelete,
@@ -57,7 +66,10 @@ export const DraftDetailSheet: React.FC<DraftDetailSheetProps> = ({
   const items = detail?.items ?? [];
   const candidates = detail?.candidates ?? [];
   const isDraft = detail?.status === 'DRAFT';
-  const canEdit = editable && isDraft;
+  // Ganti/hapus item hanya SP dan hanya selama draft belum disetujui.
+  const canManageItems = editable && isDraft;
+  // Approve boleh SP maupun SK (approveOnly), selama draft masih DRAFT.
+  const canApprove = isDraft && (editable || approveOnly);
 
   const openPanel = (next: Panel, itemId?: string) => {
     setActiveItemId(itemId ?? null);
@@ -72,13 +84,13 @@ export const DraftDetailSheet: React.FC<DraftDetailSheetProps> = ({
 
   const confirmReplace = () => {
     if (activeItemId && officerId) {
-      void onReplace(activeItemId, officerId);
+      void onReplace?.(activeItemId, officerId);
       resetPanel();
     }
   };
   const confirmDelete = () => {
     if (activeItemId) {
-      void onDelete(activeItemId);
+      void onDelete?.(activeItemId);
       resetPanel();
     }
   };
@@ -131,7 +143,7 @@ export const DraftDetailSheet: React.FC<DraftDetailSheetProps> = ({
                     </Text>
                     {item.qr_code ? <Text style={styles.qr}>{item.qr_code}</Text> : null}
 
-                    {canEdit && panel === 'idle' ? (
+                    {canManageItems && panel === 'idle' ? (
                       <View style={styles.itemActions}>
                         <AppButton
                           label="Ganti petugas"
@@ -153,7 +165,7 @@ export const DraftDetailSheet: React.FC<DraftDetailSheetProps> = ({
                 ))
               : null}
 
-            {!loading && canEdit && panel === 'replace' && activeItemId ? (
+            {!loading && canManageItems && panel === 'replace' && activeItemId ? (
               <View style={styles.panel}>
                 <Text style={styles.panelTitle}>Pilih petugas pengganti</Text>
                 {candidates.length === 0 ? (
@@ -176,7 +188,7 @@ export const DraftDetailSheet: React.FC<DraftDetailSheetProps> = ({
               </View>
             ) : null}
 
-            {!loading && canEdit && panel === 'delete' && activeItemId ? (
+            {!loading && canManageItems && panel === 'delete' && activeItemId ? (
               <View style={styles.panel}>
                 <Text style={styles.panelTitle}>Keluarkan kaleng ini dari draft?</Text>
                 <Text style={styles.stateText}>
@@ -194,7 +206,7 @@ export const DraftDetailSheet: React.FC<DraftDetailSheetProps> = ({
               </View>
             ) : null}
 
-            {!loading && canEdit && panel === 'approve' ? (
+            {!loading && canApprove && panel === 'approve' ? (
               <View style={styles.panel}>
                 <Text style={styles.panelTitle}>Setujui draf ini?</Text>
                 <Text style={styles.stateText}>
@@ -212,7 +224,7 @@ export const DraftDetailSheet: React.FC<DraftDetailSheetProps> = ({
             ) : null}
           </ScrollView>
 
-          {!loading && canEdit && panel === 'idle' ? (
+          {!loading && canApprove && panel === 'idle' ? (
             <AppButton
               label="Setujui draf"
               fullWidth

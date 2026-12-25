@@ -134,4 +134,27 @@ describe('DraftDetailSheet — rincian draft Staf Pengumpulan', () => {
     expect(baseProps.onDelete).not.toHaveBeenCalled();
     expect(baseProps.onApprove).not.toHaveBeenCalled();
   });
+
+  it('varian SK: item baca-saja tanpa ganti/hapus, tetapi tetap ada Setujui', () => {
+    const skProps: DraftDetailSheetProps = {
+      ...baseProps,
+      editable: false,
+      approveOnly: true,
+      detail: {...detail, status: 'DRAFT'},
+    };
+    const t = renderSheet(skProps);
+    expect(pressableWithLabel(t, 'Ganti petugas')).toBeUndefined();
+    expect(pressableWithLabel(t, 'Keluarkan dari draft')).toBeUndefined();
+    const setujui = pressableWithLabel(t, 'Setujui draf');
+    expect(setujui).toBeDefined();
+    act(() => {
+      setujui?.props?.onPress?.();
+    });
+    act(() => {
+      pressableWithLabel(t, 'Ya, setujui')?.props?.onPress?.();
+    });
+    expect(baseProps.onApprove).toHaveBeenCalledTimes(1);
+    expect(baseProps.onReplace).not.toHaveBeenCalled();
+    expect(baseProps.onDelete).not.toHaveBeenCalled();
+  });
 });

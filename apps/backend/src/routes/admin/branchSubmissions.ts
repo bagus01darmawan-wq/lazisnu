@@ -52,7 +52,7 @@ function sendAppError(reply: FastifyReply, error: unknown, logger?: { error: (e:
 
 export async function branchSubmissionsRoutes(fastify: FastifyInstance) {
   // GET /v1/admin/branch-submissions?year=&month= returns existing reports only.
-  fastify.get('/branch-submissions', rantingOnly, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/branch-submissions', baReadRoles, async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const user = request.currentUser!;
       const query = request.query as { year?: string; month?: string };
@@ -71,13 +71,16 @@ export async function branchSubmissionsRoutes(fastify: FastifyInstance) {
         ? z.coerce.number().int().min(1).max(12).parse(query.month)
         : defaultPeriod!.month;
 
-      // Daftar branch dalam scope: ranting → miliknya; kecamatan → sedistrik.
+      // Daftar branch dalam scope: ranting → miliknya; kecamatan → sedistrik;
+      // staf keuangan ranting → rantingnya (baca laporan BA; isi/PDF via baReadRoles).
       let branchIds: string[];
       if (user.role === 'ADMIN_RANTING' && user.branchId) {
         branchIds = [user.branchId];
       } else if (user.role === 'ADMIN_KECAMATAN' && user.districtId) {
         const rows = await db.select({ id: schema.branches.id }).from(schema.branches).where(eq(schema.branches.districtId, user.districtId));
         branchIds = rows.map((r) => r.id);
+      } else if (user.role === 'STAF_KEUANGAN' && user.branchId) {
+        branchIds = [user.branchId];
       } else {
         return sendError(reply, 403, 'FORBIDDEN', 'Tidak punya akses');
       }

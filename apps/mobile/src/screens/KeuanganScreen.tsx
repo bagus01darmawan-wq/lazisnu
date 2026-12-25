@@ -11,8 +11,11 @@ import {
 import {
   c1Service,
   type BaTextDto,
+  type BranchSubmissionRowDto,
+  type DraftDetailDto,
   type KeuanganHistoryItemDto,
   type KeuanganInboxItemDto,
+  type PeriodDraftDto,
 } from '../services/api';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import {AppCard} from '../components/ui/AppCard';
@@ -21,6 +24,7 @@ import {AppPressable} from '../components/ui/AppPressable';
 import {StatusBadge} from '../components/ui/StatusBadge';
 import {SignSheet} from '../components/SignSheet';
 import {BaPreviewSheet} from '../components/BaPreviewSheet';
+import {DraftDetailSheet} from '../components/DraftDetailSheet';
 import {formatCurrency, formatPeriod, getInitials} from '../utils/format';
 import {Colors, ComponentSizes, Radius, Spacing, Typography} from '../theme';
 import {getErrorMessage} from '../utils/error';
@@ -144,6 +148,96 @@ export const KeuanganScreen: React.FC = () => {
       setIsLoading(false);
     }
   }, [displayYear, displayMonth]);
+
+  // Batch 5 — draft menunggu untuk Staf Keuangan (approve saja; item dibaca-saja).
+  const [drafts, setDrafts] = useState<PeriodDraftDto[]>([]);
+  const [draftDetail, setDraftDetail] = useState<DraftDetailDto | null>(null);
+  const [draftSheetVisible, setDraftSheetVisible] = useState(false);
+  const [draftLoading, setDraftLoading] = useState(false);
+  const [draftBusy, setDraftBusy] = useState(false);
+  const [draftError, setDraftError] = useState<string | null>(null);
+  // BA ranting (branchSubmissions) baca-saja.
+  const [branchRows, setBranchRows] = useState<BranchSubmissionRowDto[]>([]);
+  const [branchLoading, setBranchLoading] = useState(false);
+
+  const loadDrafts = useCallback(async () => {
+    try {
+      const res = await c1Service.getDrafts(displayYear, displayMonth);
+      if (res.success && res.data) {
+        setDrafts(res.data.filter(d => d.status !== 'APPROVED'));
+      }
+    } catch {
+      // Ringkasan inbox BA PPK tetap utama; draft gagal dimuat tidak memblokir layar.
+    }
+  }, [displayYear, displayMonth]);
+
+  const loadBranchBa = useCallback(async () => {
+    setBranchLoading(true);
+    try {
+      const res = await c1Service.getBranchSubmissions(displayYear, displayMonth);
+      if (res.success && res.data) setBranchRows(res.data);
+    } catch {
+      // SK tingkat MWC tanpa scope ranting: daftar BA ranting tidak tersedia (scope MWC ditunda).
+    } finally {
+      setBranchLoading(false);
+    }
+  }, [displayYear, displayMonth]);
+
+  useEffect(() => {
+    loadDrafts();
+  }, [loadDrafts]);
+
+  useEffect(() => {
+    loadBranchBa();
+  }, [loadBranchBa]);
+
+  const openDraft = async (id: string) => {
+    setDraftSheetVisible(true);
+    setDraftDetail(null);
+    setDraftError(null);
+    setDraftLoading(true);
+    try {
+      const res = await c1Service.getDraftDetail(id);
+      if (!res.success || !res.data)
+        throw new Error(res.error?.message || 'Gagal memuat rincian draft');
+      setDraftDetail(res.data);
+    } catch (e: unknown) {
+      setDraftError(getErrorMessage(e, 'Gagal memuat rincian draft'));
+    } finally {
+      setDraftLoading(false);
+    }
+  };
+
+  const closeDraft = () => {
+    setDraftSheetVisible(false);
+    setDraftDetail(null);
+    setDraftError(null);
+  };
+
+  const handleDraftApprove = async () => {
+    if (!draftDetail) return;
+    setDraftBusy(true);
+    setDraftError(null);
+    try {
+      const res = await c1Service.approveDraft(draftDetail.id);
+      if (!res.success) throw new Error(res.error?.message || 'Gagal menyetujui draft');
+      closeDraft();
+      await Promise.all([loadDrafts(), load()]);
+    } catch (e: unknown) {
+      setDraftError(getErrorMessage(e, 'Gagal menyetujui draft'));
+    } finally {
+      setDraftBusy(false);
+    }
+  };
+
+  const openBranchBa = async (row: BranchSubmissionRowDto) => {
+    if (!row.pdf_url) return;
+    try {
+      await Linking.openURL(row.pdf_url);
+    } catch {
+      setDownloadError('Tidak dapat membuka berita acara');
+    }
+  };
 
   useEffect(() => {
     refreshPeriod();
@@ -335,6 +429,84 @@ export const KeuanganScreen: React.FC = () => {
           onRetry={() => setHistoryPeriod(p => ({...p}))}
           onClose={() => setHistoryVisible(false)}
         />
+
+        <DraftDetailSheet
+          visible={draftSheetVisible}
+          loading={draftLoading}
+          busy={draftBusy}
+          detail={draftDetail}
+          error={draftError}
+          editable={false}
+          approveOnly
+          onClose={closeDraft}
+          onApprove={handleDraftApprove}
+        />
+
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>Persetujuan Draft</Text>
+          <Text style={styles.sectionCaption}>Draft ranting yang menunggu persetujuan Anda</Text>
+        </View>
+        {!draftLoading && drafts.length === 0 ? (
+          <AppCard>
+            <Text style={styles.meta}>Tidak ada draft menunggu.</Text>
+          </AppCard>
+        ) : null}
+        {drafts.map(d => (
+          <AppPressable key={d.id} accessibilityRole="button" onPress={() => openDraft(d.id)}>
+            <AppCard>
+              <View style={styles.rowBetween}>
+                <Text style={styles.cardTitle}>{d.branch_name}</Text>
+                <StatusBadge
+                  status={d.event_kind === 'ESCALATED' ? 'warning' : 'pending'}
+                  label={d.event_kind === 'ESCALATED' ? 'Menunggu lama' : 'Menunggu'}
+                />
+              </View>
+              <Text style={styles.meta}>
+                {d.item_count} kaleng • {formatPeriod(d.period)}
+              </Text>
+            </AppCard>
+          </AppPressable>
+        ))}
+        {draftLoading ? <ActivityIndicator size="large" /> : null}
+
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>Laporan BA Ranting</Text>
+          <Text style={styles.sectionCaption}>Berita acara tingkat ranting (baca / unduh)</Text>
+        </View>
+        {!branchLoading && branchRows.length === 0 ? (
+          <AppCard>
+            <Text style={styles.meta}>Belum ada laporan BA ranting periode ini.</Text>
+          </AppCard>
+        ) : null}
+        {branchRows.map(row => {
+          const body = (
+            <AppCard>
+              <Text style={styles.cardTitle}>{row.branch_name ?? 'Ranting'}</Text>
+              <Text style={styles.meta}>
+                {formatPeriod(row.period)} • {row.status}
+              </Text>
+              {row.pdf_url ? (
+                <View style={styles.placeholderRow}>
+                  <Icon name="file-document-outline" size={18} color={Colors.brand.emerald} />
+                  <View style={styles.placeholderTextWrap}>
+                    <Text style={styles.placeholderTitle}>Lihat / Unduh BA</Text>
+                  </View>
+                  <Icon name="chevron-right" size={20} color={Colors.brand.emerald} />
+                </View>
+              ) : (
+                <Text style={styles.meta}>BA belum tersedia untuk diunduh.</Text>
+              )}
+            </AppCard>
+          );
+          return row.pdf_url ? (
+            <AppPressable key={row.id} accessibilityRole="button" onPress={() => openBranchBa(row)}>
+              {body}
+            </AppPressable>
+          ) : (
+            <View key={row.id}>{body}</View>
+          );
+        })}
+        {branchLoading ? <ActivityIndicator size="large" /> : null}
 
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Laporan</Text>
