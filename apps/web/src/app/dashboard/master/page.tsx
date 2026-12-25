@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Table } from '@/components/ui/Table';
+import { useAuthStore } from '@/store/useAuthStore';
 import { Card } from '@/components/ui/Card';
 import { ColumnDef } from '@tanstack/react-table';
 import api from '@/lib/api';
@@ -77,6 +78,9 @@ interface ApiError {
 }
 
 export default function MasterDataPage() {
+  const { user } = useAuthStore();
+  const isKec = user?.role === 'ADMIN_KECAMATAN';
+  const isAr = user?.role === 'ADMIN_RANTING';
   const [branches, setBranches] = useState<Branch[]>([]);
   const [dukuhs, setDukuhs] = useState<Dukuh[]>([]);
   const [loading, setLoading] = useState(true);
@@ -179,15 +183,18 @@ export default function MasterDataPage() {
         setLoading(false);
       }
     };
-    loadBranches();
-    // Status backup (infra opsional, gagal senyap).
-    api.get('/admin/backup/status')
-      .then((res: unknown) => {
-        const r = res as ApiResponse<{ active: boolean }>;
-        if (r.success && r.data) setBackupActive(r.data.active);
-      })
-      .catch(() => { /* optional infra, silent fail */ });
-    // Seluruh akun login se-kecamatan.
+    // Wilayah/dukuh dan backup adalah infra khusus AK; AR hanya mengelola akun staf.
+    if (isKec) {
+      loadBranches();
+      // Status backup (infra opsional, gagal senyap).
+      api.get('/admin/backup/status')
+        .then((res: unknown) => {
+          const r = res as ApiResponse<{ active: boolean }>;
+          if (r.success && r.data) setBackupActive(r.data.active);
+        })
+        .catch(() => { /* optional infra, silent fail */ });
+    }
+    // Seluruh akun login (AK: se-kecamatan; AR: hanya SP/SK rantingnya, dipaksa server).
     api.get('/admin/user-accounts', { params: { limit: 100 } })
       .then((res: unknown) => {
         const r = res as ApiResponse<{ items?: UserAccount[] }>;
@@ -195,11 +202,11 @@ export default function MasterDataPage() {
       })
       .catch(() => { /* tampil sebagai daftar kosong */ })
       .finally(() => setAccountsLoading(false));
-  }, []);
+  }, [isKec]);
 
   const openAddAccount = () => {
     setEditingAccount(null);
-    setAccountForm({ full_name: '', phone: '', password: '', role: 'ADMIN_RANTING', branch_id: '' });
+    setAccountForm({ full_name: '', phone: '', password: '', role: isAr ? 'STAF_KEUANGAN' : 'ADMIN_RANTING', branch_id: '' });
     setIsAccountModalOpen(true);
   };
 
@@ -670,6 +677,7 @@ export default function MasterDataPage() {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
+      {isKec && (<>
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -874,8 +882,9 @@ export default function MasterDataPage() {
           </p>
         )}
       </Card>
+        </>)}
 
-      {/* Seluruh Akun — kelola akun non-petugas, khusus ADMIN_KECAMATAN */}
+      {/* Seluruh Akun — kelola akun non-petugas; AK se-kecamatan, AR hanya staf rantingnya */}
       <Card variant="glass" className="p-0 border-white/5 shadow-2xl overflow-hidden w-full max-w-full">
         <div className="flex flex-col lg:flex-row gap-4 items-stretch lg:items-center justify-between bg-transparent p-4 md:p-5 border-none shadow-none">
           <div className="flex items-center gap-3 px-1">
@@ -883,7 +892,7 @@ export default function MasterDataPage() {
             <div>
               <h2 className="text-base font-bold text-[#F4F1EA] tracking-tight">Seluruh Akun</h2>
               <p className="text-[#F4F1EA]/60 text-xs font-medium">
-                {filteredAccounts.length} akun login se-kecamatan
+                {filteredAccounts.length} {isAr ? 'akun staf ranting' : 'akun login se-kecamatan'}
               </p>
             </div>
           </div>
@@ -1063,8 +1072,12 @@ export default function MasterDataPage() {
                 onChange={(val) => setAccountForm({ ...accountForm, role: val })}
                 placeholder="-- Pilih Peran --"
                 options={[
-                  { label: 'Admin Ranting', value: 'ADMIN_RANTING' },
-                  { label: 'Admin Kecamatan', value: 'ADMIN_KECAMATAN' },
+                  ...(isKec
+                    ? [
+                        { label: 'Admin Ranting', value: 'ADMIN_RANTING' },
+                        { label: 'Admin Kecamatan', value: 'ADMIN_KECAMATAN' },
+                      ]
+                    : []),
                   { label: 'Staf Keuangan', value: 'STAF_KEUANGAN' },
                   { label: 'Staf Pengumpulan', value: 'STAF_PENGUMPULAN' },
                 ]}
@@ -1072,7 +1085,7 @@ export default function MasterDataPage() {
             </div>
           )}
 
-          {accountForm.role !== 'ADMIN_KECAMATAN' && (
+          {isKec && accountForm.role !== 'ADMIN_KECAMATAN' && (
             <div className="space-y-1.5">
               <label className="text-sm font-semibold text-[#F4F1EA]/60">
                 Ranting {accountForm.role === 'ADMIN_RANTING' ? '(wajib)' : '(opsional)'}

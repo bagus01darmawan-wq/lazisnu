@@ -54,6 +54,13 @@ export async function middleware(request: NextRequest) {
         return NextResponse.redirect(new URL('/dashboard/overview', request.url));
       }
 
+      // Data Master: Admin Kecamatan + Admin Ranting (AR hanya seksi akun staf;
+      // pembatasan seksi di halaman dan otorisasi API tetap ditegakkan backend).
+      if (path.includes('/master') &&
+          userRole !== 'ADMIN_KECAMATAN' && userRole !== 'ADMIN_RANTING') {
+        return NextResponse.redirect(new URL('/dashboard/overview', request.url));
+      }
+
       // Restricted routes: wa-monitor only for Kecamatan, Ranting, and Bendahara
       if (path.includes('/wa-monitor') && 
           userRole !== 'ADMIN_KECAMATAN' && userRole !== 'ADMIN_RANTING') {

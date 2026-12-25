@@ -3,12 +3,15 @@ import { z } from 'zod';
 import bcrypt from 'bcryptjs';
 import { db } from '../../config/database';
 import * as schema from '../../database/schema';
-import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { authorize } from '../../middleware/auth';
 import { sendSuccess, sendError, sendInternalError } from '../../utils/response';
 import { getPaginationParams } from '../../utils/pagination';
 
-const kecamatanOnly = { preHandler: [authorize('ADMIN_KECAMATAN')] };
+const managerOnly = { preHandler: [authorize('ADMIN_KECAMATAN', 'ADMIN_RANTING')] };
+
+/** Satu-satunya peran yang boleh dikelola Admin Ranting (akun staf ranting). */
+const AR_STAFF_ROLES = ['STAF_KEUANGAN', 'STAF_PENGUMPULAN'] as const;
 
 /** Peran yang boleh dikelola dari UI ini. PETUGAS dikelola di halaman Users. */
 const MANAGEABLE_ROLES = ['ADMIN_KECAMATAN', 'ADMIN_RANTING', 'STAF_KEUANGAN', 'STAF_PENGUMPULAN'] as const;
@@ -37,7 +40,7 @@ const updateAccountSchema = z.object({
  * (passwordHash, fcmToken) tidak pernah diekspos.
  */
 export async function userAccountsRoutes(fastify: FastifyInstance) {
-  fastify.get('/user-accounts', kecamatanOnly, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/user-accounts', managerOnly, async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const user = request.currentUser!;
       const query = request.query as {
@@ -48,10 +51,26 @@ export async function userAccountsRoutes(fastify: FastifyInstance) {
       if (!user.districtId) {
         return sendError(reply, 403, 'FORBIDDEN', 'Bukan admin kecamatan');
       }
+      // Admin Ranting: paksa cakupan ke rantingnya sendiri dan hanya akun
+      // staf (SK/SP); filter branch_id/role dari query diabaikan. Pencarian
+      // nama/HP/email tetap berlaku di dalam cakupan sempit ini.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const conditions: any[] = [eq(schema.users.districtId, user.districtId as string)];
-      if (query.branch_id) conditions.push(eq(schema.users.branchId, query.branch_id));
-      if (query.role) conditions.push(eq(schema.users.role, query.role as 'ADMIN_KECAMATAN' | 'ADMIN_RANTING' | 'PETUGAS'));
+      let conditions: any[];
+      if (user.role === 'ADMIN_RANTING') {
+        if (!user.branchId) {
+          return sendError(reply, 403, 'FORBIDDEN_SCOPE', 'Akun ranting tidak memiliki cakupan yang valid');
+        }
+        conditions = [
+          eq(schema.users.districtId, user.districtId as string),
+          eq(schema.users.branchId, user.branchId),
+          inArray(schema.users.role, [...AR_STAFF_ROLES]),
+        ];
+      } else {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        conditions = [eq(schema.users.districtId, user.districtId as string)];
+        if (query.branch_id) conditions.push(eq(schema.users.branchId, query.branch_id));
+        if (query.role) conditions.push(eq(schema.users.role, query.role as 'ADMIN_KECAMATAN' | 'ADMIN_RANTING' | 'PETUGAS'));
+      }
       if (query.search) {
         conditions.push(or(
           ilike(schema.users.fullName, `%${query.search}%`),
@@ -93,13 +112,49 @@ export async function userAccountsRoutes(fastify: FastifyInstance) {
     }
   });
 
-  fastify.post('/user-accounts', kecamatanOnly, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/user-accounts', managerOnly, async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const user = request.currentUser!;
       if (!user.districtId) {
         return sendError(reply, 403, 'FORBIDDEN', 'Bukan admin kecamatan');
       }
       const body = createAccountSchema.parse(request.body);
+
+      if (user.role === 'ADMIN_RANTING') {
+        if (!user.branchId || !user.districtId) {
+          return sendError(reply, 403, 'FORBIDDEN_SCOPE', 'Akun ranting tidak memiliki cakupan yang valid');
+        }
+        if (body.role !== 'STAF_KEUANGAN' && body.role !== 'STAF_PENGUMPULAN') {
+          return sendError(reply, 403, 'FORBIDDEN_ROLE', 'Admin Ranting hanya dapat membuat akun Staf Keuangan atau Staf Pengumpulan.');
+        }
+        // Cabang dan distrik dipaksa dari token; body.branch_id apa pun diabaikan.
+        const email = `${body.phone}@admin.lazisnu.id`;
+        const clash = await db.query.users.findFirst({
+          where: or(eq(schema.users.email, email), eq(schema.users.phone, body.phone)),
+          columns: { id: true },
+        });
+        if (clash) {
+          return sendError(reply, 409, 'DUPLICATE', 'Nomor HP sudah dipakai akun lain');
+        }
+        const [createdAr] = await db.insert(schema.users).values({
+          email,
+          passwordHash: await bcrypt.hash(body.password, 10),
+          fullName: body.full_name,
+          phone: body.phone,
+          role: body.role,
+          districtId: user.districtId,
+          branchId: user.branchId,
+          isActive: true,
+        }).returning({
+          id: schema.users.id,
+          full_name: schema.users.fullName,
+          email: schema.users.email,
+          phone: schema.users.phone,
+          role: schema.users.role,
+        });
+        request.auditContext = { newData: { id: createdAr.id, role: createdAr.role } };
+        return sendSuccess(reply, createdAr, 201);
+      }
 
       // ADMIN_RANTING wajib terikat satu ranting; ADMIN_KECAMATAN tanpa ranting.
       let branchId: string | null = null;
@@ -165,7 +220,7 @@ export async function userAccountsRoutes(fastify: FastifyInstance) {
     }
   });
 
-  fastify.put('/user-accounts/:id', kecamatanOnly, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.put('/user-accounts/:id', managerOnly, async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const user = request.currentUser!;
       if (!user.districtId) {
@@ -183,6 +238,20 @@ export async function userAccountsRoutes(fastify: FastifyInstance) {
       }
       if (id === user.userId && body.is_active === false) {
         return sendError(reply, 403, 'FORBIDDEN_SELF', 'Tidak bisa menonaktifkan akun sendiri');
+      }
+
+      if (user.role === 'ADMIN_RANTING') {
+        if (!user.branchId) {
+          return sendError(reply, 403, 'FORBIDDEN_SCOPE', 'Akun ranting tidak memiliki cakupan yang valid');
+        }
+        if (target.branchId == null || target.branchId !== user.branchId) {
+          return sendError(reply, 403, 'FORBIDDEN_SCOPE', 'Bukan akun staf ranting Anda');
+        }
+        if (target.role !== 'STAF_KEUANGAN' && target.role !== 'STAF_PENGUMPULAN') {
+          return sendError(reply, 403, 'FORBIDDEN_ROLE', 'Admin Ranting hanya mengelola akun Staf Keuangan atau Staf Pengumpulan');
+        }
+        // AR tidak boleh memindahkan cabang: abaikan branch_id apa pun yang dikirim.
+        body.branch_id = undefined;
       }
 
       const patch: Partial<{ fullName: string; phone: string; passwordHash: string; branchId: string | null; isActive: boolean }> = {};
@@ -236,7 +305,7 @@ export async function userAccountsRoutes(fastify: FastifyInstance) {
     }
   });
 
-  fastify.delete('/user-accounts/:id', kecamatanOnly, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/user-accounts/:id', managerOnly, async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const user = request.currentUser!;
       if (!user.districtId) {
@@ -253,6 +322,17 @@ export async function userAccountsRoutes(fastify: FastifyInstance) {
       }
       if (target.role === 'PETUGAS') {
         return sendError(reply, 403, 'FORBIDDEN_ROLE', 'Akun petugas dikelola di halaman Users');
+      }
+      if (user.role === 'ADMIN_RANTING') {
+        if (!user.branchId) {
+          return sendError(reply, 403, 'FORBIDDEN_SCOPE', 'Akun ranting tidak memiliki cakupan yang valid');
+        }
+        if (target.branchId == null || target.branchId !== user.branchId) {
+          return sendError(reply, 403, 'FORBIDDEN_SCOPE', 'Bukan akun staf ranting Anda');
+        }
+        if (target.role !== 'STAF_KEUANGAN' && target.role !== 'STAF_PENGUMPULAN') {
+          return sendError(reply, 403, 'FORBIDDEN_ROLE', 'Admin Ranting hanya menghapus akun Staf Keuangan atau Staf Pengumpulan');
+        }
       }
       if (target.role === 'ADMIN_KECAMATAN') {
         const [{ count }] = await db.select({ count: sql<number>`count(*)::int` })

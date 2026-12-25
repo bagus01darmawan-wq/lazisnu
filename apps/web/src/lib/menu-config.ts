@@ -79,7 +79,7 @@ export const MENU_ITEMS: MenuItem[] = [
     title: 'Data Master',
     path: '/dashboard/master',
     icon: Database,
-    roles: ['ADMIN_KECAMATAN'],
+    roles: ['ADMIN_KECAMATAN', 'ADMIN_RANTING'],
   },
   // C1-T10 (§15): menu peran siklus periode — Staf (monitor/setuju),
   // Bendahara Ranting (kunci, lewat aplikasi mobile), MWC (tarik).
