@@ -1094,6 +1094,20 @@ export interface KeuanganHistoryItemDto {
   officer_name: string | null;
 }
 
+/** Item daftar setoran PPK untuk Admin Ranting (tab Rekap). Semua status. */
+export interface RantingSetoranItemDto {
+  kind: 'ppk';
+  submission_id: string;
+  branch_id: string;
+  branch_name: string;
+  officer_name: string | null;
+  total: number;
+  status: string;
+  version: number;
+  /** Masih ada tugas ACTIVE — jalur macet yang bisa di-force AR. */
+  needs_force: boolean;
+}
+
 export interface MwcRecapDto {
   period: string;
   kartu_ranting: {
@@ -1216,6 +1230,30 @@ export const c1Service = {
     return apiRequest<BaVersionDto[]>(`/mobile/submissions/${id}/pdf-versions`);
   },
 
+  // Admin Ranting — force finalize setoran macet (PPK_SIGNED + kedua TTD).
+  // Alasan wajib min 5 karakter; expected_version untuk cegah tulis-menimpa (409).
+  forceFinalizePpk: async (
+    id: string,
+    data: {force_reason: string; expected_version?: number},
+  ): Promise<ApiResponse<unknown>> => {
+    return apiRequest(`/mobile/submissions/${id}/force-finalize`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  // Admin Ranting / MWC — buka kembali FINAL → DRAFT (TTD hangus, jendela 48 jam).
+  // Alasan wajib min 10 karakter. Bukan reopenTask (endpoint petugas /assignments).
+  reopenPpk: async (
+    id: string,
+    data: {reason: string; expected_version?: number},
+  ): Promise<ApiResponse<unknown>> => {
+    return apiRequest(`/mobile/submissions/${id}/reopen`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
   // Staf Pengumpulan — setuju/monitor (approve = tombol Staf, eskalasi 24 jam).
   getDrafts: async (year?: number, month?: number): Promise<ApiResponse<PeriodDraftDto[]>> => {
     return apiRequest<PeriodDraftDto[]>(`/admin/period-drafts${periodQuery(year, month)}`);
@@ -1258,6 +1296,17 @@ export const c1Service = {
     month?: number,
   ): Promise<ApiResponse<{period: string; items: KeuanganHistoryItemDto[]}>> => {
     return apiRequest(`/mobile/keuangan/history${periodQuery(year, month)}`);
+  },
+
+  /**
+   * Daftar setoran PPK ranting Admin Ranting untuk satu periode tampilan —
+   * semua status (DRAFT/PPK_SIGNED/FINAL), dengan penanda needs_force.
+   */
+  getRantingSetoran: async (
+    year?: number,
+    month?: number,
+  ): Promise<ApiResponse<{period: string; items: RantingSetoranItemDto[]}>> => {
+    return apiRequest(`/mobile/ranting/setoran${periodQuery(year, month)}`);
   },
   /**
    * Daftar setoran ranting dalam cakupan akun (Profil → Berita Acara; juga

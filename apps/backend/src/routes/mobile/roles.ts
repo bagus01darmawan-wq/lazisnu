@@ -8,6 +8,7 @@ import {
   getKeuanganHistory,
   getKeuanganInbox,
   getPeriodInfo,
+  getRantingSetoranList,
   getStafSummary,
   saveDeviceToken,
   removeDeviceToken,
@@ -134,6 +135,21 @@ export async function rolesRoutes(fastify: FastifyInstance) {
       try {
         const { year, month } = periodOf(request);
         return sendSuccess(reply, await getKeuanganHistory(actorOf(request), year, month));
+      } catch (error: unknown) {
+        return sendAppError(reply, error, fastify.log);
+      }
+    },
+  );
+
+  // GET /mobile/ranting/setoran — Admin Ranting: daftar semua setoran PPK
+  // rantingnya pada periode tampilan (termasuk yang macet needs_force).
+  fastify.get(
+    '/ranting/setoran',
+    { preHandler: [authorize('ADMIN_RANTING')] },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      try {
+        const { year, month } = periodOf(request);
+        return sendSuccess(reply, await getRantingSetoranList(actorOf(request), year, month));
       } catch (error: unknown) {
         return sendAppError(reply, error, fastify.log);
       }

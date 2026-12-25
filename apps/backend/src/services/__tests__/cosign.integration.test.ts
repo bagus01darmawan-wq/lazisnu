@@ -287,6 +287,12 @@ describe('C1-T5 co-sign 2 HP + BA + PDF (DB, R2 mock)', () => {
     expect(res.active_left).toBe(1);
     expect(res.bendahara_signer_id).toBe(keuR.userId);
 
+    // AR ranting LAIN tidak boleh memaksa setoran ini: 403 cakupan, bukan
+    // sekadar salah alasan. Target lolos syarat TTD sehingga masuk gerbang scope.
+    await expect(
+      forceFinalizePpkSubmission(adminR2, { submissionId: s2.id, forceReason: 'Alasan cukup panjang' }, CTX, OCT5),
+    ).rejects.toMatchObject({ code: ErrorCode.FORBIDDEN_SCOPE });
+
     await expect(
       forceFinalizePpkSubmission(adminR, { submissionId: s2.id, forceReason: 'x' }, CTX, OCT5),
     ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR });
@@ -372,6 +378,8 @@ describe('C1-T5 co-sign 2 HP + BA + PDF (DB, R2 mock)', () => {
     expect(draftBa.draft_warning).toBe('DRAFT — belum sah');
     await expect(getPpkBeritaAcara(keuMwc, oct.id)).rejects.toMatchObject({ code: ErrorCode.FORBIDDEN_SCOPE });
     await expect(getPpkBeritaAcara(ppk2, oct.id)).rejects.toMatchObject({ code: ErrorCode.FORBIDDEN });
+    // Admin Ranting ranting lain juga tidak boleh membaca BA ranting ini.
+    await expect(getPpkBeritaAcara(adminR2, sub1Id)).rejects.toMatchObject({ code: ErrorCode.FORBIDDEN_SCOPE });
     const adminBa = await getPpkBeritaAcara(adminKec, oct.id);
     expect(adminBa.officer_name).toBe('Petugas T5 Satu');
 

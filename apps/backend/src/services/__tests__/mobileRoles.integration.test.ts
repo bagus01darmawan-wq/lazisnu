@@ -14,6 +14,7 @@ import {
   getKeuanganHistory,
   getKeuanganInbox,
   getPeriodInfo,
+  getRantingSetoranList,
   getStafSummary,
   saveDeviceToken,
   removeDeviceToken,
@@ -139,6 +140,7 @@ describe('C1-T9 peran mobile server (DB, R2 mock)', () => {
   let ppkSubId: string;
   let branchSubId: string;
   let uAdmR1: string;
+  let uAdmR2: string;
 
   async function mkUser(email: string, phone: string, role: 'PETUGAS' | 'STAF_KEUANGAN' | 'STAF_PENGUMPULAN' | 'ADMIN_RANTING' | 'ADMIN_KECAMATAN', branchId: string | null, districtId: string | null) {
     const [u] = await db.insert(schema.users).values({ email, passwordHash: 'hash', fullName: email, phone, role, branchId, districtId }).returning();
@@ -166,6 +168,7 @@ describe('C1-T9 peran mobile server (DB, R2 mock)', () => {
     }).returning();
     const uKeu = await mkUser('keur-t9@test.com', '084000000903', 'STAF_KEUANGAN', bR1, null);
     uAdmR1 = await mkUser('adminr-t9@test.com', '084000000904', 'ADMIN_RANTING', bR1, null);
+    uAdmR2 = await mkUser('adminr2-t9@test.com', '084000000909', 'ADMIN_RANTING', bR2, null);
     const uStaf = await mkUser('staf-t9@test.com', '084000000905', 'STAF_PENGUMPULAN', bR1, null);
     const uKeuMwc = await mkUser('keumwc-t9@test.com', '084000000906', 'STAF_KEUANGAN', null, dt9);
     const uKec = await mkUser('adminkec-t9@test.com', '084000000907', 'ADMIN_KECAMATAN', null, dt9);
@@ -344,6 +347,51 @@ describe('C1-T9 peran mobile server (DB, R2 mock)', () => {
     const mwc = await getKeuanganInbox(keuMwcActor, 2026, 9);
     expect(mwc.items).toEqual([]);
     await expect(getKeuanganInbox(stafActor, 2026, 9)).rejects.toMatchObject({ code: ErrorCode.FORBIDDEN });
+  });
+
+  test('ranting setoran: AR hanya melihat setoran rantingnya (semua status); peran/scope lain 403', async () => {
+    const adminR1 = { userId: uAdmR1, role: 'ADMIN_RANTING', branchId: bR1, districtId: dt9 };
+    const adminR2 = { userId: uAdmR2, role: 'ADMIN_RANTING', branchId: bR2, districtId: dt9 };
+
+    // R1: setoran PPK_SIGNED (ppkSubId) tampil — daftar AR tidak memfilter status.
+    const r1 = await getRantingSetoranList(adminR1, 2026, 9);
+    expect(r1.period).toBe('2026-09');
+    expect(r1.items.length).toBeGreaterThan(0);
+    expect(r1.items.map(i => i.submission_id)).toContain(ppkSubId);
+    for (const it of r1.items) {
+      expect(it.branch_id).toBe(bR1);
+      expect(it.kind).toBe('ppk');
+      expect(['DRAFT', 'PPK_SIGNED', 'FINAL']).toContain(it.status);
+      expect(typeof it.needs_force).toBe('boolean');
+    }
+
+    // R2: setoran FINAL rantingnya juga tampil (inbox SK hanya PPK_SIGNED).
+    const r2sub = await db.query.ppkSubmissions.findFirst({
+      where: and(
+        eq(schema.ppkSubmissions.branchId, bR2),
+        eq(schema.ppkSubmissions.periodYear, 2026),
+        eq(schema.ppkSubmissions.periodMonth, 9),
+      ),
+    });
+    expect(r2sub).toBeDefined();
+    const r2 = await getRantingSetoranList(adminR2, 2026, 9);
+    expect(r2.items.length).toBeGreaterThan(0);
+    expect(r2.items.map(i => i.submission_id)).toContain(r2sub!.id);
+    for (const it of r2.items) {
+      expect(it.branch_id).toBe(bR2);
+    }
+
+    // Tidak ada id lintas ranting yang bocor ke daftar AR lain.
+    expect(r1.items.map(i => i.submission_id)).not.toContain(r2sub!.id);
+    expect(r2.items.map(i => i.submission_id)).not.toContain(ppkSubId);
+
+    // AR tanpa scope ranting ditolak; peran lain (SK/Staf/AK) bukan daftar AR.
+    await expect(
+      getRantingSetoranList({ userId: uAdmR1, role: 'ADMIN_RANTING', branchId: null, districtId: dt9 }, 2026, 9),
+    ).rejects.toMatchObject({ code: ErrorCode.FORBIDDEN_SCOPE });
+    await expect(getRantingSetoranList(keuActor, 2026, 9)).rejects.toMatchObject({ code: ErrorCode.FORBIDDEN });
+    await expect(getRantingSetoranList(stafActor, 2026, 9)).rejects.toMatchObject({ code: ErrorCode.FORBIDDEN });
+    await expect(getRantingSetoranList(adminKec, 2026, 9)).rejects.toMatchObject({ code: ErrorCode.FORBIDDEN });
   });
 
   test('riwayat versi (H3): live + arsip, tanpa pdf_key, urut menanjak', async () => {

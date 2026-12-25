@@ -309,6 +309,89 @@ export async function getKeuanganInbox(
   return { period: periodKey(year, month), items };
 }
 
+export interface RantingSetoranItem {
+  kind: 'ppk';
+  submission_id: string;
+  branch_id: string;
+  branch_name: string;
+  officer_name: string | null;
+  total: number;
+  status: string;
+  version: number;
+  /** Masih ada tugas ACTIVE pada periode ini — jalur macet yang di-force AR. */
+  needs_force: boolean;
+}
+
+export interface RantingSetoranList {
+  period: string;
+  items: RantingSetoranItem[];
+}
+
+/**
+ * Daftar setoran PPK untuk Admin Ranting (tab Rekap): semua status
+ * (DRAFT/PPK_SIGNED/FINAL) pada satu periode tampilan, ter-scope ke ranting
+ * aktor. Berbeda dengan inbox Staf Keuangan yang hanya PPK_SIGNED menunggu
+ * counter-sign; penanda needs_force (sisa tugas ACTIVE) menjadi pintu masuk
+ * force-finalize oleh AR.
+ */
+export async function getRantingSetoranList(
+  actor: SubmissionActor,
+  year: number,
+  month: number,
+): Promise<RantingSetoranList> {
+  if (actor.role !== 'ADMIN_RANTING') {
+    throw Errors.FORBIDDEN('Hanya Admin Ranting');
+  }
+  if (!actor.branchId) {
+    throw Errors.FORBIDDEN_SCOPE('Akun Admin Ranting tanpa scope ranting');
+  }
+  try {
+    buildPeriodBoundaries(year, month);
+  } catch {
+    throw Errors.VALIDATION_ERROR('Periode tidak valid (year 2020–2100, month 1–12).');
+  }
+
+  const subs = await db.query.ppkSubmissions.findMany({
+    where: and(
+      eq(schema.ppkSubmissions.branchId, actor.branchId),
+      eq(schema.ppkSubmissions.periodYear, year),
+      eq(schema.ppkSubmissions.periodMonth, month),
+    ),
+    with: {
+      officer: { columns: { fullName: true } },
+      branch: { columns: { name: true } },
+    },
+  });
+
+  const items: RantingSetoranItem[] = [];
+  for (const s of subs) {
+    const [{ n: activeLeft }] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(schema.assignments)
+      .where(
+        and(
+          eq(schema.assignments.officerId, s.officerId),
+          eq(schema.assignments.periodYear, year),
+          eq(schema.assignments.periodMonth, month),
+          eq(schema.assignments.status, 'ACTIVE'),
+        ),
+      );
+    items.push({
+      kind: 'ppk',
+      submission_id: s.id,
+      branch_id: s.branchId,
+      branch_name: s.branch?.name ?? '',
+      officer_name: s.officer?.fullName ?? null,
+      total: Number(s.totalAmount),
+      status: s.status,
+      version: s.version,
+      needs_force: activeLeft > 0,
+    });
+  }
+
+  return { period: periodKey(year, month), items };
+}
+
 export interface KeuanganHistoryItem {
   id: string;
   period: string;
