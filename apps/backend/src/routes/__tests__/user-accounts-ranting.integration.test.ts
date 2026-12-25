@@ -13,7 +13,8 @@ import { db } from '../../config/database';
 import * as schema from '../../database/schema';
 import { getApp, closeApp } from './helpers/app-helper';
 
-const TAG = `B8${randomUUID().replace(/-/g, '').slice(0, 6)}`.toUpperCase();
+// TAG 6 hex (tanpa awalan) agar kode cabang/distrik tetap <= varchar(10) — pola sama dengan tes lain.
+const TAG = randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
 
 const IDS = {
   district: randomUUID(),
@@ -68,7 +69,7 @@ describe('Batch 8 — user-accounts cakupan Admin Ranting', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     const userIds = Object.values(IDS);
     await db.delete(schema.activityLogs).where(
-      or(inArray(schema.activityLogs.userId, userIds), inArray(schema.activityLogs.entityId, userIds), ilike(schema.activityLogs.entityId, `%${TAG}%`)),
+      or(inArray(schema.activityLogs.userId, userIds), inArray(schema.activityLogs.entityId, userIds)),
     ).catch(() => undefined);
     await db.delete(schema.users).where(ilike(schema.users.email, `%${TAG}%`));
     await db.delete(schema.branches).where(inArray(schema.branches.id, [IDS.branch1, IDS.branch2]));
