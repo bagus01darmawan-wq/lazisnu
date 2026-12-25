@@ -34,6 +34,7 @@ import {normalizeRole, tabsForRole, TAB_TITLES, type TabName} from '../roles/rol
 import {Colors, Spacing} from '../theme';
 import UpdateModal from '../components/UpdateModal';
 import FloatingTabBar from '../components/FloatingTabBar';
+import {withScreenBoundary} from '../components/ScreenBoundary';
 import {navigationRef, navigateToSetoran} from './navigationRef';
 import {
   attachPushNavigation,
@@ -67,15 +68,27 @@ const SplashScreen = () => (
 
 // Tab Navigator — C1-T9: susunan tab mengikuti peran (1 APK beda kartu).
 // PPK tidak berubah; Scan (FAB) hanya dirender untuk PPK.
+// Setiap layar dibungkus jaring pengaman agar kesalahan render tidak mematikan
+// aplikasi (tab bar/header tetap terlihat — lihat ScreenBoundary). Dibuat sekali
+// di tingkat modul agar tipenya stabil antar-render.
 const TAB_COMPONENTS: Record<TabName, React.ComponentType> = {
-  Dashboard: DashboardScreen,
-  Tasks: TasksScreen,
-  Scan: ScanScreen,
-  History: HistoryScreen,
-  Profile: ProfileScreen,
-  Persetujuan: PersetujuanScreen,
-  Laporan: KeuanganScreen,
-  Rekap: RekapScreen,
+  Dashboard: withScreenBoundary(DashboardScreen),
+  Tasks: withScreenBoundary(TasksScreen),
+  Scan: withScreenBoundary(ScanScreen),
+  History: withScreenBoundary(HistoryScreen),
+  Profile: withScreenBoundary(ProfileScreen),
+  Persetujuan: withScreenBoundary(PersetujuanScreen),
+  Laporan: withScreenBoundary(KeuanganScreen),
+  Rekap: withScreenBoundary(RekapScreen),
+};
+
+const GuardedScreen = {
+  Collection: withScreenBoundary(CollectionScreen),
+  TaskDetail: withScreenBoundary(TaskDetailScreen),
+  RangeStats: withScreenBoundary(RangeStatsScreen),
+  Setoran: withScreenBoundary(SetoranScreen),
+  Login: withScreenBoundary(LoginScreen),
+  OTP: withScreenBoundary(OTPScreen),
 };
 
 const MainTabs = () => {
@@ -108,14 +121,14 @@ const MainStack = () => {
   return (
     <Stack.Navigator screenOptions={{headerShown: false}}>
       <Stack.Screen name="Main" component={MainTabs} />
-      <Stack.Screen name="Collection" component={CollectionScreen} />
-      <Stack.Screen name="TaskDetail" component={TaskDetailScreen} />
+      <Stack.Screen name="Collection" component={GuardedScreen.Collection} />
+      <Stack.Screen name="TaskDetail" component={GuardedScreen.TaskDetail} />
       <Stack.Screen
         name="RangeStats"
-        component={RangeStatsScreen}
+        component={GuardedScreen.RangeStats}
         options={{title: 'Statistik Rentang'}}
       />
-      <Stack.Screen name="Setoran" component={SetoranScreen} options={{title: 'Setoran'}} />
+      <Stack.Screen name="Setoran" component={GuardedScreen.Setoran} options={{title: 'Setoran'}} />
     </Stack.Navigator>
   );
 };
@@ -127,8 +140,8 @@ const AuthStack = () => {
       screenOptions={{
         headerShown: false,
       }}>
-      <Stack.Screen name="Login" component={LoginScreen} />
-      <Stack.Screen name="OTP" component={OTPScreen} />
+      <Stack.Screen name="Login" component={GuardedScreen.Login} />
+      <Stack.Screen name="OTP" component={GuardedScreen.OTP} />
     </Stack.Navigator>
   );
 };

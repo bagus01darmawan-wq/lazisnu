@@ -436,5 +436,11 @@
     "catatan": "SignatureForm reusable menangani kanvas tanda tangan, checkbox persetujuan, batas PNG 50KB, dan tombol kirim nonaktif sampai lengkap.",
     "ditinjau": "2026-12-18",
     "oleh": "agen"
+  },
+  "F6-14": {
+    "verdict": "lulus",
+    "catatan": "Jaring pengaman layar. PWA: PageBoundary mengganti isi halaman (main.app-content) pada OfficeApp dan FieldApp dengan key per halaman; saat render gagal tampil panel 'Halaman ini gagal dimuat' + tombol 'Muat ulang', navigasi tetap terlihat. Mobile: ScreenBoundary membungkus 14 layar lewat withScreenBoundary (AppNavigator) dan akar aplikasi (App.tsx); tombol 'Coba lagi' merender ulang isi layar. Dicek 25 Des 2026: tes jest ScreenBoundary 4/4 dan suite mobile 369/369; tes/typecheck/build PWA lulus; uji klik demo lokal (DEMO_BROKEN_RECAP=1, data tiruan, akun kecamatan-uji) — tab Rekap menampilkan panel alih-alih layar kosong, pindah ke Profil memulihkan tanpa muat ulang, tombol Muat ulang memuat ulang halaman, Beranda petugas tetap normal. Mobile belum diuji di perangkat.",
+    "ditinjau": "2026-12-25",
+    "oleh": "agen"
   }
 }

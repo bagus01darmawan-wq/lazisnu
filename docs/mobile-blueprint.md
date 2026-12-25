@@ -750,6 +750,7 @@ PWA Rekap sudah ada (AdminRecapPage di office app). Yang bisa diselaraskan:
 - Period display.
 - RefreshControl.
 - ADMIN_RANTING (Batch 10): kartu Ringkasan Ranting (`rantingApi.branchDashboard`, parameter `months`), daftar Setoran PPK (`rantingApi.rantingSetoran`) dengan Baca BA (BaPreviewSheet), Unduh PDF, Force finalize, dan Buka kembali lewat lembar alasan (min 5/10 karakter; pesan server apa adanya; saat versi berubah lembar ditutup dan daftar dimuat ulang), lalu Berita Acara Ranting (BranchReports + BaDocument). Profil AR hanya tautan ke tab Rekap. Proxy membuka rute ini khusus ADMIN_RANTING; "Periode berikutnya" berhenti di bulan berjalan karena ringkasan menolak periode masa depan.
+- Jaring pengaman layar (F6-14): kesalahan render di dalam layar tidak lagi memunculkan layar kosong. PWA `PageBoundary` mengganti `<main class="app-content">` pada OfficeApp dan FieldApp dengan `key` per halaman (navigasi tetap terlihat; tombol "Muat ulang"). Mobile `ScreenBoundary` membungkus tiap layar lewat `withScreenBoundary` (AppNavigator) dan akar aplikasi (App.tsx); tombol "Coba lagi" merender ulang isi layar. Keduanya berjudul "Halaman ini gagal dimuat".
 
 ### 16.6 Gap PWA vs Mobile
 - PWA Rekap mungkin berbeda layout; perlu selaraskan 2 kartu + daftar ranting.
@@ -1718,6 +1719,7 @@ Format `docs/audit/mobile-pwa-audit-verdicts.json`:
 | F6-11 | SkipReasonSheet 4 alasan + catatan | Sheet alasan tidak dijemput berisi 4 opsi baku (pemilik tidak di tempat, menolak, akses sulit, lain-lain) + catatan maksimal 255 karakter | [x] |
 | F6-12 | PasswordSheet 4 langkah OTP | Sheet ubah/buat kata sandi: kirim OTP → masukkan OTP → sandi baru → ulangi sandi, dengan validasi kecocokan | [x] |
 | F6-13 | SignaturePad reusable 50KB + consent | Komponen tanda tangan kanvas reusable dengan batas PNG 50KB dan checkbox persetujuan | [x] |
+| F6-14 | Jaring pengaman layar (ScreenBoundary/PageBoundary) | Kesalahan render di dalam layar tidak mematikan aplikasi. Mobile: tiap layar dibungkus ScreenBoundary (tab bar/header tetap terlihat) plus satu di akar aplikasi; panel "Halaman ini gagal dimuat" + tombol "Coba lagi". PWA: PageBoundary mengganti isi halaman dengan panel yang sama + tombol "Muat ulang"; navigasi tetap terlihat | [x] |
 
 ### 27.10 Konfigurasi Cek Otomatis Auditor
 
@@ -2058,6 +2060,15 @@ Blok di bawah dibaca oleh `scripts/audit-mobile-pwa.mjs`. Jangan ubah formatnya;
     { "file": "apps/pwa/src/signature.tsx", "match": "SignatureForm" },
     { "file": "apps/pwa/src/signature.tsx", "match": "signature-pad" },
     { "file": "apps/pwa/src/signature.tsx", "match": "maxPngBytes" }
+  ],
+  "F6-14": [
+    { "file": "apps/mobile/src/components/ScreenBoundary.tsx", "match": "Halaman ini gagal dimuat" },
+    { "file": "apps/mobile/src/components/ScreenBoundary.tsx", "match": "Coba lagi" },
+    { "file": "apps/mobile/src/navigation/AppNavigator.tsx", "match": "withScreenBoundary" },
+    { "file": "apps/mobile/App.tsx", "match": "ScreenBoundary" },
+    { "file": "apps/pwa/src/page-boundary.tsx", "match": "Halaman ini gagal dimuat" },
+    { "file": "apps/pwa/src/page-boundary.tsx", "match": "Muat ulang" },
+    { "file": "apps/pwa/src/main.tsx", "match": "PageBoundary" }
   ]
 }
 MOBILE-PWA-CHECKLIST-CONFIG -->

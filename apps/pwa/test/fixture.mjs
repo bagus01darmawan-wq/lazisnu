@@ -50,7 +50,7 @@ export const BLOCKED_SUBMISSION_ID = '22222222-2222-4222-8222-222222222222';
 const SIGNED_BA_NUMBER = '001/BA/XII/2026';
 const BA_DRAFT_WARNING = 'Draf';
 
-export function createFixture({ freshTask = false, waitingFor } = {}) {
+export function createFixture({ freshTask = false, waitingFor, brokenRecap = false } = {}) {
   const task = { ...demoTask, ...(freshTask ? { id: randomUUID() } : {}) };
   const saved = new Map();
   const skipped = new Map();
@@ -172,8 +172,10 @@ export function createFixture({ freshTask = false, waitingFor } = {}) {
       return send(200, ok([]));
     }
     // Rekap MWC: objek berbentuk seperti services/mwcRecap.ts. Daftar kosong akan
-    // membuat halaman Rekap Admin Kecamatan membaca kolom yang tidak ada.
+    // membuat halaman Rekap Admin Kecamatan membaca kolom yang tidak ada —
+    // `brokenRecap` sengaja mengulangnya untuk menguji jaring pengaman layar.
     if (path === '/v1/admin/laporan-mwc') {
+      if (brokenRecap) return send(200, ok([]));
       const [year, month] = queryPeriod().split('-').map(Number);
       return send(200, ok({
         period: queryPeriod(), period_year: year, period_month: month,

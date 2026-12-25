@@ -27,6 +27,7 @@ import { SetoranPage } from './setoran.tsx';
 import { AccountProfile } from './account-profile.tsx';
 import { ApprovalPage } from './approvals.tsx';
 import { AdminRecapPage } from './admin-recap.tsx';
+import { PageBoundary } from './page-boundary.tsx';
 import './styles.css';
 
 const markerKey = 'lazisnu.pwa.petugas';
@@ -101,13 +102,13 @@ function OfficeApp({ user, page, onLogout }: { user: PwaUser; page: PwaPage; onL
   const home = pageForRole(user.role);
   const label: TabIconKey = home === 'persetujuan' ? 'Setujui' : home === 'rekap' ? 'Rekap' : 'Laporan';
   return <div className="field-app">
-    <main className="app-content">
+    <PageBoundary key={page}>
       {page === 'profil' ? <AccountProfile user={user} offline={offline} onLogout={onLogout} />
         : page === 'persetujuan' ? <ApprovalPage account={user.id} offline={offline} role={user.role} />
         : user.role === 'STAF_KEUANGAN' ? <SetoranPage user={user} offline={offline} />
         : user.role === 'STAF_PENGUMPULAN' ? <ApprovalPage account={user.id} offline={offline} role={user.role} />
         : <AdminRecapPage account={user.id} district={user.role === 'ADMIN_KECAMATAN'} offline={offline} />}
-    </main>
+    </PageBoundary>
     <nav className="floating-tab-wrap" aria-label="Navigasi akun">
       <div className="floating-tab-bar office-nav">
         <button type="button" aria-current={page === home ? 'page' : undefined} onClick={() => navigateTo(home)}>
@@ -816,7 +817,7 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
   return (
     <div className="field-app">
       <StalePeriodBar stalePeriod={Boolean(workspace) && !periodSynced} offline={offline} />
-      <main className="app-content">
+      <PageBoundary key={page}>
             {!heroView && syncBanner}
             {notice && <p className="notice" role="status">{notice}</p>}
             {error && <p className="alert" role="alert">{error}</p>}
@@ -973,7 +974,7 @@ function FieldApp({ session, page, onSignOut, onVerify, initiallyOffline }: {
                 onEdit={() => { void loadEntries().catch(() => setError('Riwayat perangkat belum dapat dimuat.')); }}
                 onCorrection={() => { void loadEntries().catch(() => setError('Riwayat perangkat belum dapat dimuat.')); if (navigator.onLine) void sync(); }} />
             )}
-      </main>
+      </PageBoundary>
       <SkipReasonSheet visible={Boolean(scanSkipTarget)} mode="skip" qrCode={scanSkipTarget?.qr_code}
         loading={busy} onDismiss={() => setScanSkipTarget(undefined)}
         onConfirm={(reason, notes) => {

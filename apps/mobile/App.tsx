@@ -12,6 +12,7 @@ import {offlineQueue} from './src/services/offline/queue';
 import {setAuthTag} from './src/config/crashlytics';
 import {ActivityIndicator, StatusBar, StyleSheet, View} from 'react-native';
 import {Colors} from './src/theme';
+import {ScreenBoundary} from './src/components/ScreenBoundary';
 
 let networkUnsubscribe: (() => void) | null = null;
 
@@ -98,7 +99,11 @@ const App = () => {
     <GestureHandlerRootView style={styles.root}>
       <StatusBar barStyle={'light-content'} />
       <SafeAreaProvider>
-        <AppNavigator />
+        {/* Jaring pengaman terakhir: kesalahan di luar layar tunggal (navigator,
+            modal pembaruan) jangan mematikan aplikasi. */}
+        <ScreenBoundary>
+          <AppNavigator />
+        </ScreenBoundary>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

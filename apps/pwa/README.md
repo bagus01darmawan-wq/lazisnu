@@ -22,6 +22,8 @@ pnpm --filter @lazisnu/pwa demo
 
 Buka <http://127.0.0.1:4173>. Demo memakai akun `petugas-uji` / `uji-saja`, QR `LAZ-UJI-001`, dan backend fixture di memori; akun `admin-uji` / `uji-saja` membuka tab Rekap Admin Ranting dengan satu setoran macet. Demo bukan pengujian backend staging dan tidak mengirim pesan sungguhan.
 
+Untuk mencoba jaring pengaman layar dari demo yang sama, jalankan `DEMO_BROKEN_RECAP=1 pnpm --filter @lazisnu/pwa demo` lalu masuk sebagai `kecamatan-uji`: server tiruan sengaja mengirim rekap MWC berbentuk salah, sehingga tab Rekap menampilkan panel "Halaman ini gagal dimuat" alih-alih layar kosong, dan navigasi tetap bisa dipakai.
+
 Untuk pengembangan dengan backend lokal, contoh:
 
 ```sh
