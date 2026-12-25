@@ -300,5 +300,19 @@ export function failureMessage(error: unknown) {
   return error instanceof Error ? error.message : 'Pekerjaan belum berhasil. Coba lagi.';
 }
 
+/**
+ * Peringatan pada kartu setoran PPK Admin Ranting yang bertanda needs_force —
+ * masih ada tugas ACTIVE pada periode itu. Kalimatnya menyesuaikan status setoran
+ * agar tidak menyuruh memfinalkan setoran yang sudah Final.
+ * Wajib sama dengan forceNotice di apps/mobile/src/utils/setoranNotice.ts.
+ */
+export function forceNotice(item: { status: string; needs_force: boolean }) {
+  if (!item.needs_force) return null;
+  if (item.status === 'FINAL') return 'Setoran sudah Final, tetapi masih ada tugas ACTIVE pada periode ini.';
+  if (item.status === 'PPK_SIGNED') return 'Masih ada tugas ACTIVE. Baca BA dulu, lalu Admin Ranting dapat memfinalkan dengan alasan.';
+  if (item.status === 'DRAFT') return 'Masih ada tugas ACTIVE. Setoran belum ditandatangani PPK.';
+  return 'Masih ada tugas ACTIVE pada periode ini.';
+}
+
 export const rupiah = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 });
 export const time = new Intl.DateTimeFormat('id-ID', { dateStyle: 'short', timeStyle: 'short' });

@@ -1,9 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import 'fake-indexeddb/auto';
+import { forceNotice } from '../src/domain.ts';
 import { rantingApi } from '../src/ranting-api.ts';
 
 const ok = data => Response.json({ success: true, data });
+
+test('peringatan kartu setoran macet menyesuaikan status (wajib sama dengan mobile)', () => {
+  assert.equal(forceNotice({ status: 'FINAL', needs_force: false }), null);
+  assert.deepEqual(
+    ['DRAFT', 'PPK_SIGNED', 'FINAL', 'LAIN'].map(status => forceNotice({ status, needs_force: true })),
+    [
+      'Masih ada tugas ACTIVE. Setoran belum ditandatangani PPK.',
+      'Masih ada tugas ACTIVE. Baca BA dulu, lalu Admin Ranting dapat memfinalkan dengan alasan.',
+      'Setoran sudah Final, tetapi masih ada tugas ACTIVE pada periode ini.',
+      'Masih ada tugas ACTIVE pada periode ini.',
+    ],
+  );
+});
 
 function network(t, respond = () => ok({})) {
   const calls = [];

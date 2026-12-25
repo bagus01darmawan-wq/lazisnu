@@ -29,6 +29,7 @@ import {BranchBaSection} from '../components/BranchBaSection';
 import {Colors, ComponentSizes, Radius, Spacing, Typography} from '../theme';
 import {formatCurrency, formatPeriod, periodKeyOf} from '../utils/format';
 import {getErrorMessage} from '../utils/error';
+import {forceNotice} from '../utils/setoranNotice';
 import {useAuthStore, usePeriodStore} from '../stores';
 import {useAndroidKeyboardLift} from '../hooks/useAndroidKeyboardLift';
 
@@ -338,6 +339,7 @@ export const RekapScreen: React.FC = () => {
             ) : null}
             {arItems.map(item => {
               const officer = item.officer_name ?? 'Petugas';
+              const notice = forceNotice(item);
               const badgeStatus =
                 item.status === 'FINAL'
                   ? 'success'
@@ -358,13 +360,10 @@ export const RekapScreen: React.FC = () => {
                     <StatusBadge status={badgeStatus} label={item.status} />
                   </View>
                   <Text style={styles.total}>{formatCurrency(item.total)}</Text>
-                  {item.needs_force ? (
+                  {notice ? (
                     <View style={styles.forceBox}>
                       <Icon name="shield-alert-outline" size={18} color={Colors.status.warning} />
-                      <Text style={styles.forceText}>
-                        Masih ada tugas ACTIVE. Baca BA dulu, lalu Admin Ranting dapat memfinalkan
-                        dengan alasan.
-                      </Text>
+                      <Text style={styles.forceText}>{notice}</Text>
                     </View>
                   ) : null}
                   <View style={styles.arActions}>

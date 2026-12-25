@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from './api.ts';
-import { failureMessage, rupiah } from './domain.ts';
+import { failureMessage, forceNotice, rupiah } from './domain.ts';
 import { officeApi } from './office-api.ts';
 import type { BranchSubmission } from './office-api.ts';
 import { currentPeriod, formatPeriod, PeriodControls } from './period-controls.tsx';
@@ -122,34 +122,33 @@ function RantingSetoran({ items, downloadingId, onPreview, onDownload, onReason 
 
   return (
     <ul className="task-list">
-      {items.map(item => (
-        <li className="panel" key={item.submission_id}>
-          <div className="history-top">
-            <div><strong>{item.officer_name || 'Petugas'}</strong><small>{item.branch_name}</small></div>
-            <span className={'status ' + (item.status === 'FINAL' ? 'synced' : 'queued')}>{setoranStatus[item.status]}</span>
-          </div>
-          <strong className="dashboard-amount">{rupiah.format(item.total)}</strong>
-          {item.needs_force && (
-            <p className="notice recap-force-note">
-              Masih ada tugas ACTIVE. Baca BA dulu, lalu Admin Ranting dapat memfinalkan dengan alasan.
-            </p>
-          )}
-          <div className="recap-actions">
-            <button type="button" className="secondary" onClick={() => onPreview(item)}>Baca BA</button>
-            {item.status === 'FINAL' && (
-              <button type="button" className="secondary" disabled={downloadingId !== null} onClick={() => onDownload(item)}>
-                {downloadingId === item.submission_id ? 'Menyiapkan…' : 'Unduh PDF'}
-              </button>
-            )}
-            {item.status === 'PPK_SIGNED' && item.needs_force && (
-              <button type="button" className="primary" onClick={() => onReason('force', item)}>Force finalize</button>
-            )}
-            {item.status === 'FINAL' && (
-              <button type="button" className="secondary" onClick={() => onReason('reopen', item)}>Buka kembali</button>
-            )}
-          </div>
-        </li>
-      ))}
+      {items.map(item => {
+        const notice = forceNotice(item);
+        return (
+          <li className="panel" key={item.submission_id}>
+            <div className="history-top">
+              <div><strong>{item.officer_name || 'Petugas'}</strong><small>{item.branch_name}</small></div>
+              <span className={'status ' + (item.status === 'FINAL' ? 'synced' : 'queued')}>{setoranStatus[item.status]}</span>
+            </div>
+            <strong className="dashboard-amount">{rupiah.format(item.total)}</strong>
+            {notice && <p className="notice recap-force-note">{notice}</p>}
+            <div className="recap-actions">
+              <button type="button" className="secondary" onClick={() => onPreview(item)}>Baca BA</button>
+              {item.status === 'FINAL' && (
+                <button type="button" className="secondary" disabled={downloadingId !== null} onClick={() => onDownload(item)}>
+                  {downloadingId === item.submission_id ? 'Menyiapkan…' : 'Unduh PDF'}
+                </button>
+              )}
+              {item.status === 'PPK_SIGNED' && item.needs_force && (
+                <button type="button" className="primary" onClick={() => onReason('force', item)}>Force finalize</button>
+              )}
+              {item.status === 'FINAL' && (
+                <button type="button" className="secondary" onClick={() => onReason('reopen', item)}>Buka kembali</button>
+              )}
+            </div>
+          </li>
+        );
+      })}
     </ul>
   );
 }

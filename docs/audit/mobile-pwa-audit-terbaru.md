@@ -1,6 +1,6 @@
 # Audit Implementasi PWA vs Blueprint Mobile
 
-Dibuat: Jumat, 25 Desember 2026 pukul 23.09.00
+Dibuat: Jumat, 25 Desember 2026 pukul 23.42.24
 
 ## Ringkasan
 
@@ -743,7 +743,7 @@ Dibuat: Jumat, 25 Desember 2026 pukul 23.09.00
 - Catatan agen: ADMIN_RANTING di tab Rekap (Batch 10): kartu Ringkasan Ranting dari branch/dashboard dengan parameter months, daftar Setoran PPK dengan Baca BA dan Unduh PDF, Force finalize serta Buka kembali lewat lembar alasan (tombol kirim mati sampai alasan 5/10 karakter; pesan tolak server diteruskan apa adanya), dan Berita Acara Ranting; teks arahan ke web dashboard dihapus; Periode berikutnya mati di bulan berjalan. Proxy membuka rute tersebut khusus ADMIN_RANTING. Dicek 25 Des 2026 lewat tes proxy dan klien PWA (43/43 lulus) serta uji klik demo lokal dengan data tiruan (bukan staging): force mengubah kartu menjadi Final, buka kembali mengembalikan ke Draf.
 - Status akhir: SELESAI
   - FOUND apps/pwa/src/admin-recap.tsx :: Ringkasan Ranting → apps/pwa/src/admin-recap.tsx:111 — // Bagian Admin Ranting mengikuti tab Rekap mobile: ringkasan ranting, daftar setoran
-  - FOUND apps/pwa/src/admin-recap.tsx :: Force finalize → apps/pwa/src/admin-recap.tsx:145 — <button type="button" className="primary" onClick={() => onReason('force', item)}>Force finalize</button>
+  - FOUND apps/pwa/src/admin-recap.tsx :: Force finalize → apps/pwa/src/admin-recap.tsx:143 — <button type="button" className="primary" onClick={() => onReason('force', item)}>Force finalize</button>
   - FOUND apps/pwa/src/admin-recap.tsx :: Buka kembali → apps/pwa/src/admin-recap.tsx:112 — // PPK, lalu memfinalkan setoran macet / membuka kembali setoran FINAL dengan alasan.
   - FOUND apps/pwa/src/admin-recap.tsx :: BranchReports → apps/pwa/src/admin-recap.tsx:85 — function BranchReports({ items, onOpen }: {
   - FOUND apps/pwa/src/ranting-api.ts :: force-finalize|reopen → apps/pwa/src/ranting-api.ts:52 — return authenticated<unknown>('submissions/' + encodeURIComponent(id) + '/force-finalize', account, {
