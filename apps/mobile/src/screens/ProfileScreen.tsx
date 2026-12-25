@@ -1,34 +1,21 @@
 import React, {useCallback, useEffect, useState} from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  Linking,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
-import {useFocusEffect} from '@react-navigation/native';
+import {Alert, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View} from 'react-native';
+import {useFocusEffect, useNavigation} from '@react-navigation/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import LinearGradient from 'react-native-linear-gradient';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import {useAuthStore, usePeriodStore, useTasksStore, useUpdateStore} from '../stores';
 import {getBiometryType, isBiometricAvailable} from '../services/biometric';
-import {
-  authService,
-  c1Service,
-  type BranchSubmissionRowDto,
-  type PeriodInfoDto,
-} from '../services/api';
+import {authService, c1Service, type PeriodInfoDto} from '../services/api';
 import {isManager, normalizeRole} from '../roles/roleMap';
 import {APP_VERSION} from '../config/appConfig';
-import {AppButton, AppCard, StatusBadge} from '../components/ui';
+import {AppButton, AppCard} from '../components/ui';
 import {PeriodChip} from '../components/PeriodChip';
 import {PasswordSheet} from '../components/PasswordSheet';
+import {BranchBaSection} from '../components/BranchBaSection';
+import type {MainNavigationProp} from '../navigation/types';
 import {Colors, ComponentSizes, Layout, Radius, Shadows, Spacing, Typography} from '../theme';
-import {formatCurrency, formatPeriod, periodKeyOf} from '../utils/format';
+import {formatPeriod, periodKeyOf} from '../utils/format';
 import {getErrorMessage} from '../utils/error';
 import {getInitials} from '../utils';
 
@@ -86,16 +73,16 @@ const ProfileScreen: React.FC = () => {
     }, [fetchStats, refreshPeriod]),
   );
 
-  // Berita Acara (halaman Profil). Hanya manager: daftarnya bersumber dari
-  // `GET /admin/branch-submissions`, yang bergerbang ADMIN_RANTING /
-  // ADMIN_KECAMATAN. Bendahara (STAF_KEUANGAN) belum punya endpoint daftar
-  // sendiri — inbox keuangannya adalah antrean pekerjaan, bukan arsip, jadi
-  // bagian ini tidak ditampilkan untuknya.
-  const canManageBa = isManager(normalizeRole(user?.role));
-  const [baRows, setBaRows] = useState<BranchSubmissionRowDto[]>([]);
-  const [baLoading, setBaLoading] = useState(false);
-  const [baError, setBaError] = useState<string | null>(null);
-  const [baBusyId, setBaBusyId] = useState<string | null>(null);
+  // Bagian Berita Acara: AR dipindah ke tab Rekap (Profil hanya menyimpan
+  // tautan lompat); AK tetap memakai daftar BA di Profil karena Rekap AK
+  // adalah rekap MWC yang tidak diubah Batch 7. Keduanya manager
+  // (ADMIN_RANTING / ADMIN_KECAMATAN); STAF_KEUANGAN tidak termasuk — inbox
+  // keuangannya adalah antrean pekerjaan di layar Laporan.
+  const navigation = useNavigation<MainNavigationProp>();
+  const roleKey = normalizeRole(user?.role);
+  const canManageBa = isManager(roleKey);
+  const isAr = roleKey === 'ADMIN_RANTING';
+  const isAk = roleKey === 'ADMIN_KECAMATAN';
 
   // Kata sandi mandiri (petugas): status menentukan label "Buat"/"Ubah".
   // Endpoint konfirmasinya menuntut officer, jadi seksi hanya untuk PETUGAS.
@@ -225,74 +212,6 @@ const ProfileScreen: React.FC = () => {
     refreshPeriod,
   ]);
 
-  /** BA sah = sudah kedua tanda tangan; di luar itu server menolak terbitkan. */
-  const baIsFinal = (status: string): boolean => status === 'FINAL' || status === 'FINAL_NOL';
-
-  const loadBa = useCallback(async () => {
-    if (!canManageBa) {
-      return;
-    }
-    setBaLoading(true);
-    setBaError(null);
-    try {
-      /* Periode eksplisit dari display_period: daftar BA mengikuti periode
-         aksi yang sama dengan banner & daftar tugas, bukan jam dinding. */
-      const res = await c1Service.getBranchSubmissions(displayYear, displayMonth);
-      if (!res.success || !res.data) {
-        throw new Error(res.error?.message || 'Gagal memuat daftar berita acara');
-      }
-      setBaRows(res.data);
-    } catch (error) {
-      setBaError(getErrorMessage(error, 'Gagal memuat daftar berita acara'));
-    } finally {
-      setBaLoading(false);
-    }
-  }, [canManageBa, displayMonth, displayYear]);
-
-  useEffect(() => {
-    loadBa();
-  }, [loadBa]);
-
-  const handleGenerateBa = useCallback(
-    async (row: BranchSubmissionRowDto) => {
-      setBaBusyId(row.id);
-      try {
-        const res = await c1Service.generateBranchBaPdf(row.id);
-        if (!res.success) {
-          throw new Error(res.error?.message || 'Gagal menerbitkan PDF');
-        }
-        // Muat ulang daftar: `pdf_url` baru terisi setelah server menyimpan
-        // berkas, dan itulah penanda yang memunculkan tombol Unduh.
-        await loadBa();
-        Alert.alert('PDF Siap', `Berita acara ${formatPeriod(row.period)} sudah diterbitkan.`);
-      } catch (error) {
-        Alert.alert('Gagal Menerbitkan', getErrorMessage(error, 'Tidak dapat menerbitkan PDF'));
-      } finally {
-        setBaBusyId(null);
-      }
-    },
-    [loadBa],
-  );
-
-  const handleDownloadBa = useCallback(async (row: BranchSubmissionRowDto) => {
-    setBaBusyId(row.id);
-    try {
-      // Tautan diambil tepat sebelum dibuka — umurnya hanya 600 detik.
-      const res = await c1Service.getBranchBaPdf(row.id);
-      if (!res.success || !res.data) {
-        throw new Error(res.error?.message || 'Gagal menyiapkan unduhan');
-      }
-      // Sengaja TANPA `Linking.canOpenURL`: di Android 11+ ia mengembalikan
-      // false untuk https bila `<queries>` tak dideklarasikan di manifes,
-      // sehingga unduhan yang sebenarnya bisa dilaporkan "tidak ada aplikasi".
-      await Linking.openURL(res.data.download_url);
-    } catch (error) {
-      Alert.alert('Gagal Mengunduh', getErrorMessage(error, 'Tidak dapat mengunduh PDF'));
-    } finally {
-      setBaBusyId(null);
-    }
-  }, []);
-
   return (
     <ScrollView
       style={styles.container}
@@ -332,68 +251,32 @@ const ProfileScreen: React.FC = () => {
         <InfoRow icon={'badge-account-outline'} label={'Peran akun'} value={role} last />
       </AppCard>
 
-      {canManageBa && (
+      {canManageBa && isAr ? (
         <>
           <Text style={styles.sectionTitle}>Berita Acara</Text>
           <AppCard variant={'elevated'} style={styles.infoCard}>
-            {baLoading && baRows.length === 0 ? (
-              <View style={styles.baStateRow}>
-                <ActivityIndicator />
-              </View>
-            ) : null}
-            {baError ? <Text style={styles.baError}>{baError}</Text> : null}
-            {!baLoading && !baError && baRows.length === 0 ? (
-              <Text style={styles.baStateRow}>
-                Belum ada setoran ranting pada periode berjalan.
-              </Text>
-            ) : null}
-            {baRows.map((row, index) => (
-              <View
-                key={row.id}
-                style={[styles.baRow, index === baRows.length - 1 && styles.infoRowLast]}>
-                <Text style={styles.baBranch} numberOfLines={1}>
-                  {row.branch_name || formatPeriod(row.period)}
+            <TouchableOpacity
+              accessibilityRole={'button'}
+              accessibilityLabel={'Buka Berita Acara ranting di tab Rekap'}
+              onPress={() => navigation.navigate('Rekap')}
+              style={styles.passwordRow}>
+              <Icon name={'file-document-outline'} size={22} color={Colors.brand.deepGreen} />
+              <View style={styles.infoContent}>
+                <Text style={styles.infoLabel}>Berita Acara ranting</Text>
+                <Text style={styles.infoValue}>
+                  Lihat daftar, baca, dan unduh PDF di tab Rekap.
                 </Text>
-                <View style={styles.baHead}>
-                  <Text style={styles.baMeta}>
-                    {formatPeriod(row.period)} • {formatCurrency(row.total_amount)}
-                  </Text>
-                  <StatusBadge
-                    status={baIsFinal(row.status) ? 'success' : 'pending'}
-                    label={baIsFinal(row.status) ? 'Sudah diterbitkan' : 'Belum diterbitkan'}
-                  />
-                </View>
-                {row.ba_number ? <Text style={styles.baMeta}>Nomor {row.ba_number}</Text> : null}
-                {!baIsFinal(row.status) ? (
-                  <Text style={styles.baWarn}>
-                    Belum sah — masih menunggu kedua tanda tangan, jadi belum bisa diterbitkan.
-                  </Text>
-                ) : (
-                  <View style={styles.baActions}>
-                    <AppButton
-                      label={baBusyId === row.id ? 'Memproses…' : 'Generate PDF'}
-                      onPress={() => handleGenerateBa(row)}
-                      disabled={baBusyId !== null}
-                      loading={baBusyId === row.id}
-                    />
-                    {/* Muncul hanya setelah server benar-benar menyimpan berkas
-                        (`pdf_url` terisi) — itulah "proses selesai" yang diminta. */}
-                    {row.pdf_url ? (
-                      <AppButton
-                        label={'Unduh PDF'}
-                        icon={'download'}
-                        variant={'outline'}
-                        onPress={() => handleDownloadBa(row)}
-                        disabled={baBusyId !== null}
-                      />
-                    ) : null}
-                  </View>
-                )}
               </View>
-            ))}
+              <Icon name={'chevron-right'} size={22} color={Colors.text.muted} />
+            </TouchableOpacity>
           </AppCard>
         </>
-      )}
+      ) : null}
+      {canManageBa && isAk ? (
+        <View style={styles.baProfileWrap}>
+          <BranchBaSection year={displayYear} month={displayMonth} />
+        </View>
+      ) : null}
 
       {biometricAvailable && (
         <>
@@ -628,28 +511,9 @@ const styles = StyleSheet.create({
     borderBottomColor: Colors.border.warm,
   },
   infoRowLast: {borderBottomWidth: 0},
-  baStateRow: {padding: Spacing.md},
-  baError: {...Typography.body, color: Colors.status.error, padding: Spacing.md},
-  baRow: {
-    padding: Spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border.warm,
-  },
-  baBranch: {...Typography.body, color: Colors.text.primary, fontWeight: '700'},
-  baHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-    marginTop: 2,
-  },
-  baMeta: {...Typography.caption, color: Colors.text.secondary, flex: 1},
-  baWarn: {...Typography.caption, color: Colors.status.warning, marginTop: Spacing.xs},
-  baActions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.sm,
-    marginTop: Spacing.sm,
+  baProfileWrap: {
+    paddingHorizontal: Layout.screenPadding,
+    marginTop: Spacing.lg,
   },
   infoIcon: {
     width: 42,

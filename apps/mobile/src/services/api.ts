@@ -1108,6 +1108,38 @@ export interface RantingSetoranItemDto {
   needs_force: boolean;
 }
 
+/**
+ * Ringkasan overview ranting Admin Ranting — mengikuti respons
+ * GET /admin/branch/dashboard (overviewService.getOverview, scope ranting).
+ * Hanya field yang dipakai kartu rekap mobile yang didaftarkan; field web
+ * lain (tren, snapshot, perbandingan) dibiarkan lewat indeks ini.
+ */
+export interface BranchDashboardDto {
+  scope: {
+    type: string;
+    district_id: string;
+    branch_id?: string;
+    branch_name?: string;
+  };
+  period: {year: number; month: number; months: number[]; timezone?: string; generated_at?: string};
+  summary: {
+    collection_nominal: number;
+    successful_collections: number;
+    total_officers: number;
+    active_cans: number;
+    inactive_cans: number;
+    damaged_cans: number;
+    lost_cans: number;
+    task_active: number;
+    task_closed: number;
+    task_completed: number;
+    task_uncollected: number;
+    task_total: number;
+    action_required: number;
+    [key: string]: unknown;
+  };
+}
+
 export interface MwcRecapDto {
   period: string;
   kartu_ranting: {
@@ -1307,6 +1339,23 @@ export const c1Service = {
     month?: number,
   ): Promise<ApiResponse<{period: string; items: RantingSetoranItemDto[]}>> => {
     return apiRequest(`/mobile/ranting/setoran${periodQuery(year, month)}`);
+  },
+  /**
+   * Ringkasan agregat ranting Admin Ranting (GET /admin/branch/dashboard),
+   * mengikuti overview web. PENTING: endpoint ini hanya membaca `year` dan
+   * `months` (jamak, daftar dipisah koma); `month` tunggal diabaikan dan
+   * server diam-diam memakai bulan kalender berjalan. Karena itu fungsi ini
+   * tidak memakai periodQuery() dan menyusun `months` eksplisit.
+   */
+  getBranchDashboard: async (
+    year?: number,
+    month?: number,
+  ): Promise<ApiResponse<BranchDashboardDto>> => {
+    const q = new URLSearchParams();
+    if (year !== undefined) q.append('year', String(year));
+    if (month !== undefined) q.append('months', String(month));
+    const qs = q.toString();
+    return apiRequest<BranchDashboardDto>(`/admin/branch/dashboard${qs ? `?${qs}` : ''}`);
   },
   /**
    * Daftar setoran ranting dalam cakupan akun (Profil → Berita Acara; juga

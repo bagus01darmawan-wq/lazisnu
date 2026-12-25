@@ -14,6 +14,7 @@ import {Alert, Linking} from 'react-native';
 const mockGetBranchSubmissions = jest.fn();
 const mockGenerateBranchBaPdf = jest.fn();
 const mockGetBranchBaPdf = jest.fn();
+const mockNavigate = jest.fn();
 
 /** Diubah per-tes untuk menguji gerbang peran. */
 let mockCurrentRole = 'ADMIN_RANTING';
@@ -24,7 +25,7 @@ jest.mock('@react-navigation/native', () => ({
   // ditiru dengan semantik mount (useEffect sekali) — pola yang sama dipakai
   // AuthenticatedScreens.test.tsx. useNavigation/useIsFocused disediakan
   // supaya komponen lain di pohon render tidak menerima undefined.
-  useNavigation: () => ({navigate: jest.fn(), goBack: jest.fn()}),
+  useNavigation: () => ({navigate: mockNavigate, goBack: jest.fn()}),
   useIsFocused: () => true,
   useFocusEffect: (mockCallback: () => void) => {
     const mockUseEffect = require('react').useEffect;
@@ -198,7 +199,9 @@ function pressByLabel(tree: renderer.ReactTestRenderer, label: string): void {
 
 describe('Halaman Profil — bagian Berita Acara', () => {
   beforeEach(() => {
-    mockCurrentRole = 'ADMIN_RANTING';
+    // Interaksi BA (daftar/generate/unduh) kini lewat BranchBaSection yang di
+    // Profil hanya tetap untuk AK; AR memakai tautan lompat ke tab Rekap.
+    mockCurrentRole = 'ADMIN_KECAMATAN';
     mockGetBranchSubmissions.mockReset();
     mockGenerateBranchBaPdf.mockReset();
     mockGetBranchBaPdf.mockReset();
@@ -276,6 +279,20 @@ describe('Halaman Profil — bagian Berita Acara', () => {
     const tree = await renderScreen();
     expect(labelsOf(tree)).not.toContain('Generate PDF');
     expect(textsOf(tree).join(' ')).toContain('Belum sah');
+  });
+
+  test('AR: BA pindah ke tab Rekap — Profil hanya tautan, tanpa muat daftar; tekan lompat ke Rekap', async () => {
+    mockCurrentRole = 'ADMIN_RANTING';
+    mockGetBranchSubmissions.mockResolvedValue({success: true, data: [rowFinal]});
+    const tree = await renderScreen();
+    expect(labelsOf(tree)).toContain('Buka Berita Acara ranting di tab Rekap');
+    expect(labelsOf(tree)).not.toContain('Generate PDF');
+    expect(mockGetBranchSubmissions).not.toHaveBeenCalled();
+
+    await act(async () => {
+      pressByLabel(tree, 'Buka Berita Acara ranting di tab Rekap');
+    });
+    expect(mockNavigate).toHaveBeenCalledWith('Rekap');
   });
 
   test('peran tanpa hak (PPK) tidak melihat bagian ini dan tidak memanggil API', async () => {

@@ -15,6 +15,7 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import {
   c1Service,
   type BaTextDto,
+  type BranchDashboardDto,
   type MwcRecapDto,
   type RantingSetoranItemDto,
 } from '../services/api';
@@ -24,6 +25,7 @@ import {AppButton} from '../components/ui/AppButton';
 import {AppTextInput} from '../components/ui/AppTextInput';
 import {StatusBadge} from '../components/ui/StatusBadge';
 import {BaPreviewSheet} from '../components/BaPreviewSheet';
+import {BranchBaSection} from '../components/BranchBaSection';
 import {Colors, ComponentSizes, Radius, Spacing, Typography} from '../theme';
 import {formatCurrency, formatPeriod, periodKeyOf} from '../utils/format';
 import {getErrorMessage} from '../utils/error';
@@ -48,6 +50,11 @@ export const RekapScreen: React.FC = () => {
   const [arError, setArError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+
+  // Ringkasan agregat ranting (GET /admin/branch/dashboard) untuk AR.
+  const [dash, setDash] = useState<BranchDashboardDto | null>(null);
+  const [dashLoading, setDashLoading] = useState(false);
+  const [dashError, setDashError] = useState<string | null>(null);
 
   // Pratinjau BA baca-saja untuk AR (tanpa onSign — AR tidak menandatangani).
   const [previewItem, setPreviewItem] = useState<RantingSetoranItemDto | null>(null);
@@ -86,9 +93,25 @@ export const RekapScreen: React.FC = () => {
     }
   }, [displayYear, displayMonth]);
 
+  const loadDashboard = useCallback(async () => {
+    setDashLoading(true);
+    setDashError(null);
+    try {
+      const res = await c1Service.getBranchDashboard(displayYear, displayMonth);
+      if (!res.success || !res.data) {
+        throw new Error(res.error?.message || 'Gagal memuat ringkasan ranting');
+      }
+      setDash(res.data);
+    } catch (e: unknown) {
+      setDashError(getErrorMessage(e, 'Gagal memuat ringkasan ranting'));
+    } finally {
+      setDashLoading(false);
+    }
+  }, [displayYear, displayMonth]);
+
   const load = useCallback(async () => {
     if (role === 'ADMIN_RANTING') {
-      await loadRanting();
+      await Promise.all([loadRanting(), loadDashboard()]);
       return;
     }
     if (role !== 'ADMIN_KECAMATAN') {
@@ -106,7 +129,7 @@ export const RekapScreen: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [displayMonth, displayYear, role, loadRanting]);
+  }, [displayMonth, displayYear, role, loadRanting, loadDashboard]);
 
   useEffect(() => {
     refreshPeriod();
@@ -226,7 +249,9 @@ export const RekapScreen: React.FC = () => {
       <AppHeader title="Rekap" variant="main" />
       <ScrollView
         contentContainerStyle={styles.body}
-        refreshControl={<RefreshControl refreshing={isLoading || arLoading} onRefresh={load} />}>
+        refreshControl={
+          <RefreshControl refreshing={isLoading || arLoading || dashLoading} onRefresh={load} />
+        }>
         {error ? (
           <AppCard>
             <Text style={styles.error}>{error}</Text>
@@ -276,6 +301,24 @@ export const RekapScreen: React.FC = () => {
         ) : null}
         {role === 'ADMIN_RANTING' ? (
           <View style={styles.arSection}>
+            {dash ? (
+              <AppCard>
+                <Text style={styles.cardTitle}>
+                  Ringkasan Ranting{dash.scope.branch_name ? ` • ${dash.scope.branch_name}` : ''}
+                </Text>
+                <Text style={styles.total}>{formatCurrency(dash.summary.collection_nominal)}</Text>
+                <Text style={styles.meta}>
+                  Petugas {dash.summary.total_officers} • Kaleng aktif {dash.summary.active_cans} •
+                  Tugas {dash.summary.task_closed}/{dash.summary.task_total}
+                </Text>
+              </AppCard>
+            ) : null}
+            {dashLoading && !dash ? <ActivityIndicator size="large" /> : null}
+            {dashError ? (
+              <AppCard>
+                <Text style={styles.error}>{dashError}</Text>
+              </AppCard>
+            ) : null}
             {arError ? (
               <AppCard>
                 <Text style={styles.error}>{arError}</Text>
@@ -360,6 +403,7 @@ export const RekapScreen: React.FC = () => {
               );
             })}
             {arLoading && arItems.length === 0 ? <ActivityIndicator size="large" /> : null}
+            <BranchBaSection year={displayYear} month={displayMonth} />
           </View>
         ) : null}
         {isLoading && role !== 'ADMIN_RANTING' ? <ActivityIndicator size="large" /> : null}
