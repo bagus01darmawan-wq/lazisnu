@@ -19,7 +19,8 @@ const financeRoles = ['STAF_KEUANGAN'];
 const setoranRoles = [...pickupRoles, ...financeRoles];
 const collectingRoles = ['STAF_PENGUMPULAN'];
 const districtRoles = ['ADMIN_KECAMATAN'];
-const reportingRoles = ['ADMIN_RANTING', ...districtRoles];
+const rantingRoles = ['ADMIN_RANTING'];
+const reportingRoles = [...rantingRoles, ...districtRoles];
 const pwaRoles = [...setoranRoles, ...collectingRoles, ...reportingRoles];
 const sessionIdRoute = /^\/api\/account\/sessions\/[0-9a-f-]{36}$/i;
 
@@ -42,6 +43,8 @@ function officeEndpoint(path, method) {
   const draft = path.match(/^\/api\/admin\/period-drafts\/[0-9a-f-]{36}(\/approve)?$/i);
   if (draft) return [draft[1] ? 'POST' : 'GET', [...collectingRoles, ...financeRoles]];
   if (path === '/api/admin/laporan-mwc') return ['GET', districtRoles];
+  // Ringkasan ranting (overview Admin Ranting): scope ditentukan server dari token.
+  if (path === '/api/admin/branch/dashboard') return ['GET', rantingRoles];
   // BA ranting: AR/AK + SK. SK baca daftar/PDF dan (keputusan pemilik) juga dapat
   // menerbitkan PDF; SP tetap ditolak (bukan peran keuangan/manajer).
   if (path === '/api/admin/branch-submissions'
@@ -53,16 +56,23 @@ const submissionRoutes = new Map([
   ['/api/submissions/signed-history', ['GET', pickupRoles]],
   ['/api/keuangan/inbox', ['GET', financeRoles]],
   ['/api/keuangan/history', ['GET', financeRoles]],
+  // Daftar setoran PPK ranting untuk Admin Ranting (tab Rekap).
+  ['/api/ranting/setoran', ['GET', rantingRoles]],
   ['/api/period-context', ['GET', pwaRoles]],
   ['/api/period-info', ['GET', pwaRoles]],
 ]);
 
 function submissionEndpoint(path) {
   if (submissionRoutes.has(path)) return submissionRoutes.get(path);
-  const action = path.match(/^\/api\/submissions\/[0-9a-f-]{36}\/(sign|countersign|berita-acara|pdf|pdf-versions)$/i)?.[1];
+  const action = path.match(/^\/api\/submissions\/[0-9a-f-]{36}\/(sign|countersign|force-finalize|reopen|berita-acara|pdf|pdf-versions)$/i)?.[1];
   if (action === 'sign') return ['POST', pickupRoles];
   if (action === 'countersign') return ['POST', financeRoles];
-  if (action) return ['GET', setoranRoles];
+  // Finalkan setoran macet dan buka kembali setoran FINAL: khusus Admin Ranting,
+  // mengikuti mobile. Kunci periode tetap bukan UI PWA; server memeriksa scope,
+  // alasan, status, dan versi.
+  if (action === 'force-finalize' || action === 'reopen') return ['POST', rantingRoles];
+  // Baca BA PPK: petugas, keuangan, dan Admin Ranting (membaca sebelum memfinalkan).
+  if (action) return ['GET', [...setoranRoles, ...rantingRoles]];
 }
 const mobileRoutes = new Map([
   ['/api/tasks', 'GET'],

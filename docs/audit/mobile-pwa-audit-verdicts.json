@@ -283,8 +283,8 @@
   },
   "F5-03": {
     "verdict": "lulus",
-    "catatan": "Manajer melihat bagian Berita Acara periode berjalan dari getBranchSubmissions, status terbit, tombol Generate PDF (POST pdf/generate) dan Unduh PDF (GET pdf) lewat proxy.",
-    "ditinjau": "2026-12-18",
+    "catatan": "Bagian Berita Acara di Profil (daftar BA periode berjalan dari getBranchSubmissions, status terbit, Generate PDF lewat POST pdf/generate, Unduh PDF lewat GET pdf) tetap untuk ADMIN_KECAMATAN dan STAF_KEUANGAN; ADMIN_RANTING hanya melihat tautan ke tab Rekap (Batch 10, mengikuti mobile Batch 7). Dicek 25 Des 2026 lewat tes proxy PWA dan uji klik demo lokal data tiruan: profil Admin Ranting menampilkan tautan, profil Admin Kecamatan tetap menampilkan daftar BA.",
+    "ditinjau": "2026-12-25",
     "oleh": "agen"
   },
   "F5-04": {
@@ -355,8 +355,8 @@
   },
   "F5-15": {
     "verdict": "lulus",
-    "catatan": "ADMIN_RANTING melihat arahan bahwa pengelolaan setoran dan kunci/tanda tangan tingkat ranting dilakukan lewat web dashboard dan HP bendahara MWC.",
-    "ditinjau": "2026-12-18",
+    "catatan": "ADMIN_RANTING di tab Rekap (Batch 10): kartu Ringkasan Ranting dari branch/dashboard dengan parameter months, daftar Setoran PPK dengan Baca BA dan Unduh PDF, Force finalize serta Buka kembali lewat lembar alasan (tombol kirim mati sampai alasan 5/10 karakter; pesan tolak server diteruskan apa adanya), dan Berita Acara Ranting; teks arahan ke web dashboard dihapus; Periode berikutnya mati di bulan berjalan. Proxy membuka rute tersebut khusus ADMIN_RANTING. Dicek 25 Des 2026 lewat tes proxy dan klien PWA (43/43 lulus) serta uji klik demo lokal dengan data tiruan (bukan staging): force mengubah kartu menjadi Final, buka kembali mengembalikan ke Draf.",
+    "ditinjau": "2026-12-25",
     "oleh": "agen"
   },
   "F6-01": {

@@ -6,6 +6,7 @@ import { accountApi } from './account-api.ts';
 import type { BranchSubmissionSummary, DeviceSession, PasswordStatus } from './account-api.ts';
 import { failureMessage, roleNames, rupiah, time } from './domain.ts';
 import type { PwaUser } from './domain.ts';
+import { navigateTo } from './navigation.ts';
 import { officeApi } from './office-api.ts';
 import { PasswordSheet } from './password-sheet.tsx';
 import { PeriodChip } from './period-chip.tsx';
@@ -315,9 +316,12 @@ export function AccountProfile({ user, offline, onFinishPeriod, period, finishDi
   const [advancedVisible, setAdvancedVisible] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateMessage, setUpdateMessage] = useState('');
-  const isManager = user.role === 'ADMIN_RANTING' || user.role === 'ADMIN_KECAMATAN';
+  const isAr = user.role === 'ADMIN_RANTING';
+  const isAk = user.role === 'ADMIN_KECAMATAN';
   // Batch 9: SK (Keuangan) juga membaca + menerbitkan/mengunduh BA ranting dari Profil.
   const isFinance = user.role === 'STAF_KEUANGAN';
+  // Batch 10: daftar BA ranting Admin Ranting hidup di tab Rekap (mengikuti mobile
+  // Batch 7); Profil hanya menyimpan tautan. AK tetap memakai daftar BA di Profil.
   const webauthnAvailable = typeof window !== 'undefined'
     && 'PublicKeyCredential' in window && !!navigator.credentials;
   const initials = user.full_name.trim().split(/\s+/).filter(Boolean).slice(0, 2)
@@ -396,7 +400,29 @@ export function AccountProfile({ user, offline, onFinishPeriod, period, finishDi
           label="Peran akun" value={roleNames[user.role]} />
       </section>
 
-      {(isManager || isFinance) && <ManagerBaSection account={user.id} offline={offline} />}
+      {isAr && (
+        <section className="panel" aria-labelledby="profile-ba-title">
+          <h2 id="profile-ba-title">Berita Acara</h2>
+          <button type="button" className="dashboard-link-card" onClick={() => navigateTo('rekap')}>
+            <span className="dashboard-link-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                <path d="M14 3v5h5M8 13h8m-8 4h8" />
+              </svg>
+            </span>
+            <span className="dashboard-link-text">
+              <strong>Berita Acara ranting</strong>
+              <small>Lihat daftar, baca, dan unduh PDF di tab Rekap.</small>
+            </span>
+            <svg className="dashboard-link-chevron" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+              strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+        </section>
+      )}
+      {(isAk || isFinance) && <ManagerBaSection account={user.id} offline={offline} />}
 
       <section className="panel profile-biometric" aria-labelledby="profile-biometric-title">
         <h2 id="profile-biometric-title">Keamanan Biometrik</h2>

@@ -6,7 +6,7 @@ import { storage } from './storage.ts';
 import { failureMessage, rupiah } from './domain.ts';
 import type { PwaUser } from './domain.ts';
 import { PeriodChip } from './period-chip.tsx';
-import { formatPeriod, PeriodControls } from './period-controls.tsx';
+import { currentPeriod, formatPeriod, PeriodControls } from './period-controls.tsx';
 import { PeriodReminders } from './field-information.tsx';
 import { SignatureForm } from './signature.tsx';
 import { submissionApi } from './submissions-api.ts';
@@ -26,12 +26,6 @@ function submissionLabel(item: Submission) {
   return item.bendahara_signer_id ? 'Menunggu finalisasi' : 'Menunggu tanda tangan keuangan';
 }
 
-function currentJakartaPeriod() {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit',
-  }).format(new Date());
-}
-
 function shiftPeriod(period: string, delta: number) {
   const [year, month] = period.split('-').map(Number);
   const shifted = new Date(Date.UTC(year, month - 1 + delta, 1));
@@ -39,7 +33,8 @@ function shiftPeriod(period: string, delta: number) {
   return result >= '2020-01' && result <= '2100-12' ? result : period;
 }
 
-function BaPreviewSheet({ visible, ba, loading, error, onClose, onSign }: {
+// Dipakai ulang halaman Rekap Admin Ranting (membaca BA sebelum memfinalkan).
+export function BaPreviewSheet({ visible, ba, loading, error, onClose, onSign }: {
   visible: boolean; ba?: BaText; loading: boolean; error: string;
   onClose: () => void; onSign?: () => void;
 }) {
@@ -458,7 +453,7 @@ export function SetoranPage({ user, offline, pendingForPeriod, refreshKey }: {
   }
 
   const inboxTotal = content?.kind === 'keuangan' ? content.inbox.reduce((total, item) => total + item.total, 0) : 0;
-  const nextHistoryDisabled = !historyPeriod || historyPeriod >= (shownPeriod ?? currentJakartaPeriod());
+  const nextHistoryDisabled = !historyPeriod || historyPeriod >= (shownPeriod ?? currentPeriod());
 
   return (
     <section aria-labelledby="setoran-title">

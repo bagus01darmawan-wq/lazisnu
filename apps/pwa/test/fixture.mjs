@@ -45,6 +45,8 @@ function calcBisyaroh(total) {
 }
 
 const DEMO_SUBMISSION_ID = '11111111-1111-4111-8111-111111111111';
+// Satu setoran macet (PPK_SIGNED, masih ada tugas ACTIVE) untuk daftar Admin Ranting.
+export const BLOCKED_SUBMISSION_ID = '22222222-2222-4222-8222-222222222222';
 const SIGNED_BA_NUMBER = '001/BA/XII/2026';
 const BA_DRAFT_WARNING = 'Draf';
 
@@ -53,6 +55,7 @@ export function createFixture({ freshTask = false, waitingFor } = {}) {
   const saved = new Map();
   const skipped = new Map();
   const submissions = new Map();
+  submissions.set(BLOCKED_SUBMISSION_ID, { id: BLOCKED_SUBMISSION_ID, status: 'PPK_SIGNED', version: 2 });
   let ownerWhatsapp = task.owner_whatsapp;
   const sessions = new Set();
   const requests = [];
@@ -165,8 +168,26 @@ export function createFixture({ freshTask = false, waitingFor } = {}) {
     if (path === '/v1/auth/me') return send(200, ok({ ...user, id: claims.userId, role: claims.role, officer: { is_active: true } }));
     if (path === '/v1/auth/password/status') return send(200, ok({ password_set: true, password_set_at: null, otp_phone: '628000000001' }));
     if (path === '/v1/auth/sessions') return send(200, ok([{ id: 's1', device_label: 'Fixture', ip_address: 'fixture-private', is_current: true }]));
-    if (path === '/v1/admin/branch-submissions' || path === '/v1/admin/period-drafts' || path === '/v1/admin/laporan-mwc') {
+    if (path === '/v1/admin/branch-submissions' || path === '/v1/admin/period-drafts') {
       return send(200, ok([]));
+    }
+    // Rekap MWC: objek berbentuk seperti services/mwcRecap.ts. Daftar kosong akan
+    // membuat halaman Rekap Admin Kecamatan membaca kolom yang tidak ada.
+    if (path === '/v1/admin/laporan-mwc') {
+      const [year, month] = queryPeriod().split('-').map(Number);
+      return send(200, ok({
+        period: queryPeriod(), period_year: year, period_month: month,
+        kartu_ranting: {
+          total: 46000, bisyaroh: 5000, ekspektasi_share: 13800, share_mwc: 13800, bersih: 27200,
+          reported_count: 1, final_nol_count: 0, belum_lapor_count: 0,
+        },
+        kartu_program: { total: 90000, bisyaroh: 9000, bersih: 63000, reported_count: 1, belum_lapor_count: 0 },
+        rows: [{
+          branch_id: 'branch-uji', branch_name: user.branch_name, kind: 'RANTING', status: 'FINAL',
+          total: 46000, selisih_share: 0, variance_reason: null, linked_periods: null,
+          collection_count: 2, version: 1, aggregate_total: 46000, flags: [],
+        }],
+      }));
     }
     if (/^\/v1\/admin\/period-drafts\/[0-9a-f-]{36}\/approve$/.test(path)) return send(200, ok({ created_assignments: 1 }));
     if (req.method === 'GET' && /^\/v1\/admin\/period-drafts\/[0-9a-f-]{36}$/.test(path)) {
@@ -214,6 +235,42 @@ export function createFixture({ freshTask = false, waitingFor } = {}) {
         id: DEMO_SUBMISSION_ID, period, period_year: 2026, period_month: 12, officer_name: user.full_name,
       }] : [];
       return send(200, ok({ period, items }));
+    }
+    if (path === '/v1/admin/branch/dashboard') {
+      return send(200, ok({
+        scope: { type: 'branch', branch_id: 'branch-uji', branch_name: user.branch_name },
+        summary: { collection_nominal: 46000, total_officers: 3, active_cans: 5, task_closed: 1, task_total: 2 },
+      }));
+    }
+    if (path === '/v1/mobile/ranting/setoran' && req.method === 'GET') {
+      const period = queryPeriod();
+      const items = period !== task.period ? [] : [BLOCKED_SUBMISSION_ID, DEMO_SUBMISSION_ID].map(id => {
+        const state = submissionState(id);
+        return {
+          kind: 'ppk', submission_id: id, branch_id: 'branch-uji', branch_name: user.branch_name,
+          officer_name: id === BLOCKED_SUBMISSION_ID ? 'Petugas Macet' : user.full_name,
+          total: id === BLOCKED_SUBMISSION_ID ? 34000 : periodTotals(period).total_amount,
+          status: state.status, version: state.version, needs_force: id === BLOCKED_SUBMISSION_ID,
+        };
+      });
+      return send(200, ok({ period, items }));
+    }
+    const rantingAction = path.match(/^\/v1\/mobile\/submissions\/([0-9a-f-]{36})\/(force-finalize|reopen)$/);
+    if (rantingAction) {
+      const [, id, action] = rantingAction;
+      const state = submissionState(id);
+      const reopen = action === 'reopen';
+      const reason = reopen ? input.reason : input.force_reason;
+      // Server: alasan wajib (force min 5, reopen min 10), status dan versi harus cocok.
+      if (typeof reason !== 'string' || reason.trim().length < (reopen ? 10 : 5)) {
+        return send(400, error('VALIDATION_ERROR'));
+      }
+      if (input.expected_version !== state.version || state.status !== (reopen ? 'FINAL' : 'PPK_SIGNED')) {
+        return send(409, error('CONFLICT'));
+      }
+      const result = { ...state, status: reopen ? 'DRAFT' : 'FINAL', version: state.version + 1 };
+      submissions.set(id, result);
+      return send(200, ok(result));
     }
     const submissionRoute = path.match(/^\/v1\/mobile\/submissions\/([0-9a-f-]{36})\/(sign|countersign|berita-acara|pdf|pdf-versions)$/);
     if (submissionRoute) {

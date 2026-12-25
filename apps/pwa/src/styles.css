@@ -1036,7 +1036,12 @@ input, select, textarea {
 .setoran-sheet-body .amount-list { margin: 0; }
 .setoran-sheet-body .empty { margin: 0; }
 .setoran-sheet-actions { grid-template-columns: 1fr 1fr; }
+.setoran-sheet textarea { min-height: 84px; }
 .setoran-download { width: 100%; }
+.recap-reason-hint { margin: 0; }
+.recap-meta { margin: 0; }
+.recap-force-note { margin: 10px 0 0; }
+.recap-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .history-period-row {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 6px 0; border-top: 1px solid var(--color-border-warm); border-bottom: 1px solid var(--color-border-warm);

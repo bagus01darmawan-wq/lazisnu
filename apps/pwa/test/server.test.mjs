@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
 import { createPwaServer } from '../server.mjs';
-import { createFixture, listen } from './fixture.mjs';
+import { BLOCKED_SUBMISSION_ID, createFixture, listen } from './fixture.mjs';
 import signatureFixture from './signature-fixture.cjs';
 
 const fixture = createFixture();
@@ -221,6 +221,87 @@ test('Batch 9: SK draft+BA, SP ubah/hapus item, dan batas peran proxy', async ()
   assert.equal((await post('admin/branch-submissions/' + baId + '/pdf/generate', {}, sk)).status, 200);
   // SP tetap ditolak untuk BA ranting.
   assert.equal((await get('admin/branch-submissions', sp)).status, 403);
+});
+
+test('Batch 10: AR daftar setoran, ringkasan, baca BA PPK, force/reopen; peran lain ditolak proxy', async () => {
+  async function login(identifier) {
+    const response = await post('login', { identifier, password: 'uji-saja' });
+    assert.equal(response.status, 200);
+    return { Cookie: cookieHeader(response), 'X-PWA-Account': (await response.json()).data.id };
+  }
+  const ar = await login('admin-uji');
+  const others = [await login('kecamatan-uji'), await login('keuangan-uji'), await login('pengumpulan-uji'), await login('petugas-uji')];
+  const sk = others[1];
+  const id = () => crypto.randomUUID();
+  const get = (route, headers) => fetch(host + '/api/' + route, { headers });
+  const send = (route, headers, body) => fetch(host + '/api/' + route, {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  });
+
+  // Daftar setoran PPK dan ringkasan ranting: hanya AR, diteruskan ke jalur server yang benar.
+  const list = await get('ranting/setoran?year=2026&month=12', ar);
+  assert.equal(list.status, 200);
+  assert.equal(list.headers.get('cache-control'), 'no-store');
+  const items = (await list.json()).data.items;
+  assert.equal(items.find(item => item.needs_force).status, 'PPK_SIGNED');
+  assert.equal(fixture.requests.at(-1).url, '/v1/mobile/ranting/setoran?year=2026&month=12');
+  const dashboard = await get('admin/branch/dashboard?year=2026&months=12', ar);
+  assert.equal(dashboard.status, 200);
+  assert.equal((await dashboard.json()).data.summary.collection_nominal, 46000);
+  assert.equal(fixture.requests.at(-1).url, '/v1/admin/branch/dashboard?year=2026&months=12');
+  const before = fixture.requests.length;
+  for (const other of others) {
+    assert.equal((await get('ranting/setoran', other)).status, 403);
+    assert.equal((await get('admin/branch/dashboard', other)).status, 403);
+  }
+  assert.equal(fixture.requests.length, before);
+
+  // Baca BA PPK: AR kini diizinkan; petugas & SK tetap; AK & SP tetap ditolak.
+  for (const [path, status] of [['berita-acara', 200], ['pdf-versions', 200], ['pdf', 409]]) {
+    const response = await get('submissions/' + id() + '/' + path, ar);
+    assert.equal(response.status, status);
+    assert.equal(fixture.requests.at(-1).path.split('/').at(-1), path);
+  }
+  const read = fixture.requests.length;
+  for (const allowed of [sk, others[3]]) {
+    assert.equal((await get('submissions/' + id() + '/berita-acara', allowed)).status, 200);
+  }
+  for (const denied of [others[0], others[2]]) {
+    assert.equal((await get('submissions/' + id() + '/berita-acara', denied)).status, 403);
+  }
+  assert.equal(fixture.requests.length, read + 2);
+
+  // Penolakan aturan server (alasan terlalu pendek; status/versi tidak cocok) diteruskan apa adanya.
+  const submission = 'submissions/' + BLOCKED_SUBMISSION_ID + '/';
+  assert.equal((await send(submission + 'force-finalize', ar, { force_reason: 'a', expected_version: 2 })).status, 400);
+  assert.equal((await send(submission + 'reopen', ar, { reason: 'alasan yang cukup panjang', expected_version: 2 })).status, 409);
+
+  // Force-finalize dan reopen: hanya AR; alasan dan versi diteruskan apa adanya.
+  const force = await send(submission + 'force-finalize', ar, { force_reason: 'PPK sakit, sisa 1 kaleng', expected_version: 2 });
+  assert.equal(force.status, 200);
+  assert.equal((await force.json()).data.status, 'FINAL');
+  assert.equal(fixture.requests.at(-1).path, '/v1/mobile/' + submission + 'force-finalize');
+  assert.deepEqual(fixture.requests.at(-1).input, { force_reason: 'PPK sakit, sisa 1 kaleng', expected_version: 2 });
+  const reopened = await send(submission + 'reopen', ar, { reason: 'ada koreksi nominal dari PPK', expected_version: 3 });
+  assert.equal(reopened.status, 200);
+  assert.equal((await reopened.json()).data.status, 'DRAFT');
+  assert.equal(fixture.requests.at(-1).path, '/v1/mobile/' + submission + 'reopen');
+  assert.deepEqual(fixture.requests.at(-1).input, { reason: 'ada koreksi nominal dari PPK', expected_version: 3 });
+
+  const blocked = fixture.requests.length;
+  for (const other of others) {
+    assert.equal((await send(submission + 'force-finalize', other, { force_reason: 'alasan uji' })).status, 403);
+    assert.equal((await send(submission + 'reopen', other, { reason: 'alasan uji panjang' })).status, 403);
+  }
+  assert.equal((await send(submission + 'force-finalize', {}, { force_reason: 'alasan uji' })).status, 401);
+  // Rute yang tidak dibuka tetap ditolak: metode salah, generate PDF PPK, dan
+  // buka kembali BA ranting (bukan lingkup batch ini).
+  assert.equal((await send('admin/branch/dashboard', ar, {})).status, 404);
+  assert.equal((await send(submission + 'pdf/generate', ar, {})).status, 404);
+  assert.equal((await send('admin/branch-submissions/' + id() + '/reopen', ar, { reason: 'bukan lingkup batch ini' })).status, 404);
+  assert.equal(fixture.requests.length, blocked);
 });
 
 test('profil menyembunyikan nomor penuh, alamat IP sesi, dan tidak meneruskan nomor OTP kiriman klien', async () => {

@@ -22,7 +22,7 @@ Bagian ini merangkum alasan PWA dibuat dan batasannya, dihimpun dari `README.md`
 ### 0.3 Ruang lingkup yang belum masuk
 
 - Paket awal PWA belum mencakup **Web Push**, **biometrik**, dan tombol **Generate PDF** terpisah. Pengingat dalam aplikasi tetap tersedia; backend menyiapkan PDF BA saat diminta untuk diunduh.
-- Finalisasi paksa, kunci periode, dan pembukaan kembali setoran oleh admin tetap kewenangan backend (bukan UI PWA). Web Push dan padanan biometrik (WebAuthn/passkey) masih berstatus backlog keputusan.
+- Kunci periode tetap kewenangan backend (bukan UI PWA). Finalisasi paksa (*force finalize*) dan pembukaan kembali setoran PPK oleh Admin Ranting tersedia di tab Rekap PWA mengikuti mobile (keputusan pemilik 23 Des 2026 atas N-01; dijalankan Batch 10). Web Push dan padanan biometrik (WebAuthn/passkey) masih berstatus backlog keputusan.
 - Perilaku yang bergantung perangkat (getaran, izin kamera, pemasangan/pembaruan service worker) perlu padanan web yang aman dan tidak wajib identik dengan Android.
 
 ### 0.4 Implikasi untuk implementasi checklist
@@ -435,7 +435,8 @@ Sumber: `apps/mobile/src/screens/ProfileScreen.tsx`.
   - InfoRow: phone-outline + "Nomor handphone" + phone.
   - InfoRow: map-marker-outline + "Nama ranting" + branch_name.
   - InfoRow (last): badge-account-outline + "Peran akun" + role.
-- (Kondisional canManageBa = manager) Section "Berita Acara": AppCard:
+- (Batch 7) ADMIN_RANTING: Section "Berita Acara" hanya AppCard tautan "Berita Acara ranting — Lihat daftar, baca, dan unduh PDF di tab Rekap." → navigation.navigate('Rekap').
+- (Kondisional canManageBa = ADMIN_KECAMATAN) Section "Berita Acara": AppCard:
   - loading (baRows empty) → ActivityIndicator.
   - baError → teks merah.
   - empty → "Belum ada setoran ranting pada periode berjalan."
@@ -700,7 +701,7 @@ PWA Keuangan (office app) sudah punya SetoranPage. Yang bisa diselaraskan:
 
 ## 16. RekapScreen (Deep Extraction)
 
-Sumber: `apps/mobile/src/screens/RekapScreen.tsx`.
+Sumber: `apps/mobile/src/screens/RekapScreen.tsx`. Bagian ADMIN_RANTING diperbarui 25 Des 2026 (Batch 10) mengikuti mobile Batch 6–7.
 
 ### 16.1 Layout
 - View container (bg page).
@@ -711,23 +712,34 @@ Sumber: `apps/mobile/src/screens/RekapScreen.tsx`.
   - Card "Perolehan Ranting • {period}": total (display) + meta "Share MWC {share_mwc} • Lapor {reported_count} • NOL {final_nol_count} • Belum {belum_lapor_count}".
   - Card "Perolehan Program MWC": total (display) + meta "Bruto penuh (tanpa share 30%)".
   - recap.rows.map → AppCard: rowBetween (branch_name + StatusBadge: FINAL→success, FINAL_NOL→pending, else error; label BELUM_LAPOR/"BELUM LAPOR" else status) + meta "{total} • {flags.join(', ')}" (jika flags).
-- Jika role ADMIN_RANTING: AppCard meta "Kelola setoran ranting melalui web dashboard. Kunci ranting & tanda tangan tingkat ranting dilakukan di HP bendahara MWC."
-- ActivityIndicator (jika isLoading).
+- Jika role ADMIN_RANTING (Batch 6–7):
+  - Card "Ringkasan Ranting • {scope.branch_name}" (jika dash): total = summary.collection_nominal + meta "Petugas {total_officers} • Kaleng aktif {active_cans} • Tugas {task_closed}/{task_total}" (GET /admin/branch/dashboard).
+  - Kartu galat dashError / arError / actionError (AppCard teks merah); "Belum ada setoran PPK periode …" bila daftar kosong.
+  - arItems.map → AppCard: rowBetween (officer_name || "Petugas" + branch_name; StatusBadge FINAL→success, PPK_SIGNED→pending, lainnya→offline; label = status) + total + forceBox (jika needs_force: "Masih ada tugas ACTIVE. Baca BA dulu, lalu Admin Ranting dapat memfinalkan dengan alasan.") + arActions: "Baca BA" (selalu), "Unduh PDF" (FINAL), "Force finalize" (PPK_SIGNED && needs_force), "Buka kembali" (FINAL).
+  - BranchBaSection: judul "Berita Acara" + daftar BA ranting, status "Sudah/Belum diterbitkan", tombol "Generate PDF" + "Unduh PDF" (jika pdf_url).
+- ActivityIndicator (jika isLoading dan bukan ADMIN_RANTING).
+- BaPreviewSheet (jika previewItem): baca BA PPK tanpa tombol tanda tangan.
+- Modal alasan (jika reasonMode): judul "Force finalize setoran" / "Buka kembali setoran FINAL", subjudul petugas • ranting • total, petunjuk, TextInput multiline (maxLength 255), "Batal" + tombol kirim (nonaktif sampai alasan minimal 5 / 10 karakter). Bukan Alert.prompt.
 
 ### 16.2 State & Data
 - role dari useAuthStore.
 - recap (MwcRecapDto), isLoading, error.
+- ADMIN_RANTING: arItems (RantingSetoranItemDto[]), arLoading, arError, actionError, downloadingId; dash (BranchDashboardDto), dashLoading, dashError; previewItem/previewBa/previewLoading/previewError; reasonMode ('force'|'reopen'), reasonTarget, reasonText, reasonBusy, reasonError.
 - displayYear/displayMonth dari context display_period; refreshPeriod.
 - displayKey.
-- load: jika role !== ADMIN_KECAMATAN → isLoading false; else getLaporanMwc(displayYear, displayMonth) → setRecap.
+- load: ADMIN_RANTING → loadRanting (GET /mobile/ranting/setoran) dan loadDashboard (GET /admin/branch/dashboard, parameter `months`) sekaligus; ADMIN_KECAMATAN → getLaporanMwc(displayYear, displayMonth) → setRecap; lainnya → isLoading false.
 
 ### 16.3 Interaksi
 - useEffect: refreshPeriod + load on mount/load change.
 - RefreshControl → load.
+- "Baca BA" → openPreview → getBeritaAcara(submission_id) → BaPreviewSheet.
+- "Unduh PDF" → getPdf → Linking.openURL(download_url).
+- "Force finalize" → openReason('force') → submitReason → forceFinalizePpk({force_reason, expected_version: item.version}); "Buka kembali" → openReason('reopen') → reopenPpk({reason, expected_version: item.version}); berhasil → loadRanting.
+- Pesan galat server (getErrorMessage) tampil di lembar alasan.
 
 ### 16.4 Perilaku Penting
 - ADMIN_KECAMATAN: 2 kartu rekap MWC (FINAL saja) + daftar ranting.
-- ADMIN_RANTING: hanya info (kelola via web dashboard, kunci ranting di HP bendahara MWC).
+- ADMIN_RANTING: ringkasan ranting + daftar setoran PPK semua status; setoran macet (PPK_SIGNED + needs_force) difinalkan dengan alasan, setoran FINAL bisa dibuka kembali dengan alasan. Bukan lagi arahan ke web dashboard/HP bendahara MWC.
 - Status badge: FINAL (success), FINAL_NOL (pending), BELUM_LAPOR (error, label "BELUM LAPOR").
 - flags ditampilkan di meta row.
 
@@ -737,6 +749,7 @@ PWA Rekap sudah ada (AdminRecapPage di office app). Yang bisa diselaraskan:
 - Daftar ranting dengan status badge + flags.
 - Period display.
 - RefreshControl.
+- ADMIN_RANTING (Batch 10): kartu Ringkasan Ranting (`rantingApi.branchDashboard`, parameter `months`), daftar Setoran PPK (`rantingApi.rantingSetoran`) dengan Baca BA (BaPreviewSheet), Unduh PDF, Force finalize, dan Buka kembali lewat lembar alasan (min 5/10 karakter; pesan server apa adanya; saat versi berubah lembar ditutup dan daftar dimuat ulang), lalu Berita Acara Ranting (BranchReports + BaDocument). Profil AR hanya tautan ke tab Rekap. Proxy membuka rute ini khusus ADMIN_RANTING; "Periode berikutnya" berhenti di bulan berjalan karena ringkasan menolak periode masa depan.
 
 ### 16.6 Gap PWA vs Mobile
 - PWA Rekap mungkin berbeda layout; perlu selaraskan 2 kartu + daftar ranting.
@@ -1674,7 +1687,7 @@ Format `docs/audit/mobile-pwa-audit-verdicts.json`:
 |---|---|---|---|
 | F5-01 | Profil: header gradient + avatar + PeriodChip | Header profil bergradien dengan avatar/inisial besar, nama, peran, dan PeriodChip toleransi/sisa hari | [x] |
 | F5-02 | Profil: kartu Informasi akun berikon | Kartu informasi akun berisi nama lengkap, nomor handphone, nama ranting, dan peran dengan ikon per baris | [x] |
-| F5-03 | Profil: Berita Acara untuk manajer (generate/unduh PDF) | Bagian Berita Acara untuk ADMIN_RANTING/ADMIN_KECAMATAN: daftar BA periode berjalan, status final, tombol Generate PDF dan Unduh PDF | [x] |
+| F5-03 | Profil: Berita Acara untuk ADMIN_KECAMATAN/Staf Keuangan; tautan untuk ADMIN_RANTING | Bagian Berita Acara di Profil untuk ADMIN_KECAMATAN dan STAF_KEUANGAN: daftar BA periode berjalan, status final, tombol Generate PDF dan Unduh PDF. ADMIN_RANTING hanya melihat tautan ke tab Rekap (mengikuti mobile Batch 7) | [x] |
 | F5-04 | Profil: keamanan biometrik (WebAuthn/passkey) | Bagian biometrik memakai WebAuthn/passkey (atau keputusan tertulis bahwa fitur ini tidak berlaku di web) | [x] |
 | F5-05 | Profil: security notice, Danger Area, versi & cek pembaruan | Security notice, area lipat berisi Selesai Periode + Keluar Akun, serta baris versi dengan Cek Pembaruan | [x] |
 | F5-06 | Setoran: PeriodChip + kartu submission berstatus | Layar Setoran Saya menampilkan PeriodChip, kartu submission (periode, total, jumlah kaleng, status badge PPK/Bendahara) | [x] |
@@ -1686,7 +1699,7 @@ Format `docs/audit/mobile-pwa-audit-verdicts.json`:
 | F5-12 | Keuangan: rute/tab Laporan + kartu rekap | Peran STAF_KEUANGAN punya halaman Laporan dengan kartu rekap (draft menunggu + total nilai) | [x] |
 | F5-13 | Keuangan: pratinjau + countersign + riwayat per periode | Antrean BA membuka pratinjau, menandatangani sebagai bendahara, dan riwayat BA dapat ditelusuri per periode | [x] |
 | F5-14 | Rekap: dua kartu MWC + daftar ranting + flags | ADMIN_KECAMATAN melihat Perolehan Ranting, Perolehan Program MWC, daftar ranting dengan status badge dan flags | [x] |
-| F5-15 | Rekap: informasi untuk ADMIN_RANTING | ADMIN_RANTING melihat arahan bahwa pengelolaan setoran dilakukan lewat web dashboard | [x] |
+| F5-15 | Rekap: ADMIN_RANTING — ringkasan, setoran PPK, force/buka kembali, BA ranting | ADMIN_RANTING melihat kartu Ringkasan Ranting, daftar setoran PPK dengan Baca BA dan Unduh PDF, tombol Force finalize (PPK_SIGNED + needs_force) dan Buka kembali (FINAL) lewat lembar alasan (min 5/10 karakter, pesan server apa adanya), serta Berita Acara Ranting; tanpa arahan ke web dashboard | [x] |
 
 ### 27.9 Checklist F6 — Komponen & Modal Reusable
 
@@ -1931,6 +1944,7 @@ Blok di bawah dibaca oleh `scripts/audit-mobile-pwa.mjs`. Jangan ubah formatnya;
   ],
   "F5-03": [
     { "file": "apps/pwa/src/account-profile.tsx", "match": "Berita Acara|getBranchSubmissions" },
+    { "file": "apps/pwa/src/account-profile.tsx", "match": "tab Rekap" },
     { "file": "apps/pwa/src/office-api.ts", "match": "generateBranchBa|branch.*BaPdf|branch-ba" },
     { "file": "apps/pwa/src/account-api.ts", "match": "getBranchSubmissions|branchSubmissions" }
   ],
@@ -1985,8 +1999,13 @@ Blok di bawah dibaca oleh `scripts/audit-mobile-pwa.mjs`. Jangan ubah formatnya;
     { "file": "apps/pwa/src/admin-recap.tsx", "match": "flags" }
   ],
   "F5-15": [
-    { "file": "apps/pwa/src/admin-recap.tsx", "match": "web dashboard|Kelola setoran ranting" },
-    { "file": "apps/pwa/src/admin-recap.tsx", "match": "BranchReports" }
+    { "file": "apps/pwa/src/admin-recap.tsx", "match": "Ringkasan Ranting" },
+    { "file": "apps/pwa/src/admin-recap.tsx", "match": "Force finalize" },
+    { "file": "apps/pwa/src/admin-recap.tsx", "match": "Buka kembali" },
+    { "file": "apps/pwa/src/admin-recap.tsx", "match": "BranchReports" },
+    { "file": "apps/pwa/src/ranting-api.ts", "match": "force-finalize|reopen" },
+    { "file": "apps/pwa/server.mjs", "match": "ranting/setoran" },
+    { "file": "apps/pwa/server.mjs", "match": "branch/dashboard" }
   ],
   "F6-01": [
     { "file": "apps/pwa/src/styles.css", "match": "danger-outline|dangerOutline" },
