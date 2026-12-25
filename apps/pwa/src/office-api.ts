@@ -1,4 +1,4 @@
-import { api, authenticated } from './api.ts';
+import { api, authenticated, authenticatedDelete, authenticatedPatch } from './api.ts';
 import { periodQuery } from './period-controls.tsx';
 
 interface ApprovalSummary {
@@ -29,7 +29,15 @@ export interface DraftDetail {
   prepared_at: string;
   approved_at: string | null;
   approved_by_role: string | null;
-  items: { id: string; qr_code: string | null; owner_name: string; officer_name: string }[];
+  items: {
+    id: string;
+    qr_code: string | null;
+    owner_name: string;
+    officer_name: string;
+    officer_id?: string | null;
+    can_id?: string | null;
+  }[];
+  candidates?: { id: string; name: string }[];
 }
 
 export interface BranchSubmission {
@@ -61,13 +69,14 @@ interface DistrictRecap {
 }
 
 export const officeApi = {
-  async approvals(account: string, requestedPeriod?: string) {
+  async approvals(account: string, requestedPeriod?: string, role?: string) {
     const period = requestedPeriod ?? await api.displayPeriod(account);
     const query = periodQuery(period);
-    const [summary, drafts] = await Promise.all([
-      authenticated<ApprovalSummary>('staf/ringkasan?' + query, account),
-      authenticated<PeriodDraft[]>('admin/period-drafts?' + query, account),
-    ]);
+    const drafts = await authenticated<PeriodDraft[]>('admin/period-drafts?' + query, account);
+    // SK (Keuangan) tidak punya ringkasan staf pengumpulan; layanannya daftar draf + setujui.
+    // SP tetap memuat ringkasan seperti sebelumnya.
+    if (role === 'STAF_KEUANGAN') return { period, summary: undefined as ApprovalSummary | undefined, drafts };
+    const summary = await authenticated<ApprovalSummary>('staf/ringkasan?' + query, account);
     return { period, summary, drafts };
   },
 
@@ -78,6 +87,18 @@ export const officeApi = {
   approve(account: string, id: string) {
     return authenticated<{ draft_id: string; period: string; created_assignments: number }>(
       'admin/period-drafts/' + encodeURIComponent(id) + '/approve', account, {},
+    );
+  },
+
+  updateDraftItem(account: string, itemId: string, officerId: string) {
+    return authenticatedPatch<unknown>(
+      'admin/period-drafts/items/' + encodeURIComponent(itemId), account, { officer_id: officerId },
+    );
+  },
+
+  deleteDraftItem(account: string, itemId: string) {
+    return authenticatedDelete<unknown>(
+      'admin/period-drafts/items/' + encodeURIComponent(itemId), account,
     );
   },
 

@@ -5,18 +5,20 @@ import { failureMessage, time } from './domain.ts';
 import { officeApi } from './office-api.ts';
 import type { DraftDetail, PeriodDraft } from './office-api.ts';
 import { formatPeriod, PeriodControls } from './period-controls.tsx';
+import { OptionList } from './option-list.tsx';
 
 const draftStatus = { PENDING: 'Menunggu persetujuan', ESCALATED: 'Menunggu lama', APPROVED: 'Disetujui' };
 const periodStatus: Record<string, string> = {
   OPEN: 'Terbuka', TOLERANCE: 'Masa toleransi', LOCKED: 'Dikunci', DIBUKA_SEBAGIAN: 'Dibuka sebagian',
 };
 
-function DraftReview({ account, draft, offline, onBack, onApproved }: {
+function DraftReview({ account, draft, offline, onBack, onApproved, canEdit }: {
   account: string;
   draft: PeriodDraft;
   offline: boolean;
   onBack: () => void;
   onApproved: (created: number) => void;
+  canEdit: boolean;
 }) {
   const [detail, setDetail] = useState<DraftDetail>();
   const [loadError, setLoadError] = useState('');
@@ -24,6 +26,48 @@ function DraftReview({ account, draft, offline, onBack, onApproved }: {
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const approving = useRef(false);
+  const [editItemId, setEditItemId] = useState<string | null>(null);
+  const [selectedOfficer, setSelectedOfficer] = useState<string | null>(null);
+  const [itemBusy, setItemBusy] = useState(false);
+  const [itemError, setItemError] = useState('');
+
+  function toggleEdit(itemId: string) {
+    setEditItemId(current => (current === itemId ? null : itemId));
+    setSelectedOfficer(null);
+    setItemError('');
+  }
+  function cancelEdit() {
+    setEditItemId(null);
+    setSelectedOfficer(null);
+  }
+  async function saveReassign(itemId: string) {
+    if (!selectedOfficer || itemBusy) return;
+    setItemBusy(true);
+    setItemError('');
+    try {
+      await officeApi.updateDraftItem(account, itemId, selectedOfficer);
+      cancelEdit();
+      setRevision(value => value + 1);
+    } catch (failure) {
+      setItemError(failureMessage(failure));
+    } finally {
+      setItemBusy(false);
+    }
+  }
+  async function removeItem(itemId: string) {
+    if (itemBusy) return;
+    if (!window.confirm('Keluarkan kaleng ini dari draf penugasan?')) return;
+    setItemBusy(true);
+    setItemError('');
+    try {
+      await officeApi.deleteDraftItem(account, itemId);
+      setRevision(value => value + 1);
+    } catch (failure) {
+      setItemError(failureMessage(failure));
+    } finally {
+      setItemBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (offline) return;
@@ -95,6 +139,7 @@ function DraftReview({ account, draft, offline, onBack, onApproved }: {
           </dl>
           <h2>Rincian penugasan</h2>
           {detail.items.length === 0 && <p className="muted">Draf ini belum memuat kaleng.</p>}
+          {itemError && <p className="alert" role="alert">{itemError}</p>}
           <ul className="task-list">
             {detail.items.map(item => (
               <li className="history-item" key={item.id}>
@@ -102,13 +147,33 @@ function DraftReview({ account, draft, offline, onBack, onApproved }: {
                   <div><strong>{item.owner_name || 'Kaleng'}</strong><small>{item.officer_name || 'Nama petugas belum tersedia'}</small></div>
                   {item.qr_code && <span className="code">{item.qr_code}</span>}
                 </div>
+                {canEdit && detail.status === 'DRAFT' && (
+                  <div className="field-actions">
+                    <button type="button" className="secondary" disabled={itemBusy} onClick={() => toggleEdit(item.id)}>Ganti petugas</button>
+                    <button type="button" className="danger-outline" disabled={itemBusy} onClick={() => void removeItem(item.id)}>Keluarkan</button>
+                  </div>
+                )}
+                {canEdit && editItemId === item.id && (
+                  <div className="office-stack">
+                    <OptionList
+                      ariaLabel="Kandidat petugas"
+                      options={(detail.candidates ?? []).map(candidate => ({ value: candidate.id, label: candidate.name }))}
+                      value={selectedOfficer}
+                      onChange={setSelectedOfficer}
+                    />
+                    <div className="field-actions">
+                      <button type="button" className="primary" disabled={itemBusy || !selectedOfficer} onClick={() => void saveReassign(item.id)}>Simpan petugas</button>
+                      <button type="button" className="secondary" disabled={itemBusy} onClick={cancelEdit}>Batal</button>
+                    </div>
+                  </div>
+                )}
               </li>
             ))}
           </ul>
           {detail.status === 'DRAFT' && (
             <div className="field-actions">
               <p className="muted">Persetujuan menerbitkan tugas ke petugas sesuai draf ini.</p>
-              <button className="primary" type="button" disabled={busy} onClick={() => void approve()}>
+              <button className="primary" type="button" disabled={busy} onClick={() => { if (window.confirm('Setujui draf ini? Tugas penugasan akan dibuat untuk petugas.')) void approve(); }}>
                 {busy ? 'Menyetujui…' : 'Setujui draf'}
               </button>
             </div>
@@ -119,7 +184,9 @@ function DraftReview({ account, draft, offline, onBack, onApproved }: {
   );
 }
 
-export function ApprovalPage({ account, offline }: { account: string; offline: boolean }) {
+export function ApprovalPage({ account, offline, role }: { account: string; offline: boolean; role?: string }) {
+  // SK (Keuangan) membaca + menyetujui draf; ubah/hapus item hanya SP.
+  const canEdit = role !== 'STAF_KEUANGAN';
   const [period, setPeriod] = useState<string>();
   const [content, setContent] = useState<Awaited<ReturnType<typeof officeApi.approvals>>>();
   const [draft, setDraft] = useState<PeriodDraft>();
@@ -139,7 +206,7 @@ export function ApprovalPage({ account, offline }: { account: string; offline: b
     setContent(undefined);
     setBusy(true);
     setError('');
-    void officeApi.approvals(account, period).then(data => {
+    void officeApi.approvals(account, period, role).then(data => {
       if (active) setContent(data);
     }).catch(failure => {
       if (active) setError(failureMessage(failure));
@@ -156,6 +223,7 @@ export function ApprovalPage({ account, offline }: { account: string; offline: b
 
   async function approveFromList(item: PeriodDraft) {
     if (approvingId || busy || offline || !navigator.onLine) return;
+    if (!window.confirm('Setujui draf ini? Tugas penugasan akan dibuat untuk petugas.')) return;
     setApprovingId(item.id);
     setNotice('');
     setError('');
@@ -179,7 +247,7 @@ export function ApprovalPage({ account, offline }: { account: string; offline: b
   }
 
   if (draft) return (
-    <DraftReview account={account} draft={draft} offline={offline} onBack={back} onApproved={created => {
+    <DraftReview account={account} draft={draft} offline={offline} canEdit={canEdit} onBack={back} onApproved={created => {
       setNotice('Draf disetujui. ' + created + ' tugas aktif dibuat.');
       back();
     }} />
@@ -204,8 +272,9 @@ export function ApprovalPage({ account, offline }: { account: string; offline: b
       {busy && <p className="muted" role="status">Memuat persetujuan…</p>}
       {notice && <p className="notice" role="status">{notice}</p>}
       {error && !offline && <p className="alert" role="alert">{error}</p>}
-      {!offline && summary && content && (
+      {!offline && content && (
         <>
+          {summary && (
           <section className="panel" aria-labelledby="approval-summary">
             <h2 id="approval-summary">Ringkasan {summary.scope.kind === 'PROGRAM_MWC' ? 'Program MWC' : 'ranting'}</h2>
             <p className="muted">{periodStatus[summary.period_status] ?? summary.period_status}
@@ -221,6 +290,7 @@ export function ApprovalPage({ account, offline }: { account: string; offline: b
               <div><dt>Setoran petugas final</dt><dd>{summary.ppk.final_count} dari {summary.ppk.total_count}</dd></div>
             </dl>
           </section>
+          )}
           <section className="setoran-section" aria-labelledby="drafts-title">
             <h2 id="drafts-title">Draf penugasan</h2>
             {!content.drafts.length && <p className="empty">Belum ada draf untuk periode ini.</p>}

@@ -27,7 +27,7 @@ interface Envelope<T> {
   error?: { code?: string; message?: string; details?: { retry_after_seconds?: number } };
 }
 
-type RequestOptions = { body?: object; account?: string; method?: 'DELETE' };
+type RequestOptions = { body?: object; account?: string; method?: 'DELETE' | 'PATCH' };
 
 async function request<T>(route: string, opts: RequestOptions = {}): Promise<T> {
   const timeout = new AbortController();
@@ -103,6 +103,10 @@ export function authenticated<T>(route: string, account: string, body?: object):
 
 export function authenticatedDelete<T>(route: string, account: string): Promise<T> {
   return requestWithSession<T>(route, { account, method: 'DELETE' });
+}
+
+export function authenticatedPatch<T>(route: string, account: string, body?: object): Promise<T> {
+  return requestWithSession<T>(route, { account, method: 'PATCH', body });
 }
 
 export interface ConditionProposal {

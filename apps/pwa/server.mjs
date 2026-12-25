@@ -29,14 +29,24 @@ function accountEndpoint(path, method) {
   if (path === '/api/account/password/status') return ['GET', pickupRoles];
   if (path === '/api/account/password/otp' || path === '/api/account/password') return ['POST', pickupRoles];
 }
-function officeEndpoint(path) {
-  if (path === '/api/staf/ringkasan' || path === '/api/admin/period-drafts') return ['GET', collectingRoles];
+function officeEndpoint(path, method) {
+  if (path === '/api/staf/ringkasan') return ['GET', collectingRoles];
+  // Draf penugasan: daftar/rincian/approve dibuka untuk SP dan SK (SK baca + setujui,
+  // tidak mengubah/menghapus item — itu kewenangan SP, dijaga backend).
+  if (path === '/api/admin/period-drafts') return ['GET', [...collectingRoles, ...financeRoles]];
+  // Item draf: hanya SP yang boleh ubah petugas (PATCH) atau keluarkan (DELETE).
+  if ((method === 'PATCH' || method === 'DELETE')
+      && /^\/api\/admin\/period-drafts\/items\/[0-9a-f-]{36}$/i.test(path)) {
+    return [method, collectingRoles];
+  }
   const draft = path.match(/^\/api\/admin\/period-drafts\/[0-9a-f-]{36}(\/approve)?$/i);
-  if (draft) return [draft[1] ? 'POST' : 'GET', collectingRoles];
+  if (draft) return [draft[1] ? 'POST' : 'GET', [...collectingRoles, ...financeRoles]];
   if (path === '/api/admin/laporan-mwc') return ['GET', districtRoles];
+  // BA ranting: AR/AK + SK. SK baca daftar/PDF dan (keputusan pemilik) juga dapat
+  // menerbitkan PDF; SP tetap ditolak (bukan peran keuangan/manajer).
   if (path === '/api/admin/branch-submissions'
-      || /^\/api\/admin\/branch-submissions\/[0-9a-f-]{36}\/(?:berita-acara|pdf|pdf-versions)$/i.test(path)) return ['GET', reportingRoles];
-  if (/^\/api\/admin\/branch-submissions\/[0-9a-f-]{36}\/pdf\/generate$/i.test(path)) return ['POST', reportingRoles];
+      || /^\/api\/admin\/branch-submissions\/[0-9a-f-]{36}\/(?:berita-acara|pdf|pdf-versions)$/i.test(path)) return ['GET', [...reportingRoles, ...financeRoles]];
+  if (/^\/api\/admin\/branch-submissions\/[0-9a-f-]{36}\/pdf\/generate$/i.test(path)) return ['POST', [...reportingRoles, ...financeRoles]];
 }
 const submissionRoutes = new Map([
   ['/api/submissions', ['GET', pickupRoles]],
@@ -351,7 +361,7 @@ export function createPwaServer({
         return response.end(request.method === 'HEAD' ? undefined : content);
       }
 
-      if (['POST', 'DELETE'].includes(request.method) && request.headers.origin !== publicOrigin.origin) {
+      if (['POST', 'PATCH', 'DELETE'].includes(request.method) && request.headers.origin !== publicOrigin.origin) {
         throw new RequestError(403, 'INVALID_ORIGIN', 'Buka aplikasi dari alamat resminya.');
       }
       const jar = cookiesOf(request);
@@ -375,7 +385,7 @@ export function createPwaServer({
       const admin = path.startsWith('/api/admin/');
       const ownerContact = /^\/api\/collections\/[0-9a-f-]{36}\/owner-whatsapp$/i.test(path)
         && ['GET', 'POST'].includes(request.method);
-      const endpoint = (account ? accountEndpoint(path, request.method) : officeEndpoint(path))
+      const endpoint = (account ? accountEndpoint(path, request.method) : officeEndpoint(path, request.method))
         ?? submissionEndpoint(path) ?? [ownerContact ? request.method : mobileEndpoint(path), pickupRoles];
       const [method, allowedRoles] = endpoint;
       if (!method || method !== request.method) {
@@ -393,7 +403,9 @@ export function createPwaServer({
       if (account) return await handleAccount(request, response, path, tokens.access, claims);
       const target = (admin ? '/v1' : '/v1/mobile') + path.slice(4);
       const signing = path.endsWith('/sign') || path.endsWith('/countersign');
-      const body = method === 'POST' ? await readJson(request, signing ? 70 * 1024 : undefined) : undefined;
+      const body = (method === 'POST' || method === 'PATCH')
+        ? await readJson(request, signing ? 70 * 1024 : undefined)
+        : undefined;
       if (admin && method === 'POST' && Object.keys(body).length) {
         throw new RequestError(400, 'INVALID_REQUEST', 'Persetujuan tidak menerima parameter tambahan.');
       }

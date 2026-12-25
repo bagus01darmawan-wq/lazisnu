@@ -114,7 +114,7 @@ export function createFixture({ freshTask = false, waitingFor } = {}) {
   const server = createServer(async (req, res) => {
     const { pathname: path, searchParams } = new URL(req.url, 'http://localhost');
     let input;
-    if (req.method === 'POST') {
+    if (req.method === 'POST' || req.method === 'PATCH') {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -169,6 +169,24 @@ export function createFixture({ freshTask = false, waitingFor } = {}) {
       return send(200, ok([]));
     }
     if (/^\/v1\/admin\/period-drafts\/[0-9a-f-]{36}\/approve$/.test(path)) return send(200, ok({ created_assignments: 1 }));
+    if (req.method === 'GET' && /^\/v1\/admin\/period-drafts\/[0-9a-f-]{36}$/.test(path)) {
+      const itemId = crypto.randomUUID();
+      return send(200, ok({
+        id: path.split('/').pop(), period: queryPeriod(), status: 'DRAFT',
+        prepared_at: new Date().toISOString(), approved_at: null, approved_by_role: null,
+        items: [{ id: itemId, qr_code: 'QR-1', owner_name: 'Warga Uji', officer_name: 'Petugas Uji', officer_id: 'p1', can_id: crypto.randomUUID() }],
+        candidates: [{ id: 'p1', name: 'Petugas Uji' }],
+      }));
+    }
+    if (/^\/v1\/admin\/period-drafts\/items\/[0-9a-f-]{36}$/.test(path) && (req.method === 'PATCH' || req.method === 'DELETE')) {
+      return send(200, ok({ ok: true }));
+    }
+    if (/^\/v1\/admin\/branch-submissions\/[0-9a-f-]{36}\/pdf\/generate$/.test(path) && req.method === 'POST') {
+      return send(200, ok({ pdf_hash: 'a'.repeat(64), version: 1, reused: false }));
+    }
+    if (/^\/v1\/admin\/branch-submissions\/[0-9a-f-]{36}\/pdf$/.test(path) && req.method === 'GET') {
+      return send(200, ok({ download_url: 'https://signed.test/ba-ranting.pdf' }));
+    }
     if (path === '/v1/mobile/submissions' && req.method === 'GET') {
       return send(200, ok(submissionDto(DEMO_SUBMISSION_ID, queryPeriod())));
     }

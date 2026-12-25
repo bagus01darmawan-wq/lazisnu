@@ -316,6 +316,8 @@ export function AccountProfile({ user, offline, onFinishPeriod, period, finishDi
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateMessage, setUpdateMessage] = useState('');
   const isManager = user.role === 'ADMIN_RANTING' || user.role === 'ADMIN_KECAMATAN';
+  // Batch 9: SK (Keuangan) juga membaca + menerbitkan/mengunduh BA ranting dari Profil.
+  const isFinance = user.role === 'STAF_KEUANGAN';
   const webauthnAvailable = typeof window !== 'undefined'
     && 'PublicKeyCredential' in window && !!navigator.credentials;
   const initials = user.full_name.trim().split(/\s+/).filter(Boolean).slice(0, 2)
@@ -394,7 +396,7 @@ export function AccountProfile({ user, offline, onFinishPeriod, period, finishDi
           label="Peran akun" value={roleNames[user.role]} />
       </section>
 
-      {isManager && <ManagerBaSection account={user.id} offline={offline} />}
+      {(isManager || isFinance) && <ManagerBaSection account={user.id} offline={offline} />}
 
       <section className="panel profile-biometric" aria-labelledby="profile-biometric-title">
         <h2 id="profile-biometric-title">Keamanan Biometrik</h2>

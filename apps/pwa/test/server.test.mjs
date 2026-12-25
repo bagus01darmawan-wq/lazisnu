@@ -175,6 +175,54 @@ test('persetujuan dan rekap punya izin terpisah; admin ranting tidak dapat membu
   assert.equal((await post(edit, { owner_whatsapp: '628000000001' }, staf)).status, 403);
 });
 
+test('Batch 9: SK draft+BA, SP ubah/hapus item, dan batas peran proxy', async () => {
+  async function login(identifier) {
+    const response = await post('login', { identifier, password: 'uji-saja' });
+    assert.equal(response.status, 200);
+    return { Cookie: cookieHeader(response), 'X-PWA-Account': (await response.json()).data.id };
+  }
+  const sp = await login('pengumpulan-uji');
+  const sk = await login('keuangan-uji');
+  const ar = await login('admin-uji');
+  const field = await login('petugas-uji');
+  const id = () => crypto.randomUUID();
+  const get = (route, headers) => fetch(host + '/api/' + route, { headers });
+  const write = (method, route, headers, body) => fetch(host + '/api/' + route, {
+    method,
+    headers: { Origin: origin, 'Content-Type': 'application/json', ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const patch = (route, headers, body) => write('PATCH', route, headers, body);
+  const del = (route, headers) => write('DELETE', route, headers);
+
+  // SK: daftar, rincian, dan setujui draft kini diizinkan proxy.
+  const draftId = id();
+  assert.equal((await get('admin/period-drafts', sk)).status, 200);
+  assert.equal((await get('admin/period-drafts/' + draftId, sk)).status, 200);
+  assert.equal((await post('admin/period-drafts/' + draftId + '/approve', {}, sk)).status, 200);
+
+  // SP: ubah petugas (PATCH) dan keluarkan item (DELETE) diizinkan.
+  const itemId = id();
+  assert.equal((await patch('admin/period-drafts/items/' + itemId, sp, { officer_id: 'p1' })).status, 200);
+  assert.equal((await del('admin/period-drafts/items/' + itemId, sp)).status, 200);
+
+  // SK/AR/PETUGAS tidak boleh ubah/hapus item; tanpa sesi 401; GET item 404.
+  assert.equal((await patch('admin/period-drafts/items/' + itemId, sk, {})).status, 403);
+  assert.equal((await del('admin/period-drafts/items/' + itemId, sk)).status, 403);
+  assert.equal((await patch('admin/period-drafts/items/' + itemId, ar, {})).status, 403);
+  assert.equal((await patch('admin/period-drafts/items/' + itemId, field, {})).status, 403);
+  assert.equal((await patch('admin/period-drafts/items/' + itemId, {}, {})).status, 401);
+  assert.equal((await get('admin/period-drafts/items/' + itemId, sp)).status, 404);
+
+  // BA ranting: SK boleh daftar, baca PDF, dan terbitkan PDF (keputusan pemilik).
+  const baId = id();
+  assert.equal((await get('admin/branch-submissions', sk)).status, 200);
+  assert.equal((await get('admin/branch-submissions/' + baId + '/pdf', sk)).status, 200);
+  assert.equal((await post('admin/branch-submissions/' + baId + '/pdf/generate', {}, sk)).status, 200);
+  // SP tetap ditolak untuk BA ranting.
+  assert.equal((await get('admin/branch-submissions', sp)).status, 403);
+});
+
 test('profil menyembunyikan nomor penuh, alamat IP sesi, dan tidak meneruskan nomor OTP kiriman klien', async () => {
   const login = await post('login', { identifier: 'petugas-uji', password: 'uji-saja' });
   const headers = { Cookie: cookieHeader(login), 'X-PWA-Account': (await login.json()).data.id };

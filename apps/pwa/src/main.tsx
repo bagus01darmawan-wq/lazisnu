@@ -103,8 +103,9 @@ function OfficeApp({ user, page, onLogout }: { user: PwaUser; page: PwaPage; onL
   return <div className="field-app">
     <main className="app-content">
       {page === 'profil' ? <AccountProfile user={user} offline={offline} onLogout={onLogout} />
+        : page === 'persetujuan' ? <ApprovalPage account={user.id} offline={offline} role={user.role} />
         : user.role === 'STAF_KEUANGAN' ? <SetoranPage user={user} offline={offline} />
-        : user.role === 'STAF_PENGUMPULAN' ? <ApprovalPage account={user.id} offline={offline} />
+        : user.role === 'STAF_PENGUMPULAN' ? <ApprovalPage account={user.id} offline={offline} role={user.role} />
         : <AdminRecapPage account={user.id} district={user.role === 'ADMIN_KECAMATAN'} offline={offline} />}
     </main>
     <nav className="floating-tab-wrap" aria-label="Navigasi akun">
@@ -112,6 +113,11 @@ function OfficeApp({ user, page, onLogout }: { user: PwaUser; page: PwaPage; onL
         <button type="button" aria-current={page === home ? 'page' : undefined} onClick={() => navigateTo(home)}>
           <Icon name={label} size={24} /><span className="tab-label">{label}</span>
         </button>
+        {user.role === 'STAF_KEUANGAN' && (
+          <button type="button" aria-current={page === 'persetujuan' ? 'page' : undefined} onClick={() => navigateTo('persetujuan')}>
+            <Icon name="Setujui" size={24} /><span className="tab-label">Draft</span>
+          </button>
+        )}
         <button type="button" aria-current={page === 'profil' ? 'page' : undefined} onClick={() => navigateTo('profil')}>
           <Icon name="Profil" size={24} /><span className="tab-label">Profil</span>
         </button>

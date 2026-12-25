@@ -6,7 +6,7 @@ export type FieldTab = keyof typeof fieldPages;
 export type PwaPage = (typeof fieldPages)[FieldTab] | 'profil' | 'persetujuan' | 'laporan' | 'rekap';
 const routes: Record<PwaRole, readonly PwaPage[]> = {
   PETUGAS: [...Object.values(fieldPages), 'profil'],
-  STAF_KEUANGAN: ['laporan', 'profil'],
+  STAF_KEUANGAN: ['laporan', 'persetujuan', 'profil'],
   STAF_PENGUMPULAN: ['persetujuan', 'profil'],
   ADMIN_RANTING: ['rekap', 'profil'],
   ADMIN_KECAMATAN: ['rekap', 'profil'],
