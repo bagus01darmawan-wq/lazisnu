@@ -20,7 +20,10 @@
     "build:web": "pnpm --filter web build",
     "build:shared": "pnpm --filter @lazisnu/shared-types build",
     "build:all": "pnpm build:shared && pnpm build:backend && pnpm build:web",
-    "audit:mobile-pwa": "node scripts/audit-mobile-pwa.mjs"
+    "audit:mobile-pwa": "node scripts/audit-mobile-pwa.mjs",
+    "cek": "bash scripts/cek-lokal.sh",
+    "cek:semua": "bash scripts/cek-lokal.sh --semua",
+    "cek:perbaiki": "bash scripts/cek-lokal.sh --perbaiki"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
