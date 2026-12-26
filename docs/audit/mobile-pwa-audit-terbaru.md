@@ -1,12 +1,12 @@
 # Audit Implementasi PWA vs Blueprint Mobile
 
-Dibuat: Jumat, 25 Desember 2026 pukul 23.58.58
+Dibuat: Sabtu, 26 Desember 2026 pukul 07.48.07
 
 ## Ringkasan
 
 - Total item: 74
-- Selesai penuh (centang + bukti lengkap + verdict lulus): 73
-- Ditunda (tidak memblokir gerbang): 1
+- Selesai penuh (centang + bukti lengkap + verdict lulus): 74
+- Ditunda (tidak memblokir gerbang): 0
 - Lulus audit tetapi belum dicentang di dokumen: 0
 - Menunggu tinjauan agen (bukti lengkap): 0
 - Bukti sebagian: 0
@@ -14,14 +14,13 @@ Dibuat: Jumat, 25 Desember 2026 pukul 23.58.58
 - Perlu perbaikan (verdict agen): 0
 - Konflik verdict lulus vs bukti: 0
 - Centang dokumen tidak sinkron: 0
-- Item ditunda: F1-04
 
 ## Ringkasan per Fase
 
 | Fase | Total | Selesai | Belum lulus |
 |---|---|---|---|
 | F0 | 6 | 6 | 0 |
-| F1 | 5 | 4 | 1 |
+| F1 | 5 | 5 | 0 |
 | F2 | 4 | 4 | 0 |
 | F3 | 20 | 20 | 0 |
 | F4 | 10 | 10 | 0 |
@@ -41,7 +40,7 @@ Dibuat: Jumat, 25 Desember 2026 pukul 23.58.58
 | F1-01 | FloatingTabBar pil mengambang + FAB Scan emerald | [x] | lengkap (2/2) | lulus | SELESAI |
 | F1-02 | Tab per peran & label mengikuti blueprint | [x] | lengkap (3/3) | lulus | SELESAI |
 | F1-03 | Auto-sync saat aplikasi kembali foreground | [x] | lengkap (2/2) | lulus | SELESAI |
-| F1-04 | Push notification membuka Setoran | [~] | tidak-ada (0/2) | ditunda | DITUNDA |
+| F1-04 | Push notification membuka layar terkait | [x] | lengkap (6/6) | lulus | SELESAI |
 | F1-05 | Update notice melayang di atas semua layar | [x] | lengkap (2/2) | lulus | SELESAI |
 | F2-01 | Login latar polos + logo berwarna + tagline | [x] | lengkap (2/2) | lulus | SELESAI |
 | F2-02 | SegmentedControl masuk + toggle sandi + banner error | [x] | lengkap (3/3) | lulus | SELESAI |
@@ -180,7 +179,7 @@ Dibuat: Jumat, 25 Desember 2026 pukul 23.58.58
 - Catatan agen: Bottom nav memakai FloatingTabBar pil mengambang dengan FAB Scan emerald terangkat di tengah; safe-area bawah dan padding konten sudah diatur.
 - Status akhir: SELESAI
   - FOUND apps/pwa/src/styles.css :: scan-fab|tab-fab|floating-tab → apps/pwa/src/styles.css:267 — .floating-tab-wrap {
-  - FOUND apps/pwa/src/main.tsx :: scan-fab|tab-fab|floating-tab → apps/pwa/src/main.tsx:112 — <nav className="floating-tab-wrap" aria-label="Navigasi akun">
+  - FOUND apps/pwa/src/main.tsx :: scan-fab|tab-fab|floating-tab → apps/pwa/src/main.tsx:152 — <nav className="floating-tab-wrap" aria-label="Navigasi akun">
 
 ### F1-02 — Tab per peran & label mengikuti blueprint
 - Kriteria: Rute per peran PETUGAS/STAF_PENGUMPULAN/STAF_KEUANGAN/ADMIN; label tab Setujui, Laporan, Rekap; ikon tab terpusat di peta ikon (padanan Material)
@@ -191,7 +190,7 @@ Dibuat: Jumat, 25 Desember 2026 pukul 23.58.58
 - Status akhir: SELESAI
   - FOUND apps/pwa/src/navigation.ts :: STAF_PENGUMPULAN → apps/pwa/src/navigation.ts:10 — STAF_PENGUMPULAN: ['persetujuan', 'profil'],
   - FOUND apps/pwa/src/navigation.ts :: laporan → apps/pwa/src/navigation.ts:6 — export type PwaPage = (typeof fieldPages)[FieldTab] | 'profil' | 'persetujuan' | 'laporan' | 'rekap';
-  - FOUND apps/pwa/src/main.tsx :: TAB_ICONS|iconPaths|ICONS → apps/pwa/src/main.tsx:131 — const TAB_ICONS: Record<TabIconKey, readonly string[]> = {
+  - FOUND apps/pwa/src/main.tsx :: TAB_ICONS|iconPaths|ICONS → apps/pwa/src/main.tsx:171 — const TAB_ICONS: Record<TabIconKey, readonly string[]> = {
 
 ### F1-03 — Auto-sync saat aplikasi kembali foreground
 - Kriteria: Listener `visibilitychange` (dan event `online`) memicu sinkronisasi saat app terlihat kembali — sudah ada di PWA, pastikan tetap berjalan
@@ -200,18 +199,22 @@ Dibuat: Jumat, 25 Desember 2026 pukul 23.58.58
 - Verdict agen: lulus oleh agen (2026-12-18)
 - Catatan agen: Listener visibilitychange dan online di main.tsx tetap memicu sinkronisasi saat aplikasi kembali terlihat/terhubung.
 - Status akhir: SELESAI
-  - FOUND apps/pwa/src/main.tsx :: visibilitychange → apps/pwa/src/main.tsx:493 — document.addEventListener('visibilitychange', visible);
-  - FOUND apps/pwa/src/main.tsx :: addEventListener\('online' → apps/pwa/src/main.tsx:98 — window.addEventListener('online', update);
+  - FOUND apps/pwa/src/main.tsx :: visibilitychange → apps/pwa/src/main.tsx:533 — document.addEventListener('visibilitychange', visible);
+  - FOUND apps/pwa/src/main.tsx :: addEventListener\('online' → apps/pwa/src/main.tsx:138 — window.addEventListener('online', update);
 
-### F1-04 — Push notification membuka Setoran
-- Kriteria: Ditunda 2026-12-18: Web Push masih backlog keputusan — backend baru punya token FCM APK, belum ada kontrak langganan browser/VAPID. Setelah tersedia: service worker menangani `push`/`notificationclick` dan mengarahkan ke Setoran
-- Dokumen: [~] (baris 1633)
-- Bukti otomatis: tidak-ada (0/2)
-- Verdict agen: ditunda oleh agen (2026-12-18)
-- Catatan agen: Keputusan pemilik 2026-12-18: ditunda sampai kontrak Web Push/VAPID backend tersedia; item [~] tidak memblokir gerbang F1.
-- Status akhir: DITUNDA
-  - MISSING apps/pwa/src/service-worker.js :: addEventListener\('push'|pushsubscription|showNotification → pola tidak ditemukan (apps/pwa/src/service-worker.js): addEventListener\('push'|pushsubscription|showNotification
-  - MISSING apps/pwa/src/main.tsx :: pushManager|requestPermission → pola tidak ditemukan (apps/pwa/src/main.tsx): pushManager|requestPermission
+### F1-04 — Push notification membuka layar terkait
+- Kriteria: Web Push Batch 12: backend menyimpan langganan browser per akun (`web_push_subscriptions`, migrasi `0038`, endpoint `/v1/mobile/web-push/config` + `/subscriptions`, VAPID opsional via env), mengirim ke FCM Android + semua langganan browser, dan memangkas langganan mati 404/410. Service worker menangani `push`/`notificationclick`; kartu "Notifikasi Perangkat" di Profil (semua 5 peran) mendeteksi Safari iOS tab vs Layar Utama, mengaktifkan/mematikan, melepas saat logout; klik notifikasi diarahkan sesuai jenis + penjaga peran + `recipient_user_id`
+- Dokumen: [x] (baris 1633)
+- Bukti otomatis: lengkap (6/6)
+- Verdict agen: lulus oleh agen (2026-12-26)
+- Catatan agen: Batch 12 (26 Des 2026): Web Push PWA untuk semua 5 peran — backend menyimpan langganan browser (web_push_subscriptions, migrasi 0038, endpoint /v1/mobile/web-push/config + subscriptions, VAPID opsional via env) dan mengirim ke FCM Android + semua langganan browser (404/410 dipangkas otomatis); service worker menangani push/notificationclick; kartu Notifikasi Perangkat di Profil dengan deteksi iOS Safari tab vs Layar Utama, alur aktif/matikan, pelepasan saat logout, dan sinkronisasi kepemilikan akun; klik notifikasi diarahkan sesuai jenis + penjaga peran + recipient_user_id. Bukti: tes unit backend 82 lulus (termasuk webPush.unit + notifications-webpush), PWA 61/61 lulus + typecheck + build; tes integrasi DB/web-push dijalankan di CI (DB termigrasi); pengiriman push nyata di iPhone fisik menunggu deploy staging HTTPS + kunci VAPID diisi pemilik.
+- Status akhir: SELESAI
+  - FOUND apps/pwa/src/service-worker.js :: addEventListener\('push' → apps/pwa/src/service-worker.js:45 — self.addEventListener('push', event => {
+  - FOUND apps/pwa/src/service-worker.js :: addEventListener\('notificationclick' → apps/pwa/src/service-worker.js:66 — self.addEventListener('notificationclick', event => {
+  - FOUND apps/pwa/src/push.ts :: applicationServerKey|pushManager → apps/pwa/src/push.ts:113 — hasPushManager: boolean;
+  - FOUND apps/pwa/src/account-profile.tsx :: Notifikasi Perangkat → apps/pwa/src/account-profile.tsx:231 — setError('Browser ini belum mendukung notifikasi perangkat.');
+  - FOUND apps/pwa/src/main.tsx :: releasePushSubscription|NOTIFICATION_OPEN → apps/pwa/src/main.tsx:35 — releasePushSubscription,
+  - FOUND apps/backend/src/routes/mobile/roles.ts :: web-push/subscriptions → apps/backend/src/routes/mobile/roles.ts:114 — // POST /mobile/web-push/subscriptions — ikat browser ke akun sesi login.
 
 ### F1-05 — Update notice melayang di atas semua layar
 - Kriteria: Notice pembaruan PWA tampil global di atas layar, punya penjaga tulisan tertunda (`hasPendingWrites`) — sudah ada, pertahankan saat redesign
@@ -333,9 +336,9 @@ Dibuat: Jumat, 25 Desember 2026 pukul 23.58.58
 - Verdict agen: lulus oleh agen (2026-12-18)
 - Catatan agen: Halaman Tugas memakai hero bergradien, judul/subjudul jumlah tugas, tombol sinkronisasi berbadge, dan TaskSearchBar bergaya mobile dengan tombol bersihkan.
 - Status akhir: SELESAI
-  - FOUND apps/pwa/src/main.tsx :: task-list-controls → apps/pwa/src/main.tsx:154 — <div className="task-list-controls task-search">
+  - FOUND apps/pwa/src/main.tsx :: task-list-controls → apps/pwa/src/main.tsx:194 — <div className="task-list-controls task-search">
   - FOUND apps/pwa/src/styles.css :: tasks-hero|task-header-gradient → apps/pwa/src/styles.css:568 — .tasks-hero {
-  - FOUND apps/pwa/src/main.tsx :: totalSync|sync-badge|syncBadge → apps/pwa/src/main.tsx:739 — const totalSyncIssues = queued + pendingReview;
+  - FOUND apps/pwa/src/main.tsx :: totalSync|sync-badge|syncBadge → apps/pwa/src/main.tsx:779 — const totalSyncIssues = queued + pendingReview;
 
 ### F3-08 — Kartu TaskItem lengkap
 - Kriteria: Kartu tugas memuat nama pemilik, alamat, status badge, chip QR bisa disalin, chip periode, info penjemputan terakhir, dan badge Terlewat
@@ -344,10 +347,10 @@ Dibuat: Jumat, 25 Desember 2026 pukul 23.58.58
 - Verdict agen: lulus oleh agen (2026-12-18)
 - Catatan agen: TaskItem memuat pemilik, alamat (owner_address/dukuh/RT-RW), status badge, chip QR yang bisa disalin, chip periode, informasi penjemputan/kunjungan terakhir, dan badge Terlewat bila status UNCOLLECTED.
 - Status akhir: SELESAI
-  - FOUND apps/pwa/src/main.tsx :: task-item → apps/pwa/src/main.tsx:195 — <article className="task-item task-item-card">
-  - FOUND apps/pwa/src/main.tsx :: Penjemputan terakhir|last_collection|lastCollection → apps/pwa/src/main.tsx:192 — const lastCollection = item.last_collection;
-  - FOUND apps/pwa/src/main.tsx :: period-chip|periodChip → apps/pwa/src/main.tsx:217 — <span className="period-chip">
-  - FOUND apps/pwa/src/main.tsx :: Terlewat|uncollectedBadge → apps/pwa/src/main.tsx:183 — ? { label: 'Terlewat', tone: 'warning' }
+  - FOUND apps/pwa/src/main.tsx :: task-item → apps/pwa/src/main.tsx:235 — <article className="task-item task-item-card">
+  - FOUND apps/pwa/src/main.tsx :: Penjemputan terakhir|last_collection|lastCollection → apps/pwa/src/main.tsx:232 — const lastCollection = item.last_collection;
+  - FOUND apps/pwa/src/main.tsx :: period-chip|periodChip → apps/pwa/src/main.tsx:257 — <span className="period-chip">
+  - FOUND apps/pwa/src/main.tsx :: Terlewat|uncollectedBadge → apps/pwa/src/main.tsx:223 — ? { label: 'Terlewat', tone: 'warning' }
 
 ### F3-09 — Empty state terstruktur + infinite scroll
 - Kriteria: Empty state berikon lingkaran dengan judul "Semua tugas selesai" dan subteks; daftar memuat halaman berikutnya saat mendekati bawah
@@ -356,9 +359,9 @@ Dibuat: Jumat, 25 Desember 2026 pukul 23.58.58
 - Verdict agen: lulus oleh agen (2026-12-18)
 - Catatan agen: Empty state berikon dengan judul Semua tugas selesai dan subteks; daftar memakai IntersectionObserver untuk memuat 20 tugas berikutnya, dan mode atur urutan menampilkan semua tugas.
 - Status akhir: SELESAI
-  - FOUND apps/pwa/src/main.tsx :: Semua tugas selesai → apps/pwa/src/main.tsx:930 — <strong>Semua tugas selesai</strong>
-  - FOUND apps/pwa/src/main.tsx :: IntersectionObserver|onEndReached|Muat tugas → apps/pwa/src/main.tsx:785 — if (!node || typeof IntersectionObserver === 'undefined') return;
-  - FOUND apps/pwa/src/main.tsx :: className="empty" → apps/pwa/src/main.tsx:914 — <p className="empty">Belum ada tugas yang tersedia offline. Sinkronkan selagi terhubung.</p>
+  - FOUND apps/pwa/src/main.tsx :: Semua tugas selesai → apps/pwa/src/main.tsx:970 — <strong>Semua tugas selesai</strong>
+  - FOUND apps/pwa/src/main.tsx :: IntersectionObserver|onEndReached|Muat tugas → apps/pwa/src/main.tsx:825 — if (!node || typeof IntersectionObserver === 'undefined') return;
+  - FOUND apps/pwa/src/main.tsx :: className="empty" → apps/pwa/src/main.tsx:954 — <p className="empty">Belum ada tugas yang tersedia offline. Sinkronkan selagi terhubung.</p>
 
 ### F3-10 — Komponen KalengInfoCard reusable
 - Kriteria: Satu komponen/struktur kartu info kaleng (QR, pemilik, HP, alamat, periode, penjemputan terakhir) dipakai ulang di TaskDetail, hasil Scan, dan detail riwayat
@@ -402,7 +405,7 @@ Dibuat: Jumat, 25 Desember 2026 pukul 23.58.58
 - Catatan agen: ScanResultCard menampilkan QR Code Terdeteksi, KalengInfoCard, dan aksi bercabang kunjungan/non-kunjungan; alur scan di FieldApp terhubung ke Collection, simpan kunjungan, dan sheet tidak dijemput.
 - Status akhir: SELESAI
   - FOUND apps/pwa/src/main.tsx :: QR Code Terdeteksi|ScanResultCard → apps/pwa/src/main.tsx:10 — import { ScanResultCard } from './scan-result-card.tsx';
-  - FOUND apps/pwa/src/main.tsx :: openTask → apps/pwa/src/main.tsx:506 — function openTask(next: Task) {
+  - FOUND apps/pwa/src/main.tsx :: openTask → apps/pwa/src/main.tsx:546 — function openTask(next: Task) {
 
 ### F3-14 — Pesan error kode QR
 - Kriteria: Kode QR_INVALID, CAN_NOT_FOUND, CAN_RETURNED, QR_NOT_ASSIGNED, QR_ALREADY_SUBMITTED, QR_WRONG_PERIOD, QR_PERIOD_CLOSED, NETWORK_ERROR dipetakan ke pesan Indonesia yang jelas
@@ -411,8 +414,8 @@ Dibuat: Jumat, 25 Desember 2026 pukul 23.58.58
 - Verdict agen: lulus oleh agen (2026-12-18)
 - Catatan agen: Peta QR_ERROR_MESSAGES mencakup delapan kode QR yang diminta dan dipakai saat error scan diproses.
 - Status akhir: SELESAI
-  - FOUND apps/pwa/src/main.tsx :: QR_ALREADY_SUBMITTED|QR_WRONG_PERIOD|QR_INVALID|CAN_RETURNED → apps/pwa/src/main.tsx:39 — QR_INVALID: 'Kode QR tidak valid. Periksa kembali kode kaleng.',
-  - FOUND apps/pwa/src/main.tsx :: QR_NOT_ASSIGNED|QR_PERIOD_CLOSED → apps/pwa/src/main.tsx:42 — QR_NOT_ASSIGNED: 'Kaleng ini belum ditugaskan kepada Anda untuk periode berjalan.',
+  - FOUND apps/pwa/src/main.tsx :: QR_ALREADY_SUBMITTED|QR_WRONG_PERIOD|QR_INVALID|CAN_RETURNED → apps/pwa/src/main.tsx:48 — QR_INVALID: 'Kode QR tidak valid. Periksa kembali kode kaleng.',
+  - FOUND apps/pwa/src/main.tsx :: QR_NOT_ASSIGNED|QR_PERIOD_CLOSED → apps/pwa/src/main.tsx:51 — QR_NOT_ASSIGNED: 'Kaleng ini belum ditugaskan kepada Anda untuk periode berjalan.',
 
 ### F3-15 — Izin kamera terstruktur + getaran umpan balik
 - Kriteria: Status izin kamera (memeriksa/izin ditolak/diblokir) punya tampilan & tombol aksi; umpan balik getaran saat scan sukses/gagal (jika perangkat mendukung)
@@ -443,8 +446,8 @@ Dibuat: Jumat, 25 Desember 2026 pukul 23.58.58
 - Verdict agen: lulus oleh agen (2026-12-18)
 - Catatan agen: Sebelum menyimpan (BERISI maupun KOSONG) tampil modal konfirmasi dengan segmented kondisi fisik Aktif/Rusak/Hilang dan tombol Batal/Konfirmasi & Simpan.
 - Status akhir: SELESAI
-  - FOUND apps/pwa/src/main.tsx :: confirmEmpty → apps/pwa/src/main.tsx:260 — const confirmEmpty = confirm?.outcome === 'KOSONG';
-  - FOUND apps/pwa/src/main.tsx :: condition-segment|role="radiogroup"|SegmentedControl → apps/pwa/src/main.tsx:315 — <div className="condition-segment" role="radiogroup" aria-labelledby="confirm-condition-label">
+  - FOUND apps/pwa/src/main.tsx :: confirmEmpty → apps/pwa/src/main.tsx:300 — const confirmEmpty = confirm?.outcome === 'KOSONG';
+  - FOUND apps/pwa/src/main.tsx :: condition-segment|role="radiogroup"|SegmentedControl → apps/pwa/src/main.tsx:355 — <div className="condition-segment" role="radiogroup" aria-labelledby="confirm-condition-label">
   - FOUND apps/pwa/src/styles.css :: condition-segment → apps/pwa/src/styles.css:739 — .condition-segment { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: var(--radius...
 
 ### F3-18 — Tampilan sukses terpisah
@@ -454,7 +457,7 @@ Dibuat: Jumat, 25 Desember 2026 pukul 23.58.58
 - Verdict agen: lulus oleh agen (2026-12-18)
 - Catatan agen: Setelah simpan tampil panel sukses terpisah berisi ringkasan QR, pemilik, hasil/nominal, dan tombol Kembali ke Beranda.
 - Status akhir: SELESAI
-  - FOUND apps/pwa/src/main.tsx :: Penjemputan Tersimpan|Hasil Kosong Tersimpan|success-view → apps/pwa/src/main.tsx:830 — <div className="success-view">
+  - FOUND apps/pwa/src/main.tsx :: Penjemputan Tersimpan|Hasil Kosong Tersimpan|success-view → apps/pwa/src/main.tsx:870 — <div className="success-view">
   - FOUND apps/pwa/src/styles.css :: success-view|success-icon → apps/pwa/src/styles.css:746 — .success-view { display: grid; justify-items: center; gap: 10px; text-align: center; }
 
 ### F3-19 — RangeStats: preset chips + kalender rentang kustom
@@ -593,7 +596,7 @@ Dibuat: Jumat, 25 Desember 2026 pukul 23.58.58
 - Verdict agen: lulus oleh agen (2026-12-18)
 - Catatan agen: Profil memakai hero bergradien berjudul Profil Petugas dengan avatar inisial 92px, nama, peran, dan PeriodChip dari api.periodInfo.
 - Status akhir: SELESAI
-  - FOUND apps/pwa/src/account-profile.tsx :: Profil → apps/pwa/src/account-profile.tsx:187 — <div className="profile-info-row">
+  - FOUND apps/pwa/src/account-profile.tsx :: Profil → apps/pwa/src/account-profile.tsx:263 — <section className="panel profile-push" aria-labelledby="profile-push-title">
   - FOUND apps/pwa/src/account-profile.tsx :: profile-hero|avatar|PeriodChip → apps/pwa/src/account-profile.tsx:12 — import { PeriodChip } from './period-chip.tsx';
   - FOUND apps/pwa/src/styles.css :: profile-hero → apps/pwa/src/styles.css:937 — .profile-hero {
 
@@ -604,9 +607,9 @@ Dibuat: Jumat, 25 Desember 2026 pukul 23.58.58
 - Verdict agen: lulus oleh agen (2026-12-18)
 - Catatan agen: Kartu Informasi akun berisi baris berikon untuk nama lengkap, nomor handphone (masked dari OTP untuk petugas bila tersedia), nama ranting, dan peran akun.
 - Status akhir: SELESAI
-  - FOUND apps/pwa/src/account-profile.tsx :: full_name → apps/pwa/src/account-profile.tsx:327 — const initials = user.full_name.trim().split(/\s+/).filter(Boolean).slice(0, 2)
-  - FOUND apps/pwa/src/account-profile.tsx :: Nomor handphone|user.phone|user.whatsapp → apps/pwa/src/account-profile.tsx:396 — label="Nomor handphone" value={maskedPhone || 'Belum tersedia dari sesi'} />
-  - FOUND apps/pwa/src/account-profile.tsx :: branch_name → apps/pwa/src/account-profile.tsx:281 — <strong>{row.branch_name || periodLabel}</strong>
+  - FOUND apps/pwa/src/account-profile.tsx :: full_name → apps/pwa/src/account-profile.tsx:455 — const initials = user.full_name.trim().split(/\s+/).filter(Boolean).slice(0, 2)
+  - FOUND apps/pwa/src/account-profile.tsx :: Nomor handphone|user.phone|user.whatsapp → apps/pwa/src/account-profile.tsx:524 — label="Nomor handphone" value={maskedPhone || 'Belum tersedia dari sesi'} />
+  - FOUND apps/pwa/src/account-profile.tsx :: branch_name → apps/pwa/src/account-profile.tsx:409 — <strong>{row.branch_name || periodLabel}</strong>
 
 ### F5-03 — Profil: Berita Acara untuk ADMIN_KECAMATAN/Staf Keuangan; tautan untuk ADMIN_RANTING
 - Kriteria: Bagian Berita Acara di Profil untuk ADMIN_KECAMATAN dan STAF_KEUANGAN: daftar BA periode berjalan, status final, tombol Generate PDF dan Unduh PDF. ADMIN_RANTING hanya melihat tautan ke tab Rekap (mengikuti mobile Batch 7)
@@ -615,8 +618,8 @@ Dibuat: Jumat, 25 Desember 2026 pukul 23.58.58
 - Verdict agen: lulus oleh agen (2026-12-25)
 - Catatan agen: Bagian Berita Acara di Profil (daftar BA periode berjalan dari getBranchSubmissions, status terbit, Generate PDF lewat POST pdf/generate, Unduh PDF lewat GET pdf) tetap untuk ADMIN_KECAMATAN dan STAF_KEUANGAN; ADMIN_RANTING hanya melihat tautan ke tab Rekap (Batch 10, mengikuti mobile Batch 7). Dicek 25 Des 2026 lewat tes proxy PWA dan uji klik demo lokal data tiruan: profil Admin Ranting menampilkan tautan, profil Admin Kecamatan tetap menampilkan daftar BA.
 - Status akhir: SELESAI
-  - FOUND apps/pwa/src/account-profile.tsx :: Berita Acara|getBranchSubmissions → apps/pwa/src/account-profile.tsx:216 — return accountApi.getBranchSubmissions(account, activePeriod);
-  - FOUND apps/pwa/src/account-profile.tsx :: tab Rekap → apps/pwa/src/account-profile.tsx:323 — // Batch 10: daftar BA ranting Admin Ranting hidup di tab Rekap (mengikuti mobile
+  - FOUND apps/pwa/src/account-profile.tsx :: Berita Acara|getBranchSubmissions → apps/pwa/src/account-profile.tsx:297 — Aktifkan untuk menerima pemberitahuan tugas, persetujuan draf, dan berita acara di perangkat ini.
+  - FOUND apps/pwa/src/account-profile.tsx :: tab Rekap → apps/pwa/src/account-profile.tsx:451 — // Batch 10: daftar BA ranting Admin Ranting hidup di tab Rekap (mengikuti mobile
   - FOUND apps/pwa/src/office-api.ts :: generateBranchBa|branch.*BaPdf|branch-ba → apps/pwa/src/office-api.ts:115 — generateBranchBaPdf(account: string, id: string) {
   - FOUND apps/pwa/src/account-api.ts :: getBranchSubmissions|branchSubmissions → apps/pwa/src/account-api.ts:4 — export interface BranchSubmissionSummary {
 
@@ -627,7 +630,7 @@ Dibuat: Jumat, 25 Desember 2026 pukul 23.58.58
 - Verdict agen: lulus oleh agen (2026-12-18)
 - Catatan agen: Bagian Keamanan Biometrik mendeteksi dukungan WebAuthn/passkey lewat PublicKeyCredential dan navigator.credentials, dengan keputusan tertulis bahwa pendaftaran passkey belum aktif karena backend belum menyediakan verifikasi WebAuthn.
 - Status akhir: SELESAI
-  - FOUND apps/pwa/src/account-profile.tsx :: navigator.credentials|webauthn|passkey|biometrik → apps/pwa/src/account-profile.tsx:325 — const webauthnAvailable = typeof window !== 'undefined'
+  - FOUND apps/pwa/src/account-profile.tsx :: navigator.credentials|webauthn|passkey|biometrik → apps/pwa/src/account-profile.tsx:453 — const webauthnAvailable = typeof window !== 'undefined'
 
 ### F5-05 — Profil: security notice, Danger Area, versi & cek pembaruan
 - Kriteria: Security notice, area lipat berisi Selesai Periode + Keluar Akun, serta baris versi dengan Cek Pembaruan
@@ -636,10 +639,10 @@ Dibuat: Jumat, 25 Desember 2026 pukul 23.58.58
 - Verdict agen: lulus oleh agen (2026-12-18)
 - Catatan agen: Profil menampilkan security notice, Danger Area lipat berisi Selesai Periode dan Keluar dari Akun, baris versi __APP_VERSION__, serta Periksa Pembaruan service worker.
 - Status akhir: SELESAI
-  - FOUND apps/pwa/src/account-profile.tsx :: Jangan berikan akses|security-notice → apps/pwa/src/account-profile.tsx:447 — <div className="security-notice">
-  - FOUND apps/pwa/src/account-profile.tsx :: Danger Area|advancedVisible → apps/pwa/src/account-profile.tsx:316 — const [advancedVisible, setAdvancedVisible] = useState(false);
-  - FOUND apps/pwa/src/account-profile.tsx :: Selesai Periode → apps/pwa/src/account-profile.tsx:480 — Selesai Periode {period} mencakup tugas Aktif periode ini dan sebelumnya.
-  - FOUND apps/pwa/src/account-profile.tsx :: Periksa Pembaruan|APP_VERSION → apps/pwa/src/account-profile.tsx:495 — <span>Lazisnu Collector • Versi {__APP_VERSION__}</span>
+  - FOUND apps/pwa/src/account-profile.tsx :: Jangan berikan akses|security-notice → apps/pwa/src/account-profile.tsx:577 — <div className="security-notice">
+  - FOUND apps/pwa/src/account-profile.tsx :: Danger Area|advancedVisible → apps/pwa/src/account-profile.tsx:444 — const [advancedVisible, setAdvancedVisible] = useState(false);
+  - FOUND apps/pwa/src/account-profile.tsx :: Selesai Periode → apps/pwa/src/account-profile.tsx:610 — Selesai Periode {period} mencakup tugas Aktif periode ini dan sebelumnya.
+  - FOUND apps/pwa/src/account-profile.tsx :: Periksa Pembaruan|APP_VERSION → apps/pwa/src/account-profile.tsx:625 — <span>Lazisnu Collector • Versi {__APP_VERSION__}</span>
 
 ### F5-06 — Setoran: PeriodChip + kartu submission berstatus
 - Kriteria: Layar Setoran Saya menampilkan PeriodChip, kartu submission (periode, total, jumlah kaleng, status badge PPK/Bendahara)
@@ -758,7 +761,7 @@ Dibuat: Jumat, 25 Desember 2026 pukul 23.58.58
 - Verdict agen: lulus oleh agen (2026-12-18)
 - Catatan agen: Varian tombol primary, secondary, outline, danger, dangerOutline tersedia di CSS beserta state disabled (opacity) dan kelas button-loading; tombol loading memakai teks proses.
 - Status akhir: SELESAI
-  - FOUND apps/pwa/src/styles.css :: danger-outline|dangerOutline → apps/pwa/src/styles.css:992 — .danger-outline {
+  - FOUND apps/pwa/src/styles.css :: danger-outline|dangerOutline → apps/pwa/src/styles.css:995 — .danger-outline {
   - FOUND apps/pwa/src/styles.css :: secondary → apps/pwa/src/styles.css:35 — --color-text-secondary: #5F6F69;
 
 ### F6-02 — AppTextInput: label/error/helper/ikon
@@ -768,7 +771,7 @@ Dibuat: Jumat, 25 Desember 2026 pukul 23.58.58
 - Verdict agen: lulus oleh agen (2026-12-18)
 - Catatan agen: Pola input reusable memakai label, input-wrap + input-toggle (termasuk toggle kata sandi di login), serta kelas input-error/field-error dan field-helper.
 - Status akhir: SELESAI
-  - FOUND apps/pwa/src/styles.css :: field-error|input-error → apps/pwa/src/styles.css:1069 — .field-error, .input-error { color: var(--color-status-error); font-size: .78rem; margin: 0; }
+  - FOUND apps/pwa/src/styles.css :: field-error|input-error → apps/pwa/src/styles.css:1072 — .field-error, .input-error { color: var(--color-status-error); font-size: .78rem; margin: 0; }
   - FOUND apps/pwa/src/auth.tsx :: showPassword|otp-cell → apps/pwa/src/auth.tsx:25 — const [showPassword, setShowPassword] = useState(false);
 
 ### F6-03 — AppCard: varian default/elevated/dark/glass
@@ -779,7 +782,7 @@ Dibuat: Jumat, 25 Desember 2026 pukul 23.58.58
 - Catatan agen: Gaya kartu default (panel), card-elevated, card-dark, dan card-glass tersedia dengan bayangan bertingkat.
 - Status akhir: SELESAI
   - FOUND apps/pwa/src/styles.css :: panel → apps/pwa/src/styles.css:66 — --radius-panel: 24px;
-  - FOUND apps/pwa/src/styles.css :: card-elevated|card-glass|panel-elevated → apps/pwa/src/styles.css:1072 — .card-elevated { background: var(--color-card); box-shadow: var(--shadow-medium); border-radius: var(--radius-card); padding: var(--card-...
+  - FOUND apps/pwa/src/styles.css :: card-elevated|card-glass|panel-elevated → apps/pwa/src/styles.css:1075 — .card-elevated { background: var(--color-card); box-shadow: var(--shadow-medium); border-radius: var(--radius-card); padding: var(--card-...
 
 ### F6-04 — SegmentedControl pil
 - Kriteria: Kontrol segmen berbentuk pil dengan segmen aktif berbayangan, dipakai di Dashboard/Login/Konfirmasi
@@ -789,7 +792,7 @@ Dibuat: Jumat, 25 Desember 2026 pukul 23.58.58
 - Catatan agen: Kontrol segmen pil memakai kelas mode-switch/segmented dengan radius pill dan segmen aktif berbayangan; dipakai di login dan konfirmasi kondisi.
 - Status akhir: SELESAI
   - FOUND apps/pwa/src/styles.css :: mode-switch → apps/pwa/src/styles.css:162 — .mode-switch {
-  - FOUND apps/pwa/src/styles.css :: segmented → apps/pwa/src/styles.css:1075 — .segmented {
+  - FOUND apps/pwa/src/styles.css :: segmented → apps/pwa/src/styles.css:1078 — .segmented {
 
 ### F6-05 — OptionList radio target sentuh ≥44px
 - Kriteria: Daftar opsi radio dengan hint opsional dan tinggi minimal 44px (mis. alasan tidak dijemput/kondisi)

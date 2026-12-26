@@ -21,8 +21,8 @@ Bagian ini merangkum alasan PWA dibuat dan batasannya, dihimpun dari `README.md`
 
 ### 0.3 Ruang lingkup yang belum masuk
 
-- Paket awal PWA belum mencakup **Web Push**, **biometrik**, dan tombol **Generate PDF** terpisah. Pengingat dalam aplikasi tetap tersedia; backend menyiapkan PDF BA saat diminta untuk diunduh.
-- Kunci periode tetap kewenangan backend (bukan UI PWA). Finalisasi paksa (*force finalize*) dan pembukaan kembali setoran PPK oleh Admin Ranting tersedia di tab Rekap PWA mengikuti mobile (keputusan pemilik 23 Des 2026 atas N-01; dijalankan Batch 10). Web Push dan padanan biometrik (WebAuthn/passkey) masih berstatus backlog keputusan.
+- Paket awal PWA belum mencakup **biometrik** dan tombol **Generate PDF** terpisah. **Web Push** untuk notifikasi staf sudah tersedia untuk semua 5 peran PWA sejak Batch 12 (keputusan pemilik 26 Des 2026) lewat langganan browser/VAPID, service worker, dan kartu "Notifikasi Perangkat" di Profil. Pengingat dalam aplikasi tetap tersedia; backend menyiapkan PDF BA saat diminta untuk diunduh.
+- Kunci periode tetap kewenangan backend (bukan UI PWA). Finalisasi paksa (*force finalize*) dan pembukaan kembali setoran PPK oleh Admin Ranting tersedia di tab Rekap PWA mengikuti mobile (keputusan pemilik 23 Des 2026 atas N-01; dijalankan Batch 10). Padanan biometrik (WebAuthn/passkey) masih berstatus backlog keputusan.
 - Perilaku yang bergantung perangkat (getaran, izin kamera, pemasangan/pembaruan service worker) perlu padanan web yang aman dan tidak wajib identik dengan Android.
 
 ### 0.4 Implikasi untuk implementasi checklist
@@ -1630,7 +1630,7 @@ Format `docs/audit/mobile-pwa-audit-verdicts.json`:
 | F1-01 | FloatingTabBar pil mengambang + FAB Scan emerald | Bottom nav bergaya pil putih mengambang; tombol Scan di tengah menjadi FAB emerald terangkat dengan label; safe-area bawah tertangani | [x] |
 | F1-02 | Tab per peran & label mengikuti blueprint | Rute per peran PETUGAS/STAF_PENGUMPULAN/STAF_KEUANGAN/ADMIN; label tab Setujui, Laporan, Rekap; ikon tab terpusat di peta ikon (padanan Material) | [x] |
 | F1-03 | Auto-sync saat aplikasi kembali foreground | Listener `visibilitychange` (dan event `online`) memicu sinkronisasi saat app terlihat kembali — sudah ada di PWA, pastikan tetap berjalan | [x] |
-| F1-04 | Push notification membuka Setoran | Ditunda 2026-12-18: Web Push masih backlog keputusan — backend baru punya token FCM APK, belum ada kontrak langganan browser/VAPID. Setelah tersedia: service worker menangani `push`/`notificationclick` dan mengarahkan ke Setoran | [~] |
+| F1-04 | Push notification membuka layar terkait | Web Push Batch 12: backend menyimpan langganan browser per akun (`web_push_subscriptions`, migrasi `0038`, endpoint `/v1/mobile/web-push/config` + `/subscriptions`, VAPID opsional via env), mengirim ke FCM Android + semua langganan browser, dan memangkas langganan mati 404/410. Service worker menangani `push`/`notificationclick`; kartu "Notifikasi Perangkat" di Profil (semua 5 peran) mendeteksi Safari iOS tab vs Layar Utama, mengaktifkan/mematikan, melepas saat logout; klik notifikasi diarahkan sesuai jenis + penjaga peran + `recipient_user_id` | [x] |
 | F1-05 | Update notice melayang di atas semua layar | Notice pembaruan PWA tampil global di atas layar, punya penjaga tulisan tertunda (`hasPendingWrites`) — sudah ada, pertahankan saat redesign | [x] |
 
 ### 27.5 Checklist F2 — Autentikasi (Login & OTP)
@@ -1768,8 +1768,12 @@ Blok di bawah dibaca oleh `scripts/audit-mobile-pwa.mjs`. Jangan ubah formatnya;
     { "file": "apps/pwa/src/main.tsx", "match": "addEventListener\\('online'" }
   ],
   "F1-04": [
-    { "file": "apps/pwa/src/service-worker.js", "match": "addEventListener\\('push'|pushsubscription|showNotification" },
-    { "file": "apps/pwa/src/main.tsx", "match": "pushManager|requestPermission" }
+    { "file": "apps/pwa/src/service-worker.js", "match": "addEventListener\\('push'" },
+    { "file": "apps/pwa/src/service-worker.js", "match": "addEventListener\\('notificationclick'" },
+    { "file": "apps/pwa/src/push.ts", "match": "applicationServerKey|pushManager" },
+    { "file": "apps/pwa/src/account-profile.tsx", "match": "Notifikasi Perangkat" },
+    { "file": "apps/pwa/src/main.tsx", "match": "releasePushSubscription|NOTIFICATION_OPEN" },
+    { "file": "apps/backend/src/routes/mobile/roles.ts", "match": "web-push/subscriptions" }
   ],
   "F1-05": [
     { "file": "apps/pwa/src/main.tsx", "match": "UpdateNotice" },

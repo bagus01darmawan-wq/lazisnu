@@ -54,9 +54,9 @@
     "oleh": "agen"
   },
   "F1-04": {
-    "verdict": "ditunda",
-    "catatan": "Keputusan pemilik 2026-12-18: ditunda sampai kontrak Web Push/VAPID backend tersedia; item [~] tidak memblokir gerbang F1.",
-    "ditinjau": "2026-12-18",
+    "verdict": "lulus",
+    "catatan": "Batch 12 (26 Des 2026): Web Push PWA untuk semua 5 peran — backend menyimpan langganan browser (web_push_subscriptions, migrasi 0038, endpoint /v1/mobile/web-push/config + subscriptions, VAPID opsional via env) dan mengirim ke FCM Android + semua langganan browser (404/410 dipangkas otomatis); service worker menangani push/notificationclick; kartu Notifikasi Perangkat di Profil dengan deteksi iOS Safari tab vs Layar Utama, alur aktif/matikan, pelepasan saat logout, dan sinkronisasi kepemilikan akun; klik notifikasi diarahkan sesuai jenis + penjaga peran + recipient_user_id. Bukti: tes unit backend 82 lulus (termasuk webPush.unit + notifications-webpush), PWA 61/61 lulus + typecheck + build; tes integrasi DB/web-push dijalankan di CI (DB termigrasi); pengiriman push nyata di iPhone fisik menunggu deploy staging HTTPS + kunci VAPID diisi pemilik.",
+    "ditinjau": "2026-12-26",
     "oleh": "agen"
   },
   "F1-05": {

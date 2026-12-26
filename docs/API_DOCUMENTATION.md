@@ -1051,7 +1051,8 @@ PNG ≤ 50KB + consent). `POST /mobile/submissions/:id/sign` (PPK) +
 
 ### 4.18 Notifikasi staf melalui aplikasi (C1-T11, §14.15)
 
-Push FCM per token; tidak ada pengiriman atau antrean WhatsApp untuk staf,
+Push FCM per token (APK Android) dan Web Push VAPID (browser PWA, Batch 12);
+tidak ada pengiriman atau antrean WhatsApp untuk staf,
 termasuk ketika push gagal atau token tidak tersedia. Kegagalan dan token
 yang tidak ada tercermin di hasil/audit; pengiriman ulang push dan kotak masuk
 notifikasi yang tahan offline belum dibuktikan. Dispatcher tidak menggagalkan
@@ -1064,6 +1065,37 @@ bila ranting), selisih besar (→ Admin + MWC), BA ranting siap (→ Admin).
 **Endpoint:** `POST /scheduler/notifikasi-sapu` (kunci internal)
 — body `{ year, month }` (periode disapu; cron harian 07:00 WIB = T12) →
 `{ eskalasi_terkirim, pengingat_h3_terkirim, mendekati_kunci_terkirim }`.
+
+**Web Push PWA (Batch 12, keputusan pemilik 26 Des 2026):** semua 5 peran PWA
+(`PETUGAS`, `STAF_PENGUMPULAN`, `STAF_KEUANGAN`, `ADMIN_RANTING`,
+`ADMIN_KECAMATAN`) dapat mengaktifkan notifikasi browser. Langganan browser
+disimpan di tabel `web_push_subscriptions` (migrasi
+`0038_web_push_subscriptions`) terpisah dari `users.fcm_token`, sehingga push
+APK Android tetap berjalan. Dispatcher mengirim ke FCM dan semua langganan
+browser milik user (`wa_queued` tetap 0); payload tetap generik. Kunci VAPID
+lewat env `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (wajib
+berpasangan; kosong = Web Push nonaktif dan `/config` mengembalikan
+`enabled: false`).
+
+**Endpoint:** `GET /mobile/web-push/config` (semua peran terautentikasi) →
+`{ enabled, public_key }` (`public_key: null` bila VAPID belum diisi).
+
+**Endpoint:** `POST /mobile/web-push/subscriptions` — body ketat
+`{ endpoint, keys: { p256dh, auth } }` (endpoint HTTPS publik tanpa IP
+literal/privat; `p256dh` 65 byte dan `auth` 16 byte base64url). Endpoint unik;
+menyimpan ulang endpoint yang sama memindahkan kepemilikan ke akun sesi
+sekarang secara atomik. Audit `WEB_PUSH_SUBSCRIBED`.
+
+**Endpoint:** `DELETE /mobile/web-push/subscriptions` — body ketat
+`{ endpoint }`; hanya menghapus langganan milik akun pemanggil →
+`{ removed }`.
+
+Bila server push browser membalas HTTP 404/410, baris langganan mati dihapus
+otomatis saat pengiriman. Kegagalan push tidak pernah melempar ke alur bisnis.
+Catatan deploy: migrasi `0038` dan pengisian kunci VAPID dilakukan pemilik saat
+deploy staging/produksi (belum dijalankan di DB lokal). Klik notifikasi PWA
+diarahkan sesuai jenis + peran + `recipient_user_id`; iPhone/iPad mensyaratkan
+PWA dipasang ke Layar Utama.
 
 Pada implementasi lokal integrasi gateway yang belum diterapkan di staging,
 `GET /admin/wa/logs` menambahkan `delivery` pada log gateway: `status`
