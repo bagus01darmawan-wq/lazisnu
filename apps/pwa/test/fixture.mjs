@@ -44,6 +44,7 @@ function calcBisyaroh(total) {
   return Math.ceil((total * 10) / 100 / 1000) * 1000;
 }
 
+const VAPID_PUBLIC_KEY = 'BA2sE12dFYcwKKEbYV09FLw_t6Dc92o1i-Lsw7PeHQLd9Eov0yEz8b-4JadKW_T6EsMs9PHclH0Y4hw5mWXzdME';
 const DEMO_SUBMISSION_ID = '11111111-1111-4111-8111-111111111111';
 // Satu setoran macet (PPK_SIGNED, masih ada tugas ACTIVE) untuk daftar Admin Ranting.
 export const BLOCKED_SUBMISSION_ID = '22222222-2222-4222-8222-222222222222';
@@ -55,6 +56,7 @@ export function createFixture({ freshTask = false, waitingFor, brokenRecap = fal
   const saved = new Map();
   const skipped = new Map();
   const submissions = new Map();
+  const pushSubscriptions = new Map();
   submissions.set(BLOCKED_SUBMISSION_ID, { id: BLOCKED_SUBMISSION_ID, status: 'PPK_SIGNED', version: 2 });
   let ownerWhatsapp = task.owner_whatsapp;
   const sessions = new Set();
@@ -117,10 +119,11 @@ export function createFixture({ freshTask = false, waitingFor, brokenRecap = fal
   const server = createServer(async (req, res) => {
     const { pathname: path, searchParams } = new URL(req.url, 'http://localhost');
     let input;
-    if (req.method === 'POST' || req.method === 'PATCH') {
+    if (req.method === 'POST' || req.method === 'PATCH' || req.method === 'DELETE') {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
-      input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      const raw = Buffer.concat(chunks).toString('utf8');
+      if (raw) input = JSON.parse(raw);
     }
     requests.push({ path, url: req.url, input });
     const send = (status, body) => {
@@ -167,6 +170,20 @@ export function createFixture({ freshTask = false, waitingFor, brokenRecap = fal
     }
     if (path === '/v1/auth/me') return send(200, ok({ ...user, id: claims.userId, role: claims.role, officer: { is_active: true } }));
     if (path === '/v1/auth/password/status') return send(200, ok({ password_set: true, password_set_at: null, otp_phone: '628000000001' }));
+    if (path === '/v1/mobile/web-push/config' && req.method === 'GET') {
+      return send(200, ok({ enabled: true, public_key: VAPID_PUBLIC_KEY }));
+    }
+    if (path === '/v1/mobile/web-push/subscriptions' && req.method === 'POST') {
+      if (typeof input?.endpoint !== 'string' || !input.endpoint.startsWith('https://')
+          || typeof input?.keys?.p256dh !== 'string' || typeof input?.keys?.auth !== 'string') {
+        return send(400, error('VALIDATION_ERROR'));
+      }
+      pushSubscriptions.set(input.endpoint, input);
+      return send(200, ok({ saved: true }));
+    }
+    if (path === '/v1/mobile/web-push/subscriptions' && req.method === 'DELETE') {
+      return send(200, ok({ removed: pushSubscriptions.delete(input?.endpoint) }));
+    }
     if (path === '/v1/auth/sessions') return send(200, ok([{ id: 's1', device_label: 'Fixture', ip_address: 'fixture-private', is_current: true }]));
     if (path === '/v1/admin/branch-submissions' || path === '/v1/admin/period-drafts') {
       return send(200, ok([]));
@@ -413,5 +430,5 @@ export function createFixture({ freshTask = false, waitingFor, brokenRecap = fal
     }
     return send(404, error('NOT_FOUND'));
   });
-  return { server, saved, skipped, requests, user, task };
+  return { server, saved, skipped, requests, pushSubscriptions, user, task };
 }

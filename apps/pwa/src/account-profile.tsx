@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ApiError, api } from './api.ts';
-import type { PeriodInfo } from './api.ts';
+import type { PeriodInfo, PushConfig } from './api.ts';
 import { accountApi } from './account-api.ts';
 import type { BranchSubmissionSummary, DeviceSession, PasswordStatus } from './account-api.ts';
 import { failureMessage, roleNames, rupiah, time } from './domain.ts';
@@ -12,6 +12,8 @@ import { PasswordSheet } from './password-sheet.tsx';
 import { PeriodChip } from './period-chip.tsx';
 import { formatPeriod } from './period-controls.tsx';
 import { InstallGuide } from './pwa-controls.tsx';
+import { disablePush, enablePush, readPushDeviceState } from './push.ts';
+import type { PushDeviceState } from './push.ts';
 
 function statusUncertain(failure: unknown) {
   return failure instanceof ApiError && (failure.status === 0 || failure.status >= 500);
@@ -178,6 +180,132 @@ function SessionsPanel({ account, changed }: { account: string; changed: number 
           <button className="secondary" type="button" disabled={busy} onClick={() => setSelected(undefined)}>Batal</button>
         </div>
       )}
+    </section>
+  );
+}
+
+function PushNotificationsPanel({ account, offline }: { account: string; offline: boolean }) {
+  const [config, setConfig] = useState<PushConfig>();
+  const [device, setDevice] = useState<PushDeviceState>();
+  const [revision, setRevision] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
+
+  useEffect(() => {
+    if (offline) return;
+    let active = true;
+    setConfig(undefined);
+    setDevice(undefined);
+    setLoadError('');
+    void Promise.all([api.pushConfig(account), readPushDeviceState()])
+      .then(([nextConfig, nextDevice]) => {
+        if (!active) return;
+        setConfig(nextConfig);
+        setDevice(nextDevice);
+      })
+      .catch(failure => {
+        if (active) setLoadError(failureMessage(failure));
+      });
+    return () => { active = false; };
+  }, [account, offline, revision]);
+
+  async function enable() {
+    if (!config || busy) return;
+    setBusy(true);
+    setNotice('');
+    setError('');
+    try {
+      const result = await enablePush(account, config);
+      if (result.status === 'subscribed') {
+        setNotice('Notifikasi aktif di perangkat ini.');
+        setRevision(value => value + 1);
+      } else if (result.status === 'denied') {
+        setError('Izin notifikasi ditolak. Izinkan lewat pengaturan browser atau perangkat.');
+      } else if (result.status === 'ios-install-required') {
+        setError('Pasang Lazisnu ke Layar Utama terlebih dahulu agar notifikasi dapat aktif di iPhone.');
+      } else if (result.status === 'server-disabled') {
+        setError('Server belum mengaktifkan pengirim notifikasi.');
+      } else {
+        setError('Browser ini belum mendukung notifikasi perangkat.');
+      }
+    } catch (failure) {
+      setError(failureMessage(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function disable() {
+    if (busy) return;
+    setBusy(true);
+    setNotice('');
+    setError('');
+    try {
+      const result = await disablePush(account);
+      if (!result.removed) {
+        setNotice('Perangkat ini memang belum berlangganan notifikasi.');
+      } else if (result.serverSynced) {
+        setNotice('Notifikasi dimatikan di perangkat ini.');
+      } else {
+        setNotice('Notifikasi dimatikan di perangkat ini; server belum terkonfirmasi.');
+      }
+      setRevision(value => value + 1);
+    } catch (failure) {
+      setError(failureMessage(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="panel profile-push" aria-labelledby="profile-push-title">
+      <h2 id="profile-push-title">Notifikasi Perangkat</h2>
+      {offline ? (
+        <p className="muted">Sambungkan internet untuk mengatur notifikasi perangkat.</p>
+      ) : loadError ? (
+        <>
+          <p className="alert" role="alert">{loadError}</p>
+          <button className="secondary" type="button" onClick={() => setRevision(value => value + 1)}>Muat ulang</button>
+        </>
+      ) : !config || !device ? (
+        <p className="muted" role="status">Memuat status notifikasi…</p>
+      ) : !config.enabled ? (
+        <p className="muted">Notifikasi belum tersedia karena server belum mengisi kunci pengirim.</p>
+      ) : device.support === 'ios-install-required' ? (
+        <p className="muted">
+          Notifikasi di iPhone/iPad hanya dapat aktif setelah Lazisnu dipasang ke Layar Utama
+          (Safari → Bagikan → Tambah ke Layar Utama), lalu buka dari ikon tersebut.
+        </p>
+      ) : device.support === 'unsupported' ? (
+        <p className="muted">Browser ini belum mendukung notifikasi sistem. Gunakan Safari iOS dari Layar Utama atau Chrome/Edge terbaru.</p>
+      ) : device.permission === 'denied' ? (
+        <p className="muted">Izin notifikasi diblokir. Izinkan notifikasi untuk situs ini lewat pengaturan browser/perangkat.</p>
+      ) : device.subscribed ? (
+        <>
+          <p className="notice" role="status">Notifikasi aktif di perangkat ini.</p>
+          <div className="profile-push-actions">
+            <button className="secondary" type="button" disabled={busy} onClick={() => void disable()}>
+              {busy ? 'Memproses…' : 'Matikan Notifikasi'}
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="muted">
+            Aktifkan untuk menerima pemberitahuan tugas, persetujuan draf, dan berita acara di perangkat ini.
+            Isi pemberitahuan bersifat umum; rinciannya dibuka di aplikasi.
+          </p>
+          <div className="profile-push-actions">
+            <button className="primary" type="button" disabled={busy} onClick={() => void enable()}>
+              {busy ? 'Memproses…' : 'Aktifkan Notifikasi'}
+            </button>
+          </div>
+        </>
+      )}
+      {notice && <p className="notice" role="status">{notice}</p>}
+      {error && <p className="alert" role="alert">{error}</p>}
     </section>
   );
 }
@@ -443,6 +571,8 @@ export function AccountProfile({ user, offline, onFinishPeriod, period, finishDi
           </div>
         </div>
       </section>
+
+      <PushNotificationsPanel account={user.id} offline={offline} />
 
       <div className="security-notice">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"

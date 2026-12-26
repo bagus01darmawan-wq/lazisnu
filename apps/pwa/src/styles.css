@@ -970,6 +970,9 @@ input, select, textarea {
 .profile-biometric-row .profile-info-icon { display: grid; place-items: center; width: 24px; }
 .profile-biometric-row strong { font-size: .9rem; }
 .profile-biometric-row p { margin: 3px 0 0; font-size: .8rem; line-height: 1.45; }
+.profile-push h2 { margin: 0 0 8px; font-size: 1rem; }
+.profile-push p { margin: 0; font-size: .84rem; line-height: 1.45; }
+.profile-push-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .security-notice {
   display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px;
   border-radius: var(--radius-lg); background: var(--color-muted-sand);

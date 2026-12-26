@@ -101,12 +101,22 @@ export function authenticated<T>(route: string, account: string, body?: object):
   return requestWithSession<T>(route, { account, body });
 }
 
-export function authenticatedDelete<T>(route: string, account: string): Promise<T> {
-  return requestWithSession<T>(route, { account, method: 'DELETE' });
+export function authenticatedDelete<T>(route: string, account: string, body?: object): Promise<T> {
+  return requestWithSession<T>(route, { account, method: 'DELETE', body });
 }
 
 export function authenticatedPatch<T>(route: string, account: string, body?: object): Promise<T> {
   return requestWithSession<T>(route, { account, method: 'PATCH', body });
+}
+
+export interface PushConfig {
+  enabled: boolean;
+  public_key: string | null;
+}
+
+export interface PushSubscriptionPayload {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
 }
 
 export interface ConditionProposal {
@@ -235,6 +245,18 @@ export const api = {
 
   logout() {
     return request<void>('logout', { body: {} });
+  },
+
+  pushConfig(account: string) {
+    return authenticated<PushConfig>('push/config', account);
+  },
+
+  savePushSubscription(account: string, subscription: PushSubscriptionPayload) {
+    return authenticated<{ saved: boolean }>('push/subscriptions', account, subscription);
+  },
+
+  deletePushSubscription(account: string, endpoint: string) {
+    return authenticatedDelete<{ removed: boolean }>('push/subscriptions', account, { endpoint });
   },
 
   async displayPeriod(account: string) {

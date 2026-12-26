@@ -223,6 +223,68 @@ test('Batch 9: SK draft+BA, SP ubah/hapus item, dan batas peran proxy', async ()
   assert.equal((await get('admin/branch-submissions', sp)).status, 403);
 });
 
+test('Batch 12: Web Push config dan langganan untuk semua peran PWA lewat proxy', async () => {
+  async function login(identifier) {
+    const response = await post('login', { identifier, password: 'uji-saja' });
+    assert.equal(response.status, 200);
+    return { Cookie: cookieHeader(response), 'X-PWA-Account': (await response.json()).data.id };
+  }
+  const accounts = await Promise.all(
+    ['petugas-uji', 'keuangan-uji', 'pengumpulan-uji', 'admin-uji', 'kecamatan-uji'].map(login),
+  );
+  const get = (route, headers) => fetch(host + '/api/' + route, { headers });
+  const write = (method, route, headers, body) => fetch(host + '/api/' + route, {
+    method,
+    headers: { Origin: origin, 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  });
+  const keys = { p256dh: 'p256dh-uji', auth: 'auth-uji' };
+
+  for (const account of accounts) {
+    const config = await get('push/config', account);
+    assert.equal(config.status, 200);
+    assert.equal(config.headers.get('cache-control'), 'no-store');
+    const configBody = await config.json();
+    assert.equal(configBody.data.enabled, true);
+    assert.equal(typeof configBody.data.public_key, 'string');
+    assert.equal(fixture.requests.at(-1).path, '/v1/mobile/web-push/config');
+  }
+
+  const endpoints = accounts.map((_, index) => `https://fcm.googleapis.com/fcm/send/pwa-batch12-${index}-${crypto.randomUUID()}`);
+  for (const [index, account] of accounts.entries()) {
+    const saved = await write('POST', 'push/subscriptions', account, { endpoint: endpoints[index], keys });
+    assert.equal(saved.status, 200);
+    assert.equal((await saved.json()).data.saved, true);
+    assert.equal(fixture.requests.at(-1).path, '/v1/mobile/web-push/subscriptions');
+    assert.deepEqual(fixture.requests.at(-1).input, { endpoint: endpoints[index], keys });
+  }
+  const removed = await write('DELETE', 'push/subscriptions', accounts[0], { endpoint: endpoints[0] });
+  assert.equal(removed.status, 200);
+  assert.equal((await removed.json()).data.removed, true);
+  assert.equal(fixture.requests.at(-1).path, '/v1/mobile/web-push/subscriptions');
+  assert.deepEqual(fixture.requests.at(-1).input, { endpoint: endpoints[0] });
+
+  const before = fixture.requests.length;
+  assert.equal((await get('push/config', {})).status, 401);
+  assert.equal((await write('POST', 'push/subscriptions', {}, { endpoint: endpoints[1], keys })).status, 401);
+  assert.equal((await write('DELETE', 'push/subscriptions', {}, { endpoint: endpoints[1] })).status, 401);
+  assert.equal((await get('push/config', { ...accounts[0], 'X-PWA-Account': 'akun-lain' })).status, 403);
+  const foreign = await write('POST', 'push/subscriptions', { ...accounts[0], Origin: 'https://elsewhere.invalid' },
+    { endpoint: endpoints[1], keys });
+  assert.equal(foreign.status, 403);
+  // Peran di luar 5 peran PWA ditolak walau memakai sesi akun yang sah.
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+  const claims = Buffer.from(JSON.stringify({
+    userId: 'f1', role: 'PERAN_ASING', exp: Math.floor(Date.now() / 1000) + 600,
+  })).toString('base64url');
+  const forged = header + '.' + claims + '.fixture-access';
+  const badRole = await get('push/config', {
+    Cookie: 'lazisnu_pwa_access=' + forged, 'X-PWA-Account': 'f1',
+  });
+  assert.equal(badRole.status, 403);
+  assert.equal(fixture.requests.length, before);
+});
+
 test('Batch 10: AR daftar setoran, ringkasan, baca BA PPK, force/reopen; peran lain ditolak proxy', async () => {
   async function login(identifier) {
     const response = await post('login', { identifier, password: 'uji-saja' });

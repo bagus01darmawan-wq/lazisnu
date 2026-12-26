@@ -28,10 +28,19 @@ import { AccountProfile } from './account-profile.tsx';
 import { ApprovalPage } from './approvals.tsx';
 import { AdminRecapPage } from './admin-recap.tsx';
 import { PageBoundary } from './page-boundary.tsx';
+import {
+  consumeNotificationLaunch,
+  notificationDestination,
+  notificationPayloadFrom,
+  releasePushSubscription,
+  syncPushSubscription,
+} from './push.ts';
+import type { NotificationPayload } from './push.ts';
 import './styles.css';
 
 const markerKey = 'lazisnu.pwa.petugas';
 const logoutKey = 'lazisnu.pwa.logout';
+const logoutAccountKey = 'lazisnu.pwa.logout.account';
 type Session = { user: PwaUser; verifiedAt: number };
 const tabs = Object.keys(fieldPages) as FieldTab[];
 const taskDateLabel = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeZone: 'Asia/Jakarta' });
@@ -83,12 +92,43 @@ function finishLogout(): Promise<void> {
   if (endingSession) return endingSession;
   const finish = async () => {
     if (!localStorage.getItem(logoutKey)) return;
+    const logoutAccount = localStorage.getItem(logoutAccountKey);
+    if (logoutAccount) {
+      try {
+        await releasePushSubscription(logoutAccount);
+      } catch {
+        // Pelepasan notifikasi tidak boleh menahan keluar dari akun.
+      }
+      localStorage.removeItem(logoutAccountKey);
+    }
     await api.logout();
     localStorage.removeItem(logoutKey);
   };
   const run = navigator.locks ? navigator.locks.request('lazisnu-session', finish) : finish();
   endingSession = run.then(() => undefined).finally(() => { endingSession = undefined; });
   return endingSession;
+}
+
+function useNotificationNavigation(user: PwaUser | null) {
+  const [pending, setPending] = useState<NotificationPayload | null>(() => consumeNotificationLaunch());
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin && event.origin !== window.location.origin) return;
+      if (event.data?.type !== 'NOTIFICATION_OPEN') return;
+      const payload = notificationPayloadFrom(event.data);
+      if (payload) setPending(payload);
+    };
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+  }, []);
+  useEffect(() => {
+    if (!pending || !user) return;
+    const target = notificationDestination(pending, user.role, user.id);
+    setPending(null);
+    if (target) navigateTo(target);
+    else if (pending.recipient_user_id !== user.id) navigateTo(pageForRole(user.role));
+  }, [pending, user]);
 }
 
 function OfficeApp({ user, page, onLogout }: { user: PwaUser; page: PwaPage; onLogout: () => void }) {
@@ -1025,6 +1065,7 @@ function App() {
   const [initializing, setInitializing] = useState(true);
   const [initiallyOffline, setInitiallyOffline] = useState(false);
   const [notice, setNotice] = useState('');
+  useNotificationNavigation(session?.user ?? null);
 
   const verify = useCallback((user: PwaUser) => {
     setSession(recordSession(user));
@@ -1032,7 +1073,9 @@ function App() {
   }, []);
 
   const signOut = useCallback((reason?: string) => {
+    const account = session?.user.id;
     try {
+      if (account) localStorage.setItem(logoutAccountKey, account);
       localStorage.setItem(logoutKey, 'pending');
       localStorage.removeItem(markerKey);
     } finally {
@@ -1041,7 +1084,12 @@ function App() {
       setNotice(reason ?? '');
       void finishLogout().catch(() => {});
     }
-  }, []);
+  }, [session]);
+
+  useEffect(() => {
+    if (!session?.user.id) return;
+    void syncPushSubscription(session.user.id);
+  }, [session?.user.id]);
 
   useEffect(() => {
     let active = true;

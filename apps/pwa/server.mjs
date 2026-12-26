@@ -92,6 +92,16 @@ function mobileEndpoint(path) {
       || /^\/api\/collections\/[0-9a-f-]{36}\/resubmit$/i.test(path)) return 'POST';
   return /^\/api\/scan\/LAZ-[A-Z0-9]+(?:-[A-Z0-9]+)+$/.test(path) ? 'GET' : mobileRoutes.get(path);
 }
+// Batch 12: Web Push PWA untuk semua peran PWA.
+function pushEndpoint(path, method) {
+  if (path === '/api/push/config' && method === 'GET') return ['GET', pwaRoles];
+  if (path === '/api/push/subscriptions' && (method === 'POST' || method === 'DELETE')) return [method, pwaRoles];
+}
+function upstreamTarget(path, admin) {
+  if (path === '/api/push/config') return '/v1/mobile/web-push/config';
+  if (path === '/api/push/subscriptions') return '/v1/mobile/web-push/subscriptions';
+  return (admin ? '/v1' : '/v1/mobile') + path.slice(4);
+}
 
 const publicFiles = new Set(['/', '/manifest.webmanifest', '/sw.js', '/icon-192.png', '/icon-512.png', '/logo.svg', '/logo-white.svg']);
 const types = {
@@ -396,7 +406,8 @@ export function createPwaServer({
       const ownerContact = /^\/api\/collections\/[0-9a-f-]{36}\/owner-whatsapp$/i.test(path)
         && ['GET', 'POST'].includes(request.method);
       const endpoint = (account ? accountEndpoint(path, request.method) : officeEndpoint(path, request.method))
-        ?? submissionEndpoint(path) ?? [ownerContact ? request.method : mobileEndpoint(path), pickupRoles];
+        ?? submissionEndpoint(path) ?? pushEndpoint(path, request.method)
+        ?? [ownerContact ? request.method : mobileEndpoint(path), pickupRoles];
       const [method, allowedRoles] = endpoint;
       if (!method || method !== request.method) {
         throw new RequestError(404, 'NOT_FOUND', 'Rute tidak tersedia.');
@@ -411,9 +422,10 @@ export function createPwaServer({
         throw new RequestError(403, 'FORBIDDEN', 'Peran ini tidak dapat mengakses layanan tersebut.');
       }
       if (account) return await handleAccount(request, response, path, tokens.access, claims);
-      const target = (admin ? '/v1' : '/v1/mobile') + path.slice(4);
+      const target = upstreamTarget(path, admin);
       const signing = path.endsWith('/sign') || path.endsWith('/countersign');
-      const body = (method === 'POST' || method === 'PATCH')
+      const body = (method === 'POST' || method === 'PATCH'
+        || (method === 'DELETE' && path === '/api/push/subscriptions'))
         ? await readJson(request, signing ? 70 * 1024 : undefined)
         : undefined;
       if (admin && method === 'POST' && Object.keys(body).length) {

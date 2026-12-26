@@ -21,6 +21,77 @@ self.addEventListener('activate', event => {
   })());
 });
 
+const pushTemplatePages = {
+  BA_SIAP: 'setoran',
+  PPK_FINAL: 'setoran',
+  PENGINGAT_H3: 'setoran',
+  MENDEKATI_KUNCI: 'setoran',
+  APPROVE_DIMINTA: 'persetujuan',
+  APPROVE_ESKALASI: 'persetujuan',
+  TUGAS_DIGENERATE: 'persetujuan',
+  REOPEN: 'rekap',
+  SELISIH_BESAR: 'rekap',
+};
+
+function pushDataOf(value) {
+  const raw = value && typeof value === 'object' ? value : {};
+  const data = {};
+  for (const key of ['template', 'entity', 'recipient_user_id']) {
+    if (typeof raw[key] === 'string' && raw[key].length <= 200) data[key] = raw[key];
+  }
+  return data;
+}
+
+self.addEventListener('push', event => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch {
+    payload = {};
+  }
+  const source = payload && typeof payload === 'object' ? payload : {};
+  const title = typeof source.title === 'string' && source.title.trim()
+    ? source.title.trim().slice(0, 120) : 'Pemberitahuan Lazisnu';
+  const body = typeof source.body === 'string' && source.body.trim()
+    ? source.body.trim().slice(0, 300) : 'Buka aplikasi untuk melihat pemberitahuan.';
+  const data = pushDataOf(source.data);
+  event.waitUntil(self.registration.showNotification(title, {
+    body,
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
+    data,
+  }));
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const data = pushDataOf(event.notification.data);
+  const knownTemplate = Object.hasOwn(pushTemplatePages, data.template);
+  const page = knownTemplate ? pushTemplatePages[data.template] : 'beranda';
+  const target = new URL('/', self.location.origin);
+  if (knownTemplate) {
+    target.searchParams.set('notif_template', data.template);
+    if (data.recipient_user_id) target.searchParams.set('notif_recipient', data.recipient_user_id);
+  }
+  target.hash = page;
+  event.waitUntil((async () => {
+    const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const existing = clients.find(client => {
+      try {
+        return new URL(client.url).origin === self.location.origin;
+      } catch {
+        return false;
+      }
+    });
+    if (existing) {
+      await existing.focus();
+      existing.postMessage({ type: 'NOTIFICATION_OPEN', ...data });
+      return;
+    }
+    await self.clients.openWindow(target.href);
+  })());
+});
+
 self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
