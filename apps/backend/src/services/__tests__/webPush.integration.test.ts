@@ -168,6 +168,9 @@ describe('Batch 12 Web Push (DB, web-push mock)', () => {
   });
 
   test('langganan mati (410) dipangkas otomatis; kegagalan tidak melempar', async () => {
+    // Isolasi dari langganan yang dibuat tes sebelumnya agar hitungan tepat.
+    await db.delete(schema.webPushSubscriptions)
+      .where(inArray(schema.webPushSubscriptions.userId, [userA, userB]));
     const dead = endpoint('dead-browser');
     const alive = endpoint('alive-browser');
     await saveWebPushSubscription(userB, { endpoint: dead, keys: keys() });
