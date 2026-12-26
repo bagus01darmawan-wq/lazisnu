@@ -16,6 +16,25 @@ trigger: manual
 
 ---
 
+## Lokasi Berkas Tes
+
+- Tes unit backend, web, dan mobile diletakkan di folder `__tests__` di samping folder sumbernya, bukan di samping berkas sumber (D-18).
+- Alasan: pencarian mudah dan satu konvensi lintas aplikasi.
+- Ditegakkan oleh `node scripts/cek-lokasi-tes.mjs` yang dipanggil `bash scripts/cek-lokal.sh` dan job `verify` di CI.
+- Pengecualian: `apps/pwa/test`, `apps/whatsapp-gateway/test`, dan `scripts/*.test.mjs`.
+
+## Protokol Monorepo
+
+Sebelum mengubah shared type atau API contract, cek `packages/shared-types`, route backend terkait,
+penggunaan di `apps/web`, `apps/mobile`, dan `apps/pwa`, lalu jelaskan alur data end-to-end.
+
+## Prioritas Review
+
+Saat review, prioritaskan correctness, type safety, konsistensi data flow backend-web-mobile/PWA,
+security/validasi, offline-first mobile/PWA, maintainability, dan testability.
+
+---
+
 ## TypeScript — Aturan Umum
 
 ```typescript
@@ -201,15 +220,11 @@ Jika schema aktual berbeda, ikuti implementasi aktual dan jangan melakukan renam
 
 ---
 
-## Learning Requirement
+## Mode Kerja Agent-Driven (D-16)
 
-Saat memberi kode, agent wajib menjelaskan:
-
-- kenapa file tersebut yang diubah;
-- konsep TypeScript/React/Fastify yang dipakai;
-- risiko jika tipe/API contract tidak konsisten;
-- cara build/lint/test yang relevan;
-- satu latihan kecil agar user ikut memahami perubahan.
+Mode kerja baku bersifat agent-driven: agent mengerjakan tugas langsung tanpa wajib Learning Checkpoint.
+Skill belajar `lazisnu-*` tetap tersedia bila pengguna memintanya. Saat diminta menjelaskan, jelaskan
+alasan perubahan, risiko, dan cara test yang relevan.
 
 ---
 

@@ -19,7 +19,7 @@
     "instructions": [
       "apps/web/AGENTS.md",
       "apps/web/CLAUDE.md",
-      "nopeAGENTS.md"
+      "AGENTS.md"
     ]
   },
   "design": {

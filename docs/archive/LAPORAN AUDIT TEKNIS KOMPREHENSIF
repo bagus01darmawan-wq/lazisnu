@@ -40,7 +40,7 @@ Namun demikian, audit menemukan bahwa **akar masalah bukan terletak pada bug ind
 | 7 | Export CSV hanya tombol visual, tidak memanggil endpoint | 🟡 Medium | Bug Aktif | Belum ada fix |
 | 8 | `useEffect` fetch berjalan sebelum Zustand `user` terhidrasi | 🟡 Medium | Bug Aktif | Belum ada fix |
 | 9 | Tidak ada CI/CD | 🔴 High Risk | Tidak Ada | Tidak ada di branch mana pun |
-| 10 | App Center CodePush sunset | 🔴 High Risk | Risiko Aktif | — |
+| 10 | App Center OTA sunset | 🔴 High Risk | Risiko Aktif | — |
 
 ---
 
@@ -289,7 +289,7 @@ Ini adalah solusi sementara yang mengorbankan type safety — salah satu nilai u
 
 ### 🔴 Risiko Tinggi
 
-**App Center CodePush Sunset.** Microsoft telah mengumumkan penghentian layanan App Center, termasuk CodePush. Bergantung pada platform yang sedang dalam proses sunset untuk distribusi OTA update mobile adalah risiko delivery yang serius dan memiliki batas waktu yang tidak dapat dinegosiasikan. Migrasi ke Expo EAS Update atau alternatif serupa harus dilakukan sebelum production launch.
+**App Center OTA Sunset.** Microsoft telah mengumumkan penghentian layanan App Center, termasuk layanan OTA-nya. Bergantung pada platform yang sedang dalam proses sunset untuk distribusi OTA update mobile adalah risiko delivery yang serius dan memiliki batas waktu yang tidak dapat dinegosiasikan. Migrasi ke Expo EAS Update atau alternatif serupa harus dilakukan sebelum production launch.
 
 **Tidak Ada CI/CD.** Dengan 18 commit dan 0 GitHub Actions workflow, tidak ada automated testing, lint check, maupun type check otomatis sebelum kode di-merge. Di sistem keuangan, satu commit yang tidak sengaja merusak validasi nominal dapat lolos ke production tanpa terdeteksi. Ini adalah celah proses yang paling berbahaya dalam konteks audit keuangan.
 
@@ -601,7 +601,7 @@ Berikut adalah urutan tindakan berdasarkan dampak dan urgensi:
 
 ### Sebelum Production Launch
 
-**[P7] Migrasi dari App Center CodePush ke Expo EAS Update.** Ini memiliki deadline eksternal yang tidak dapat dikendalikan.
+**[P7] Migrasi dari OTA App Center ke Expo EAS Update.** Ini memiliki deadline eksternal yang tidak dapat dikendalikan.
 
 **[P8] Buat `ARCHITECTURE.md`.** Dokumentasikan keputusan immutable collections pattern, alasan pemilihan BullMQ, dan role matrix lengkap. Onboarding developer baru akan jauh lebih cepat.
 

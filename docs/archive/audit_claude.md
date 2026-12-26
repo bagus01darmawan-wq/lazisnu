@@ -30,7 +30,7 @@ Ada beberapa hal yang tidak muncul di README tapi terdeteksi dari file lain:
 
 **🔴 Risiko Tinggi**
 
-**Microsoft App Center (CodePush) sedang dalam proses sunset.** Microsoft telah mengumumkan penghentian App Center, termasuk CodePush. Menggantungkan OTA update mobile pada platform yang akan mati adalah risiko delivery yang serius. Harus segera dimigrasi ke alternatif seperti Expo Updates atau EAS Update sebelum terlambat.
+**Microsoft App Center (layanan OTA) sedang dalam proses sunset.** Microsoft telah mengumumkan penghentian App Center, termasuk layanan OTA-nya. Menggantungkan OTA update mobile pada platform yang akan mati adalah risiko delivery yang serius. Harus segera dimigrasi ke alternatif seperti Expo Updates atau EAS Update sebelum terlambat.
 
 **Tidak ada CI/CD sama sekali.** Dengan 18 commit dan 0 GitHub Actions, tidak ada automated testing, tidak ada lint check, tidak ada type check otomatis sebelum merge. Di proyek keuangan, ini sangat berbahaya — satu commit yang tidak sengaja merusak validasi nominal bisa lolos ke production tanpa diketahui.
 
@@ -56,7 +56,7 @@ Pertama, segera tambahkan CI/CD minimal — cukup satu GitHub Actions workflow y
 
 Kedua, buat branching strategy sederhana: `main` untuk production-ready code, `develop` untuk integrasi harian. Semua fitur lewat PR ke `develop`, baru merge ke `main` saat siap release.
 
-Ketiga, migrasi dari App Center CodePush sekarang — sebelum mendekati production dan baru panik mencari alternatif.
+Ketiga, migrasi dari OTA App Center sekarang — sebelum mendekati production dan baru panik mencari alternatif.
 
 Keempat, dokumentasikan Prisma di README dan buat satu file `ARCHITECTURE.md` yang menjelaskan keputusan-keputusan arsitektur penting (terutama immutable collections pattern) beserta alasannya.
 

@@ -14,15 +14,16 @@ Project ini adalah monorepo PNPM. Gunakan struktur aktual berikut sebagai acuan 
 ```
 lazisnu/                       ← root project
 ├── apps/
-│   ├── mobile/                ← React Native Android-first collector app
+│   ├── mobile/                ← React Native (APK Android) collector app
+│   ├── pwa/                   ← React + Vite PWA (target iPhone)
 │   ├── web/                   ← Next.js Web Dashboard
-│   └── backend/               ← Fastify API Server
+│   ├── backend/               ← Fastify API Server
+│   └── whatsapp-gateway/      ← Gateway WhatsApp Baileys self-hosted
 ├── packages/
 │   └── shared-types/          ← Shared TypeScript types/API contracts
 ├── .agents/
 │   ├── rules/                 ← Project rules
-│   ├── skills/                ← Triggered agent skills
-│   └── workflows/             ← Workflow/sprint guidance, jika tersedia
+│   └── skills/                ← Triggered agent skills
 ├── pnpm-workspace.yaml        ← Workspace: apps/* dan packages/*
 ├── package.json               ← Root scripts untuk dev/build
 └── AGENTS.md                  ← Summary entry point untuk AI
@@ -34,7 +35,7 @@ Catatan:
 
 ---
 
-## apps/mobile/ — React Native Android-first
+## apps/mobile/ — React Native (APK Android)
 
 ```
 apps/mobile/src/
@@ -48,10 +49,10 @@ apps/mobile/src/
 ```
 
 Prioritas mobile:
-- Android first.
+- APK Android (`apps/mobile`); petugas iPhone memakai PWA (`apps/pwa`).
 - Offline-first.
 - MMKV untuk storage utama.
-- Jangan menambahkan iOS-specific code kecuali diminta eksplisit.
+- Jangan menambahkan kode iOS native; target iPhone ditangani PWA.
 
 ---
 

@@ -5,6 +5,8 @@ description: Debug error, bug, crash, build failure, TypeScript error, API error
 
 # Lazisnu Debug Skill
 
+Mode belajar aktif hanya bila pengguna memintanya; selain itu jawab langsung tanpa Learning Checkpoint.
+
 Use this skill when the user reports an error, stack trace, failed command, broken UI flow, failed API call, failed build, failed lint, failed test, or unexpected behavior.
 
 ## Goal

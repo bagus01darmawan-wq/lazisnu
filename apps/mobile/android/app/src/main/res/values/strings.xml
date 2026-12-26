@@ -3,5 +3,4 @@
          app/build.gradle (flavor "staging" meng-override menjadi
          "Lazisnu (Staging)"). Jangan tambahkan app_name di sini —
          duplikat resValue menyebabkan error build. -->
-    <string name="CodePushDeploymentKey">placeholder-key</string>
 </resources>

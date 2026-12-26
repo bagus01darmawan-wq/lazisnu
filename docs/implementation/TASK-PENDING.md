@@ -73,7 +73,7 @@
 | C5 (Phase 6) | SOP Housekeeping | 0 | Rendah | ✅ |
 
 **Catatan eksekusi (2026-08-01):**
-- **Phase 1**: journal vacuum freed 152M; scratch + penggalan riwayat dihapus (backup di `/tmp/cleanup-2026-07-30/`); `nopeAGENTS.md` di-keep; sysctl `overcommit_memory=1`; apt autoremove dry-run = 0 package (tidak perlu eksekusi); placeholder 20-byte dihapus. ⚠️ Glob `lazisnu_20260727_*` ikut menghapus 2 backup valid 110KB (bukan hanya <1KB) — dampak minimal, backup 28-31 masih ada + R2 punya salinan
+- **Phase 1**: journal vacuum freed 152M; scratch + penggalan riwayat dihapus (backup di `/tmp/cleanup-2026-07-30/`); `AGENTS.md` di-keep; sysctl `overcommit_memory=1`; apt autoremove dry-run = 0 package (tidak perlu eksekusi); placeholder 20-byte dihapus. ⚠️ Glob `lazisnu_20260727_*` ikut menghapus 2 backup valid 110KB (bukan hanya <1KB) — dampak minimal, backup 28-31 masih ada + R2 punya salinan
 - **Phase 4**: `scripts/backup.sh` KEEP_DAYS 30→90 + archive ke R2 prefix `archive/` sebelum hapus lokal. Adaptasi: pakai `aws s3` (rclone TIDAK terinstall di VM)
 - **Phase 5**: `.env.backup` & `.env.backup-2026-07-24` → `secrets/` (dir 700, file 600), backup R2 dulu (2 file di `s3://lazisnu-backups/secrets/`). ⚠️ **Temuan kritis**: `.env.backup` adalah credentials AKTIF yang di-source `backup.sh`/`backup-kuma.sh` → dibuat **symlink** `/opt/lazisnu/.env.backup → secrets/env.backup-2026-07-27` agar script & cron tetap jalan (terverifikasi: backup-kuma test 2x sukses)
 - **Phase 6**: `docs/SOP-HOUSEKEEPING-VM.md` dibuat (checklist bulanan + kuartalan + referensi)
