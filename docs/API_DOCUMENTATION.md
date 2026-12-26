@@ -1035,13 +1035,17 @@ is_current }` (tanpa `pdf_key`; `pdf_hash` NULL = belum diunduh, bukan rusak).
 
 ### 4.17 Web Peran + TTD Interaktif (C1-T10, §14.7/13 + §14.6)
 
-Web: Staf = `/dashboard/persetujuan` (monitor scope + setujui draft, eskalasi
-terbaca; countdown nyata dari server — K1); Ranting =
-`/dashboard/setoran` (rincian + TTD kanvas + BA + unduh + riwayat versi);
-MWC = `/dashboard/rekap-mwc` (2 kartu FINAL + flag + tabel). Menu sidebar
-difilter peran (`menu-config`; Staf tak lagi kosong). Log Aktivitas melabeli
-aksi C1 (`PPK_SIGNED`, `*_FINALIZED`, `*_REOPENED`, `KUNCI_PERIODE_*`,
-`EMERGENCY_*`, `MANUAL_*`, `DRAFT_*`, `BA_DOWNLOADED`) + tone kunci/warning.
+Web (Batch 11): Staf Pengumpulan, Staf Keuangan, dan Petugas tidak lagi
+memakai menu dashboard; login, middleware, dan penjaga layout mengarahkan
+mereka ke `/dashboard/aplikasi` (halaman informasi bahwa persetujuan draf,
+tanda tangan BA, dan pencatatan tugas dilakukan di Aplikasi Mobile/PWA, dengan
+tombol Keluar). Halaman `/dashboard/persetujuan` sudah dihapus — admin yang
+membukanya mendapat 404. Ranting = `/dashboard/setoran` (rincian + TTD kanvas
++ BA + unduh + riwayat versi); MWC = `/dashboard/rekap-mwc` (2 kartu FINAL +
+flag + tabel). Menu sidebar difilter peran (`menu-config`; Staf dan Petugas
+tidak punya menu). Log Aktivitas melabeli aksi C1 (`PPK_SIGNED`,
+`*_FINALIZED`, `*_REOPENED`, `KUNCI_PERIODE_*`, `EMERGENCY_*`, `MANUAL_*`,
+`DRAFT_*`, `BA_DOWNLOADED`) + tone kunci/warning.
 
 Mobile TTD interaktif: kanvas coretan → raster → PNG grayscale 240×120 via
 encoder murni (blok stored, tanpa dep native) → `signature_png` (kontrak T5:
