@@ -8,15 +8,14 @@ import {
   ShieldAlert, 
   MessageSquare,
   Database,
-  ClipboardCheck,
   FileSignature,
   PieChart,
   LucideIcon
 } from 'lucide-react';
 
-// C1-T0 (§14.13): 2 role staf baru dikenali agar cocok dengan enum UserRole
-// shared-types. Belum punya menu dashboard (getMenuItems mengembalikan []
-// untuk mereka) sampai UI T4-T6 selesai.
+// C1-T0 (§14.13): 2 role staf + petugas dikenali agar cocok dengan enum
+// UserRole shared-types. Mereka tidak punya menu dashboard web
+// (getMenuItems mengembalikan []) dan diarahkan ke /dashboard/aplikasi.
 export type UserRole = 'ADMIN_KECAMATAN' | 'ADMIN_RANTING' | 'PETUGAS' | 'STAF_PENGUMPULAN' | 'STAF_KEUANGAN';
 
 export interface MenuItem {
@@ -81,15 +80,9 @@ export const MENU_ITEMS: MenuItem[] = [
     icon: Database,
     roles: ['ADMIN_KECAMATAN', 'ADMIN_RANTING'],
   },
-  // C1-T10 (§15): menu peran siklus periode — Staf (monitor/setuju),
-  // Bendahara Ranting (kunci, lewat aplikasi mobile), MWC (tarik).
+  // C1-T10 (§15): menu peran siklus periode — Ranting/MWC (baca laporan &
+  // rekap). Persetujuan staf sudah pindah ke Mobile/PWA (Batch 11).
   // Penjaga tetap di server.
-  {
-    title: 'Persetujuan',
-    path: '/dashboard/persetujuan',
-    icon: ClipboardCheck,
-    roles: ['STAF_PENGUMPULAN', 'STAF_KEUANGAN'],
-  },
   // Koreksi Pion 23 Sep 2026: halaman ini **laporan baca-saja**. Yang
   // menandatangani BA ranting adalah Bendahara Ranting (STAF_KEUANGAN) di
   // aplikasi mobile — Admin Ranting & MWC hanya melihat BA yang sudah terbit.

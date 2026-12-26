@@ -13,6 +13,7 @@ import { User, Lock, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { authHelper } from '@/lib/auth';
 import { getOrCreateDeviceId } from '@/lib/deviceId';
+import { landingPathForRole } from '@/lib/role-landing';
 import Image from 'next/image';
 
 
@@ -60,8 +61,8 @@ export default function LoginPage() {
         authHelper.setToken(resData.data.accessToken);
         setUser(resData.data.user);
 
-        // Redirect to dashboard
-        router.push('/dashboard/overview');
+        // Peran admin ke overview; staf/petugas ke halaman info aplikasi.
+        router.push(landingPathForRole(resData.data.user?.role));
       } else {
         setError(resData.error?.message || 'Login gagal, silakan coba lagi');
       }

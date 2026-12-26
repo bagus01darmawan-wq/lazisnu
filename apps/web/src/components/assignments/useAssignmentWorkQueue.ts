@@ -63,7 +63,7 @@ export function useAssignmentWorkQueue({
       }
     };
 
-    // react-hooks/set-state-in-effect (React Hooks v6): lihat persetujuan.
+    // react-hooks/set-state-in-effect (React Hooks v6): setState sinkron di efek memicu cascading render; panggil lewat Promise.resolve().then(...).
     void Promise.resolve().then(load);
 
     return () => {

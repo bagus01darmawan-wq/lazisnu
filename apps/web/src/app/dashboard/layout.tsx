@@ -3,8 +3,9 @@
 import React, { useState, useEffect } from 'react';
 import Sidebar from '@/components/Sidebar';
 import { useAuthStore, type SessionUser } from '@/store/useAuthStore';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import api from '@/lib/api';
+import { dashboardRedirectForRole } from '@/lib/role-landing';
 import { startSessionKeeper } from '@/lib/session-keeper';
 import { Menu, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -17,6 +18,8 @@ export default function DashboardLayout({
 }) {
   const { user, setUser } = useAuthStore();
   const pathname = usePathname();
+  const router = useRouter();
+  const roleRedirect = user ? dashboardRedirectForRole(user.role, pathname) : null;
 
   // Refresh token proaktif — access token (15 menit) selalu diperbarui
   // sebelum expire selama tab terbuka, sehingga pengguna tidak di-logout
@@ -44,13 +47,33 @@ export default function DashboardLayout({
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isDesktopSidebarVisible, setIsDesktopSidebarVisible] = useState(true);
 
+  // Penjaga sisi klien: sesi yang baru terhidrasi setelah refresh token (atau
+  // sessionStorage dari tab lain) tetap diarahkan ke halaman sesuai peran.
+  useEffect(() => {
+    if (roleRedirect) router.replace(roleRedirect);
+  }, [roleRedirect, router]);
+
   // Extract page title from pathname
   const getPageTitle = () => {
     const segments = pathname.split('/').filter(Boolean);
+    if (pathname === '/dashboard/aplikasi') return 'Aplikasi Mobile / PWA';
     if (pathname.match(/^\/dashboard\/users\/[^/]+$/)) return 'Detail Petugas';
     return segments.pop()?.replace(/-/g, ' ') || 'Overview';
   };
   const pageTitle = getPageTitle();
+
+  if (roleRedirect) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[var(--canvas)] px-4">
+        <div
+          role="status"
+          className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-5 py-4 text-sm text-[var(--surface-ink)]/80"
+        >
+          Mengalihkan ke halaman yang sesuai…
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex bg-[var(--canvas)] min-h-screen overflow-x-hidden">

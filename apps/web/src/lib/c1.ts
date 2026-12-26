@@ -12,30 +12,6 @@ export interface C1Envelope<T> {
   error?: { code?: string; message?: string };
 }
 
-export interface PeriodDraftItem {
-  id: string;
-  period: string;
-  branchId: string;
-  branchName: string;
-  branchKind: 'RANTING' | 'PROGRAM_MWC';
-  status: 'DRAFT' | 'APPROVED';
-  preparedAt: string;
-  itemCount: number;
-  eventKind: 'APPROVED' | 'ESCALATED' | 'PENDING';
-  periodStatus: string;
-}
-
-export interface StafSummary {
-  period: string;
-  periodStatus: string;
-  daysToDue: number;
-  daysToLock: number;
-  inTolerance: boolean;
-  drafts: { pending: number; escalated: number; approved: number };
-  ppk: { finalCount: number; totalCount: number };
-  tugasActive: number;
-}
-
 // ── Periode berbasis AKSI (GET /admin/period-context) ────────────────────────
 export type PeriodPendingReason =
   | 'PPK_DRAFT'
@@ -171,13 +147,6 @@ export const c1Api = {
    */
   getPeriodContext: () =>
     api.get<C1Envelope<PeriodStateView>>('/admin/period-context'),
-
-  // Staf Pengumpulan — monitor + setujui.
-  getDrafts: (year?: number, month?: number) =>
-    api.get<C1Envelope<PeriodDraftItem[]>>(`/admin/period-drafts${periodQuery(year, month)}`),
-  approveDraft: (id: string) => api.post<C1Envelope<unknown>>(`/admin/period-drafts/${id}/approve`, {}),
-  getStafSummary: (year?: number, month?: number) =>
-    api.get<C1Envelope<StafSummary>>(`/mobile/staf/ringkasan${periodQuery(year, month)}`),
 
   // Ranting — laporan BA (baca saja) + berkas.
   // Catatan koreksi Pion 23 Sep 2026: **tidak ada tanda tangan di web**. Admin

@@ -2,9 +2,17 @@ import { describe, it, expect } from 'vitest';
 import { getMenuItems, MENU_ITEMS } from './menu-config';
 
 describe('menu-config peran C1', () => {
-  it('staf pengumpulan/keuangan hanya melihat Persetujuan', () => {
-    expect(getMenuItems('STAF_PENGUMPULAN').map((m) => m.path)).toEqual(['/dashboard/persetujuan']);
-    expect(getMenuItems('STAF_KEUANGAN').map((m) => m.path)).toEqual(['/dashboard/persetujuan']);
+  it('staf pengumpulan, staf keuangan, dan petugas tidak punya menu dashboard web', () => {
+    expect(getMenuItems('STAF_PENGUMPULAN')).toEqual([]);
+    expect(getMenuItems('STAF_KEUANGAN')).toEqual([]);
+    expect(getMenuItems('PETUGAS')).toEqual([]);
+  });
+
+  it('menu Persetujuan web sudah dihapus dari seluruh peran', () => {
+    expect(MENU_ITEMS.some((item) => item.path === '/dashboard/persetujuan')).toBe(false);
+    for (const role of ['ADMIN_KECAMATAN', 'ADMIN_RANTING', 'PETUGAS', 'STAF_PENGUMPULAN', 'STAF_KEUANGAN'] as const) {
+      expect(getMenuItems(role).map((m) => m.path)).not.toContain('/dashboard/persetujuan');
+    }
   });
 
   it('admin ranting melihat Berita Acara (bukan Rekap MWC)', () => {
@@ -29,9 +37,9 @@ describe('menu-config peran C1', () => {
     expect(getMenuItems('STAF_KEUANGAN').map((m) => m.path)).not.toContain('/dashboard/setoran');
   });
 
-  it('semua item C1 punya ikon + path dashboard', () => {
+  it('item laporan C1 yang tersisa punya ikon + path dashboard', () => {
     for (const m of MENU_ITEMS.filter((x) =>
-      ['/dashboard/persetujuan', '/dashboard/setoran', '/dashboard/rekap-mwc'].includes(x.path),
+      ['/dashboard/setoran', '/dashboard/rekap-mwc'].includes(x.path),
     )) {
       expect(m.icon).toBeTruthy();
       expect(m.roles.length).toBeGreaterThan(0);
