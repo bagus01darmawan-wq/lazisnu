@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { PerolehanHero } from "./PerolehanHero";
+import { PerolehanHero } from "../PerolehanHero";
 
 describe("PerolehanHero", () => {
   it("shows filled cans separately and uses filled cans for the average", () => {

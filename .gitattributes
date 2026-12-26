@@ -4,10 +4,13 @@
 # (VM core.autocrlf=true akan konversi ke CRLF tanpa ini).
 *.sh text eol=lf
 *.bash text eol=lf
+.githooks/* text eol=lf
 *.conf.example text eol=lf
 *.ts text eol=lf
 *.tsx text eol=lf
 *.js text eol=lf
+*.mjs text eol=lf
+*.cjs text eol=lf
 *.json text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf

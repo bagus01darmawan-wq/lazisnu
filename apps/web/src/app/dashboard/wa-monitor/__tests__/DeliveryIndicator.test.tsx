@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import { DeliveryIndicator } from './DeliveryIndicator';
+import { DeliveryIndicator } from '../DeliveryIndicator';
 
 afterEach(cleanup);
 describe('indikator tanda terima', () => {

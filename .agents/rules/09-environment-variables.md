@@ -39,8 +39,12 @@ JWT_REFRESH_EXPIRY=30d
 
 # ── QR Token ─────────────────────────────────────────────────────
 
-# ── WhatsApp Business API ─────────────────────────────────────────
-WA_API_URL=https://graph.facebook.com/v18.0
+# ── WhatsApp ──────────────────────────────────────────────────────
+# Provider backend: meta | fonnte. Gateway Baileys self-hosted berjalan
+# terpisah di apps/whatsapp-gateway.
+WA_PROVIDER=fonnte
+# URL API provider yang dipakai kode (sesuaikan provider: fonnte atau Meta).
+WA_BUSINESS_API_URL=https://api.fonnte.com
 WA_PHONE_NUMBER_ID=isi_dari_meta_developer_console
 WA_ACCESS_TOKEN=isi_dari_meta_developer_console
 WA_TEMPLATE_SUBMIT=lazisnu_infaq_notif
@@ -82,10 +86,6 @@ API_URL=http://10.0.2.2:3001
 # Staging: https://staging-api.lazisnu.site
 # Production: https://api.lazisnu.site
 
-# ── CodePush OTA Update ───────────────────────────────────────────
-CODEPUSH_KEY_STAGING=isi_dari_app_center_staging
-CODEPUSH_KEY_PRODUCTION=isi_dari_app_center_production
-
 # ── Google Play Integrity ─────────────────────────────────────────
 PLAY_INTEGRITY_NONCE_SECRET=random_string_untuk_nonce_generation
 # Digunakan untuk generate nonce yang dikirim ke Google Play Integrity API
@@ -120,7 +120,6 @@ NEXT_PUBLIC_APP_NAME=Lazisnu Infaq System
 | `NODE_ENV` | development | staging | production |
 | `API_URL` | 10.0.2.2:3001 | `staging-api.lazisnu.site` | `api.lazisnu.site` |
 | `WA_ACCESS_TOKEN` | Token test (sandbox) | Token live terbatas | Token live penuh |
-| `CODEPUSH_KEY` | - | KEY_STAGING | KEY_PRODUCTION |
 
 ---
 

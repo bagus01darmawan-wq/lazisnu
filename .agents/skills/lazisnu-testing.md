@@ -5,6 +5,8 @@ description: Design test strategy, regression checks, validation plans, and test
 
 # Lazisnu Testing Skill
 
+Mode belajar aktif hanya bila pengguna memintanya; selain itu jawab langsung tanpa Learning Checkpoint.
+
 Use this skill when discussing testing, QA, validation, regression prevention, deploy confidence, or test coverage.
 
 ## Goal

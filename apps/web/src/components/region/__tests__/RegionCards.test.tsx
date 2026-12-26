@@ -7,7 +7,7 @@ vi.mock('@/lib/api', () => ({
   default: { get: apiGet },
 }));
 
-import { RegionCards } from './RegionCards';
+import { RegionCards } from '../RegionCards';
 
 const region = {
   kind: 'dukuh' as const,

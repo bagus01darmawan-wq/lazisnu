@@ -32,9 +32,9 @@ Sebelum mengubah kode, baca rule/workflow berikut karena plan ini lintas backend
 - `.agents/rules/05-konvensi-kode.md`
 - `.agents/rules/06-pedoman-mobile.md`
 - `.agents/rules/08-pedoman-backend.md`
-- `.agents/workflows/build-qr-scanner.md`
-- `.agents/workflows/build-backend-auth.md`
-- `.agents/workflows/run-testing.md`
+- `docs/archive/workflows-2026-05/build-qr-scanner.md`
+- `docs/archive/workflows-2026-05/build-backend-auth.md`
+- `docs/archive/workflows-2026-05/run-testing.md`
 
 Prinsip wajib:
 

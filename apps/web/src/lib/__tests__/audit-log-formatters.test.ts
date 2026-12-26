@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {formatAuditAction, getAuditActionTone, getProp} from './audit-log-formatters';
+import {formatAuditAction, getAuditActionTone, getProp} from '../audit-log-formatters';
 
 describe('getProp', () => {
   it('mengambil properti dengan fallback camelCase/snake_case', () => {

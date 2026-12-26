@@ -224,7 +224,7 @@ Aplikasi ini dirancang untuk:
 | File Storage | Cloudflare R2 | Gratis 10GB |
 | Push Notification | Firebase FCM | Gratis |
 | WhatsApp | WhatsApp Business API | Berbayar |
-| OTA Update | Microsoft CodePush | Gratis |
+| OTA Update | Microsoft App Center OTA | Gratis |
 | Crash Monitoring | Firebase Crashlytics + Sentry | Gratis |
 | Security | Google Play Integrity API | Gratis |
 
@@ -234,7 +234,7 @@ Aplikasi ini dirancang untuk:
 ┌─────────────────────────────────────────────────────────────┐
 │                      MOBILE APP                            │
 │  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐ │
-│  │ React Native│  │ CodePush    │  │ Play Integrity      │ │
+│  │ React Native│  │ App Center  │  │ Play Integrity      │ │
 │  │ + TypeScript│  │ (OTA Update)│  │ (Anti-Tamper)       │ │
 │  └──────┬──────┘  └─────────────┘  └─────────────────────┘ │
 │         │                                                  │

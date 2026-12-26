@@ -208,11 +208,11 @@ Workflows adalah SOP atau checklist bertahap untuk tugas yang lebih panjang.
 Contoh:
 
 ```txt
-.agents/workflows/start-sprint.md
-.agents/workflows/debug-error.md
-.agents/workflows/run-testing.md
-.agents/workflows/build-qr-scanner.md
-.agents/workflows/build-web-dashboard.md
+docs/archive/workflows-2026-05/start-sprint.md
+docs/archive/workflows-2026-05/debug-error.md
+docs/archive/workflows-2026-05/run-testing.md
+docs/archive/workflows-2026-05/build-qr-scanner.md
+docs/archive/workflows-2026-05/build-web-dashboard.md
 ```
 
 Workflow tidak dipanggil setiap saat. Workflow dipakai saat task besar, lintas modul, atau butuh alur kerja yang rapi.
@@ -339,18 +339,18 @@ Perbaikan penting:
 Workflows yang ditambahkan:
 
 ```txt
-.agents/workflows/README.md
-.agents/workflows/start-sprint.md
-.agents/workflows/update-sprint.md
-.agents/workflows/setup-environment.md
-.agents/workflows/debug-error.md
-.agents/workflows/run-testing.md
-.agents/workflows/build-backend-auth.md
-.agents/workflows/build-mobile-login.md
-.agents/workflows/build-qr-scanner.md
-.agents/workflows/build-web-dashboard.md
-.agents/workflows/integrate-whatsapp.md
-.agents/workflows/integrate-security.md
+docs/archive/workflows-2026-05/README.md
+docs/archive/workflows-2026-05/start-sprint.md
+docs/archive/workflows-2026-05/update-sprint.md
+docs/archive/workflows-2026-05/setup-environment.md
+docs/archive/workflows-2026-05/debug-error.md
+docs/archive/workflows-2026-05/run-testing.md
+docs/archive/workflows-2026-05/build-backend-auth.md
+docs/archive/workflows-2026-05/build-mobile-login.md
+docs/archive/workflows-2026-05/build-qr-scanner.md
+docs/archive/workflows-2026-05/build-web-dashboard.md
+docs/archive/workflows-2026-05/integrate-whatsapp.md
+docs/archive/workflows-2026-05/integrate-security.md
 ```
 
 Workflow lama dioptimasi agar tidak lagi menganggap project masih dari nol.
@@ -552,7 +552,7 @@ Pisahkan test backend, web, mobile, shared-types, dan manual regression checklis
 ## 9.6 Prompt Workflow QR Scanner
 
 ```txt
-Gunakan workflow .agents/workflows/build-qr-scanner.md.
+Gunakan workflow docs/archive/workflows-2026-05/build-qr-scanner.md.
 Audit alur scan QR sampai submit collection.
 Jangan rewrite dulu. Mulai dari peta file, data flow, risiko, dan langkah test.
 ```
@@ -650,7 +650,7 @@ Struktur yang sudah dibuat:
 AGENTS.md       → instruksi utama project
 .agents/rules   → aturan teknis per area
 .agents/skills  → kemampuan khusus seperti debug/review/testing
-.agents/workflows → SOP task besar
+docs/archive/workflows-2026-05 → SOP task besar
 ```
 
 Hal paling penting untuk diingat:
