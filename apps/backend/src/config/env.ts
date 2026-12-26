@@ -45,6 +45,12 @@ const envSchema = z.object({
   FIREBASE_PRIVATE_KEY: z.string().optional(),
   FIREBASE_CLIENT_EMAIL: z.string().optional(),
 
+  // Web Push (VAPID). Opsional: server tetap jalan dan endpoint config
+  // melaporkan enabled=false sampai pemilik mengisi pasangan kunci.
+  VAPID_PUBLIC_KEY: z.string().optional(),
+  VAPID_PRIVATE_KEY: z.string().optional(),
+  VAPID_SUBJECT: z.string().optional(),
+
   // Cloudflare R2
   R2_ACCOUNT_ID: z.string().optional(),
   R2_ACCESS_KEY_ID: z.string().optional(),
@@ -81,6 +87,15 @@ const envSchema = z.object({
       code: 'custom',
       path: [hasGatewayQueueUrl ? 'WA_GATEWAY_QUEUE_TOKEN' : 'WA_GATEWAY_QUEUE_URL'],
       message: 'WA_GATEWAY_QUEUE_URL and WA_GATEWAY_QUEUE_TOKEN must be configured together',
+    });
+  }
+  const hasVapidPublic = Boolean(env.VAPID_PUBLIC_KEY?.trim());
+  const hasVapidPrivate = Boolean(env.VAPID_PRIVATE_KEY?.trim());
+  if (hasVapidPublic !== hasVapidPrivate) {
+    context.addIssue({
+      code: 'custom',
+      path: [hasVapidPublic ? 'VAPID_PRIVATE_KEY' : 'VAPID_PUBLIC_KEY'],
+      message: 'VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY must be configured together',
     });
   }
 });

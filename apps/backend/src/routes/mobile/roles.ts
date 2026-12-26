@@ -3,7 +3,9 @@ import { z } from 'zod';
 import { authorize } from '../../middleware/auth';
 import { sendSuccess, sendError, sendInternalError } from '../../utils/response';
 import { isAppError } from '../../utils/AppError';
-import { deviceTokenSchema } from './schemas';
+import { deviceTokenSchema, webPushSubscriptionSchema, webPushUnsubscribeSchema } from './schemas';
+import { getWebPushConfig } from '../../services/webPush';
+import { removeWebPushSubscription, saveWebPushSubscription } from '../../services/webPushSubscriptions';
 import {
   getKeuanganHistory,
   getKeuanganInbox,
@@ -95,6 +97,36 @@ export async function rolesRoutes(fastify: FastifyInstance) {
     try {
       const body = deviceTokenSchema.parse(request.body);
       return sendSuccess(reply, await removeDeviceToken(request.currentUser!.userId, body.fcm_token));
+    } catch (error: unknown) {
+      return sendAppError(reply, error, fastify.log);
+    }
+  });
+
+  // Batch 12: konfigurasi Web Push (kunci publik VAPID untuk browser).
+  fastify.get('/web-push/config', async (_request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      return sendSuccess(reply, getWebPushConfig());
+    } catch (error: unknown) {
+      return sendAppError(reply, error, fastify.log);
+    }
+  });
+
+  // POST /mobile/web-push/subscriptions — ikat browser ke akun sesi login.
+  fastify.post('/web-push/subscriptions', async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const body = webPushSubscriptionSchema.parse(request.body);
+      const userAgent = typeof request.headers['user-agent'] === 'string' ? request.headers['user-agent'] : null;
+      return sendSuccess(reply, await saveWebPushSubscription(request.currentUser!.userId, body, userAgent));
+    } catch (error: unknown) {
+      return sendAppError(reply, error, fastify.log);
+    }
+  });
+
+  // DELETE /mobile/web-push/subscriptions — hanya milik akun pemanggil.
+  fastify.delete('/web-push/subscriptions', async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const body = webPushUnsubscribeSchema.parse(request.body);
+      return sendSuccess(reply, await removeWebPushSubscription(request.currentUser!.userId, body.endpoint));
     } catch (error: unknown) {
       return sendAppError(reply, error, fastify.log);
     }

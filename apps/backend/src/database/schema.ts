@@ -146,6 +146,24 @@ export const users = pgTable('users', {
   uniqueFcmToken: uniqueIndex('users_fcm_token_unique').on(t.fcmToken).where(sql`${t.fcmToken} IS NOT NULL`),
 }));
 
+// Batch 12: langganan Web Push per browser/perangkat. Dipisah dari
+// users.fcm_token agar token APK Android tidak tertimpa dan satu akun dapat
+// menerima notifikasi di beberapa browser. Endpoint unik: satu browser hanya
+// terikat ke akun terakhir yang mengaktifkannya.
+export const webPushSubscriptions = pgTable('web_push_subscriptions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  endpoint: text('endpoint').notNull(),
+  p256dh: text('p256dh').notNull(),
+  auth: varchar('auth', { length: 255 }).notNull(),
+  userAgent: varchar('user_agent', { length: 255 }),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, (t) => ({
+  webPushEndpointUnq: uniqueIndex('web_push_subscriptions_endpoint_unq').on(t.endpoint),
+  webPushUserIdx: index('web_push_subscriptions_user_idx').on(t.userId),
+}));
+
 // Officers
 export const officers = pgTable('officers', {
   id: uuid('id').primaryKey().defaultRandom(),

@@ -364,3 +364,16 @@ export const canVisitWithNominalSchema = z.object({
 export const deviceTokenSchema = z.object({
   fcm_token: z.string().min(1).max(255),
 }).strict();
+
+/** Batch 12: langganan Web Push milik sesi login (tanpa userId body). */
+export const webPushSubscriptionSchema = z.object({
+  endpoint: z.string().min(1).max(2048),
+  keys: z.object({
+    p256dh: z.string().min(1).max(255),
+    auth: z.string().min(1).max(255),
+  }).strict(),
+}).strict();
+
+export const webPushUnsubscribeSchema = z.object({
+  endpoint: z.string().min(1).max(2048),
+}).strict();

@@ -13,6 +13,12 @@ import * as schema from '../database/schema';
 import { and, eq, gte, inArray } from 'drizzle-orm';
 import { insertActivityLog } from './auditLogService';
 import { sendFCMToDevice } from './fcm';
+import { getWebPushConfig, sendWebPushToSubscription } from './webPush';
+import {
+  deleteWebPushSubscriptionByEndpoint,
+  listWebPushSubscriptionsByUsers,
+  type StoredWebPushSubscription,
+} from './webPushSubscriptions';
 
 // ---------------------------------------------------------------------------
 // Template murni (7 event §14.15).
@@ -207,27 +213,65 @@ export interface DispatchResult {
 export async function dispatchNotif(input: DispatchInput, now: Date = new Date()): Promise<DispatchResult> {
   const res: DispatchResult = { push_ok: 0, push_fail: 0, wa_queued: 0, skipped: 0 };
   try {
+    const webPushEnabled = getWebPushConfig().enabled;
+    const subscriptionsByUser = webPushEnabled
+      ? await listWebPushSubscriptionsByUsers(input.recipients.map((r) => r.userId)).catch(
+        () => new Map<string, StoredWebPushSubscription[]>(),
+      )
+      : new Map<string, StoredWebPushSubscription[]>();
     for (const r of input.recipients) {
       try {
+        let attempted = 0;
+        let recipientSent = false;
         if (r.fcmToken) {
-          const sent = await sendFCMToDevice({
-            fcmToken: r.fcmToken,
-            // A logged-out installation may still receive an in-flight push
-            // or be unable to notify the server while offline. Do not reveal
-            // account details in the system notification.
-            title: 'Pemberitahuan Lazisnu',
-            body: 'Buka aplikasi untuk melihat pemberitahuan.',
-            data: { template: input.template, entity: input.entityId, recipient_user_id: r.userId },
-          });
-          if (sent.success) {
-            res.push_ok += 1;
-            await logNotifRow(input.template, r.phone, 'SENT', input.text.body, now).catch(() => {});
-            continue;
+          attempted += 1;
+          try {
+            const sent = await sendFCMToDevice({
+              fcmToken: r.fcmToken,
+              // A logged-out installation may still receive an in-flight push
+              // or be unable to notify the server while offline. Do not reveal
+              // account details in the system notification.
+              title: 'Pemberitahuan Lazisnu',
+              body: 'Buka aplikasi untuk melihat pemberitahuan.',
+              data: { template: input.template, entity: input.entityId, recipient_user_id: r.userId },
+            });
+            if (sent.success) {
+              res.push_ok += 1;
+              recipientSent = true;
+            } else {
+              res.push_fail += 1;
+            }
+          } catch {
+            res.push_fail += 1;
           }
-          res.push_fail += 1;
         }
-        if (!r.fcmToken) {
+        const subscriptions = webPushEnabled ? subscriptionsByUser.get(r.userId) ?? [] : [];
+        for (const subscription of subscriptions) {
+          attempted += 1;
+          try {
+            const sent = await sendWebPushToSubscription(subscription, {
+              title: 'Pemberitahuan Lazisnu',
+              body: 'Buka aplikasi untuk melihat pemberitahuan.',
+              data: { template: input.template, entity: input.entityId, recipient_user_id: r.userId },
+            });
+            if (sent.success) {
+              res.push_ok += 1;
+              recipientSent = true;
+            } else {
+              res.push_fail += 1;
+              if (sent.gone) {
+                await deleteWebPushSubscriptionByEndpoint(subscription.endpoint).catch(() => {});
+              }
+            }
+          } catch {
+            res.push_fail += 1;
+          }
+        }
+        if (attempted === 0) {
           res.skipped += 1;
+        }
+        if (recipientSent) {
+          await logNotifRow(input.template, r.phone, 'SENT', input.text.body, now).catch(() => {});
         }
       } catch {
         res.push_fail += 1;
