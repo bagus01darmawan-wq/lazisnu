@@ -150,6 +150,7 @@ perintah_langkah=()
 tambah() { nama_langkah+=("$1"); perintah_langkah+=("$2"); }
 
 tambah "Build shared types" "pnpm build:shared"
+tambah "Cek lokasi berkas tes" "node scripts/cek-lokasi-tes.mjs"
 [ "$B_BACKEND" = 1 ] && tambah "Lint backend (tsc --noEmit)"   "pnpm --filter lazisnu-backend run lint"
 [ "$B_WEB" = 1 ]     && tambah "Lint web (eslint)"             "pnpm --filter web run lint"
 [ "$B_MOBILE" = 1 ]  && tambah "Lint mobile (eslint)"          "pnpm --filter lazisnu-collector-app run lint"

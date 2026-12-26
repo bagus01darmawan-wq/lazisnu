@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { UnassignedQueue } from './UnassignedQueue';
-import type { WorkQueueGroup } from './types';
+import { UnassignedQueue } from '../UnassignedQueue';
+import type { WorkQueueGroup } from '../types';
 
 const GROUP_A: WorkQueueGroup = {
   kind: 'rt',

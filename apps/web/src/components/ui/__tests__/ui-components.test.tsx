@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {render, screen} from '@testing-library/react';
-import {EmptyState} from './EmptyState';
-import {Badge} from './Badge';
+import {EmptyState} from '../EmptyState';
+import {Badge} from '../Badge';
 
 describe('EmptyState', () => {
   it('menampilkan judul dan deskripsi default', () => {

@@ -11,7 +11,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 
-import ProduktivitasPage from './page';
+import ProduktivitasPage from '../page';
 
 afterEach(() => {
   cleanup();

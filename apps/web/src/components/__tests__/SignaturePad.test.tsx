@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { SignaturePad } from './SignaturePad';
+import { SignaturePad } from '../SignaturePad';
 
 // M3 (review-T11): jsdom tak punya getContext — mock 2d minimal agar jalur
 // down/move/up/emit tercakup (bukan hanya render + hapus).

@@ -287,6 +287,9 @@ jobs:
       - name: Build shared types
         run: pnpm build:shared
 
+      - name: Cek lokasi berkas tes
+        run: node scripts/cek-lokasi-tes.mjs
+
       - name: Lint backend
         if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.infra == 'true'
         run: pnpm --filter lazisnu-backend run lint
