@@ -5,6 +5,8 @@ description: Plan architecture, evaluate design decisions, map data flow, design
 
 # Lazisnu Architecture Skill
 
+Mode belajar aktif hanya bila pengguna memintanya; selain itu jawab langsung tanpa Learning Checkpoint.
+
 Use this skill when designing new features, changing API contracts, changing database schema, introducing queues, changing offline sync, or evaluating architecture decisions.
 
 ## Goal

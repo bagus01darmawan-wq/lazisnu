@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { SignJWT } from 'jose';
-import { middleware } from './middleware';
+import { middleware } from '../middleware';
 
 const SECRET = 'test-middleware-secret-at-least-32-chars';
 

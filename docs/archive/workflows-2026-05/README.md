@@ -7,7 +7,7 @@ Folder ini berisi workflow untuk alur kerja panjang dan bertahap.
 - `AGENTS.md` aktif sebagai instruksi utama project.
 - `.agents/rules/` berisi aturan teknis per area.
 - `.agents/skills/` aktif saat konteks skill cocok.
-- `.agents/workflows/` dipakai saat user atau agent membutuhkan checklist berurutan.
+- `docs/archive/workflows-2026-05/` adalah arsip workflow lama yang tidak lagi dipakai sebagai prosedur aktif.
 
 Workflow tidak perlu dipanggil setiap saat. Gunakan saat task besar, lintas modul, atau butuh proses terstruktur.
 
@@ -25,6 +25,6 @@ Workflow tidak perlu dipanggil setiap saat. Gunakan saat task besar, lintas modu
 - `integrate-whatsapp.md` — WhatsApp queue.
 - `integrate-security.md` — security dan monitoring.
 
-## Mentor Mode
+## Mode Kerja
 
-Saat menjalankan workflow, agent tetap wajib menjelaskan tujuan, file terdampak, langkah kecil, cara test, dan Learning Checkpoint.
+Arsip ini bukan prosedur aktif. Mode kerja baku agent-driven (D-16); mode belajar hanya aktif bila pengguna meminta.

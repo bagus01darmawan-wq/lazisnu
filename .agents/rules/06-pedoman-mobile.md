@@ -10,12 +10,12 @@ trigger: manual
 ## Platform Target
 
 ```
-Platform  : Android (prioritas utama)
+Platform  : APK Android (apps/mobile); petugas iPhone memakai PWA apps/pwa
 Framework : React Native + TypeScript
 Min SDK   : Android 8.0 (API 26)
 Testing   : Emulator Pixel 6, API 34
 
-iOS: SKIP untuk saat ini. Jangan tambahkan iOS-specific code.
+iOS native: tidak dikembangkan. Target iPhone ditangani PWA (apps/pwa), bukan kode iOS di apps/mobile.
 ```
 
 ---
@@ -138,27 +138,6 @@ function formatRupiah(value: number): string {
 
 // Setup: google-services.json harus ada di apps/mobile/android/app/
 // Handle notifikasi saat app di foreground DAN background
-```
-
----
-
-## OTA Update (CodePush)
-
-```typescript
-// Wrap App component:
-import CodePush from 'react-native-code-push'
-
-const codePushOptions = {
-  checkFrequency: CodePush.CheckFrequency.ON_APP_RESUME,
-  installMode   : CodePush.InstallMode.ON_NEXT_RESUME,
-  // Silent update — petugas tidak terganggu saat sedang trip
-}
-
-export default CodePush(codePushOptions)(App)
-
-// Deployment keys (dari .env):
-// STAGING    → CODEPUSH_KEY_STAGING
-// PRODUCTION → CODEPUSH_KEY_PRODUCTION
 ```
 
 ---

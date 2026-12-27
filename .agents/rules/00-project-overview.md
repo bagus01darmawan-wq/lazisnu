@@ -53,14 +53,15 @@ Officer opens app
 
 | Layer | Technology |
 |---|---|
-| Mobile | React Native + TypeScript (Android priority) |
+| Mobile (APK) | React Native + TypeScript (Android) |
+| PWA Petugas | React + Vite + TypeScript (`apps/pwa`, target iPhone) |
 | Web Dashboard | Next.js 14 App Router + TypeScript + Tailwind |
 | Backend API | Node.js + Fastify + TypeScript |
 | Database | PostgreSQL 16 |
 | Cache & Queue | Redis 7 + BullMQ |
 | Storage | Cloudflare R2 (QR PDF) |
 | Push Notif | Firebase Cloud Messaging |
-| WhatsApp | Meta WhatsApp Business API |
+| WhatsApp | Gateway Baileys self-hosted (`apps/whatsapp-gateway`) |
 
 ---
 

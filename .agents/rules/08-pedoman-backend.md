@@ -162,15 +162,11 @@ Jangan pernah log:
 
 ---
 
-## Learning Requirement
+## Mode Kerja Agent-Driven (D-16)
 
-Untuk task backend, agent wajib menjelaskan:
-
-- route mana yang menerima request;
-- service mana yang menjalankan business logic;
-- tabel mana yang terdampak;
-- validasi Zod atau boundary validation yang digunakan;
-- cara test endpoint atau build backend.
+Mode kerja baku agent-driven: kerjakan task backend langsung tanpa wajib Learning Checkpoint.
+Bila pengguna meminta penjelasan, jelaskan route yang menerima request, service yang menjalankan
+business logic, tabel yang terdampak, validasi boundary, dan cara test/build backend.
 
 ---
 

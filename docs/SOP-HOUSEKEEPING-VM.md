@@ -13,7 +13,7 @@
 - [ ] apt cleanup: `sudo apt autoremove --purge --dry-run` dulu, review list, baru eksekusi
 - [ ] Inspect `/opt/lazisnu/` untuk file unreferenced:
       `ls -la /opt/lazisnu/ | grep -vE 'docs|app|backups|redis|prom|grafana|nginx|secrets'`
-      **JANGAN hapus file panduan (AGENTS.md, nopeAGENTS.md, README*, CHANGELOG*, LICENSE)**
+      **JANGAN hapus file panduan (AGENTS.md, README*, CHANGELOG*, LICENSE)**
 
 ## Checklist Kuartalan
 
@@ -27,7 +27,7 @@
 - Lihat `RENCANA-CLEANUP-HOUSEKEEPING.md` untuk rollback tiap phase
 - **JANGAN PERNAH** hapus file di `/opt/lazisnu/` tanpa cek isinya dulu
 - **JANGAN PERNAH** hapus folder `/opt/lazisnu/secrets/` (recovery credential)
-- **JANGAN hapus** `/opt/lazisnu/nopeAGENTS.md` (panduan agent, bukan testing artifact)
+- **JANGAN hapus** `/opt/lazisnu/AGENTS.md` (panduan agent, bukan testing artifact)
 - `.env.backup` di `/opt/lazisnu/` adalah **SYMLINK** ke `secrets/env.backup-2026-07-27` — jangan dihapus, backup.sh & backup-kuma.sh source dari sana
 
 ## Referensi Eksekusi (2026-08-01)

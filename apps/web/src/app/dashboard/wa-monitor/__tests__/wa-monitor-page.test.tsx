@@ -6,7 +6,7 @@ const currentUser = vi.hoisted(() => ({ role: 'ADMIN_RANTING' }));
 vi.mock('@/lib/api', () => ({ default: { get, post } }));
 vi.mock('@/store/useAuthStore', () => ({ useAuthStore: (selector: (state: unknown) => unknown) => selector({ user: currentUser }) }));
 vi.mock('recharts', () => ({ XAxis: () => null, YAxis: () => null, CartesianGrid: () => null, Tooltip: () => null, ResponsiveContainer: () => null, AreaChart: () => null, Area: () => null, Legend: () => null }));
-import WAMonitorPage from './page';
+import WAMonitorPage from '../page';
 afterEach(() => { cleanup(); get.mockReset(); post.mockReset(); currentUser.role = 'ADMIN_RANTING'; });
 describe('monitoring pesan', () => {
   it('places the receipt chip between the recipient and message columns', async () => {

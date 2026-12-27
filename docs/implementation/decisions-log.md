@@ -4,7 +4,7 @@
 > Setiap sub-bab implementation plan mereferensikan dokumen ini untuk keputusan yang belum final.
 > Update status kolom **Keputusan** segera setelah ada kesepakatan, lalu sesuaikan task di sub-bab terkait.
 
-Terakhir diperbarui: 2026-08-03
+Terakhir diperbarui: 2026-12-26
 
 ---
 
@@ -196,6 +196,58 @@ Terakhir diperbarui: 2026-08-03
 
 ---
 
+### D-15 — API key tokenrouter di `opencode.json`
+
+| Atribut | Detail |
+|---------|--------|
+| **ID** | D-15 |
+| **Status** | ✅ Diputuskan |
+| **Direferensikan di** | `opencode.json`, harness agent |
+| **Konteks** | API key tokenrouter sempat ter-commit di `opencode.json` (commit `6ed5f53`). |
+| **Keputusan** | Key sudah dirotasi sebelum 27 Desember 2026; key lama dianggap mati. Key baru disimpan di luar repo dan tidak pernah ditulis ke repo. Baris `apiKey` dihapus dari `opencode.json`; `baseURL` dan `model` dipertahankan. |
+| **Diputuskan oleh** | Pemilik repo — sebelum 27 Desember 2026 |
+
+---
+
+### D-16 — Mode Kerja Agent-Driven
+
+| Atribut | Detail |
+|---------|--------|
+| **ID** | D-16 |
+| **Status** | ✅ Diputuskan |
+| **Direferensikan di** | `AGENTS.md`, `.agents/rules/05-konvensi-kode.md`, skill `lazisnu-*` |
+| **Konteks** | Aturan lama mewajibkan mode belajar dan Learning Checkpoint pada setiap perubahan. |
+| **Keputusan** | Mode kerja agent-driven sebagai baku: agent mengerjakan tugas langsung. Skill belajar `lazisnu-*` tetap tersedia bila pengguna meminta; Learning Checkpoint tidak wajib. |
+| **Diputuskan oleh** | Pemilik repo — 26 Desember 2026 |
+
+---
+
+### D-17 — Platform Mobile: APK Android dan PWA iPhone
+
+| Atribut | Detail |
+|---------|--------|
+| **ID** | D-17 |
+| **Status** | ✅ Diputuskan |
+| **Direferensikan di** | `.agents/rules/rules.md`, `.agents/rules/06-pedoman-mobile.md`, `.agents/rules/00-project-overview.md` |
+| **Konteks** | Aturan lama menyatakan mobile Android-only dan mengabaikan iOS. |
+| **Keputusan** | Platform mobile adalah APK Android (`apps/mobile`) dan PWA untuk iPhone (`apps/pwa`). Aturan "Android only" dicabut; aplikasi iOS native tetap tidak dikembangkan. |
+| **Diputuskan oleh** | Pemilik repo — 26 Desember 2026 |
+
+---
+
+### D-18 — Lokasi Berkas Tes Unit di `__tests__`
+
+| Atribut | Detail |
+|---------|--------|
+| **ID** | D-18 |
+| **Status** | ✅ Diputuskan |
+| **Direferensikan di** | `.agents/rules/05-konvensi-kode.md`, `scripts/cek-lokasi-tes.mjs`, `.github/workflows/ci.yml` |
+| **Konteks** | Letak berkas tes tidak konsisten; sebagian berdampingan dengan berkas sumber. |
+| **Keputusan** | Tes unit backend, web, dan mobile diletakkan di folder `__tests__` di samping folder sumbernya, bukan di samping berkas sumber. `apps/pwa/test`, `apps/whatsapp-gateway/test`, dan `scripts/*.test.mjs` dibiarkan. Ditegakkan oleh skrip `node scripts/cek-lokasi-tes.mjs` pada fase 5. |
+| **Diputuskan oleh** | Pemilik repo — 26 Desember 2026 |
+
+---
+
 ## Ringkasan Status
 
 | ID | Topik | Status | Sub-bab |
@@ -214,5 +266,9 @@ Terakhir diperbarui: 2026-08-03
 | D-12 | Purge Lintas-Distrik (F2) | ✅ Diputuskan (WONTFIX — 1 distrik) | C1 backlog |
 | D-13 | Dedup Sapu per HP (M2) | ✅ Diputuskan (WONTFIX — 1 bendahara/ranting) | C1 backlog |
 | D-14 | Format PDF BA Org (F7) | ✅ Diputuskan (tiket tersendiri) | C1 backlog |
+| D-15 | API key tokenrouter `opencode.json` | ✅ Diputuskan (dirotasi sebelum 27 Des 2026) | Harness agent |
+| D-16 | Mode kerja agent-driven | ✅ Diputuskan | Harness agent |
+| D-17 | Platform mobile: APK Android + PWA iPhone | ✅ Diputuskan | Harness agent |
+| D-18 | Tes unit di `__tests__` | ✅ Diputuskan (ditegakkan skrip) | Harness agent |
 
-> 🎉 **SEMUA 14 KEPUTUSAN SUDAH DIPUTUSKAN!** Bebas hambatan untuk memulai pengerjaan sub-bab.
+> 🎉 **SEMUA 18 KEPUTUSAN SUDAH DIPUTUSKAN!** Bebas hambatan untuk memulai pengerjaan sub-bab.

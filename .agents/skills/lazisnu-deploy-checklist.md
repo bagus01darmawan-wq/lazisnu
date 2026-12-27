@@ -5,6 +5,8 @@ description: Prepare deployment, release readiness, pre-merge validation, stagin
 
 # Lazisnu Deploy Checklist Skill
 
+Mode belajar aktif hanya bila pengguna memintanya; selain itu jawab langsung tanpa Learning Checkpoint.
+
 Use this skill before merging, deploying, releasing, or finishing a milestone.
 
 ## Goal

@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {cleanBranchName} from './formatters';
+import {cleanBranchName} from '../formatters';
 
 describe('cleanBranchName', () => {
   it('menghapus kata Ranting dan spasi sisa', () => {

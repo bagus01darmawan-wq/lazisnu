@@ -1,5 +1,7 @@
 # MASTER GOAL LIST — Lazisnu Implementation Plan
 
+Daftar ini selesai 30 Juli 2026; status terkini ada di `.agents/rules/10-sprint-aktif.md`.
+
 > File ini adalah **satu-satunya to-do list** yang kamu track setiap hari.
 > Setiap task terhubung ke dokumen sub-bab yang berisi detail implementasi.
 > Update [ ] menjadi [x] saat task selesai.

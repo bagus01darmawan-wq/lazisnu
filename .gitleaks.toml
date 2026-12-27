@@ -1,0 +1,15 @@
+# Konfigurasi gitleaks untuk repositori Lazisnu.
+#
+# `apps/mobile/android/app/google-services.json` berisi API key klien Firebase
+# (Android) yang memang publik dan dibutuhkan plugin google-services saat build.
+# File ini bukan rahasia server; nilai key dibatasi oleh package name + aturan
+# Firebase/Google Cloud. Karena itu jalurnya di-allowlist dari pemindaian.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Abaikan google-services.json — berisi key klien Firebase Android yang memang publik"
+paths = [
+  '''apps/mobile/android/app/google-services\.json$''',
+]

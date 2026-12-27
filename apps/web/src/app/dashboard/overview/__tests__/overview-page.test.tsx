@@ -37,7 +37,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 
-import OverviewPage from './page';
+import OverviewPage from '../page';
 import { toCamelCase } from '@/lib/caseConverter';
 
 afterEach(cleanup);

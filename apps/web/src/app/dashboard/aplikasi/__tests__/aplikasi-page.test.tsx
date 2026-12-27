@@ -12,7 +12,7 @@ vi.mock('@/store/useAuthStore', () => ({
   useAuthStore: (selector: (state: typeof authState) => unknown) => selector(authState),
 }));
 
-import AplikasiMobilePage from './page';
+import AplikasiMobilePage from '../page';
 
 afterEach(() => {
   cleanup();

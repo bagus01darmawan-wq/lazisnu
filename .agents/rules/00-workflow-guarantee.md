@@ -24,18 +24,16 @@ Untuk task kecil seperti typo, copywriting, styling kecil satu komponen, rename 
 
 Sebelum menulis kode atau menjalankan modifikasi besar, agent harus:
 
-1. **Check Sprint Status**: baca `.agents/rules/10-sprint-aktif.md`.
-2. **Identify Relevant Workflow**: cari workflow yang relevan di `.agents/workflows/` berdasarkan sprint, modul, atau tema task.
-3. **Internalize Instructions**: baca workflow yang relevan sebelum membuat perubahan.
-4. **Strict Alignment**: jika ada perbedaan antara workflow lama dan implementasi aktual, prioritaskan implementasi aktual + rule terbaru, lalu beri tahu user sebelum melakukan migrasi korektif.
-5. **Learning Mode**: jelaskan ke user kenapa workflow/rule itu relevan dan apa dampaknya terhadap file yang akan diubah.
+1. **Check Status**: baca `.agents/rules/10-sprint-aktif.md`.
+2. **Baca berkas status dan rule area**: baca berkas status dan rule area yang relevan sebelum membuat perubahan.
+3. **Strict Alignment**: jika ada perbedaan antara rule lama dan implementasi aktual, prioritaskan implementasi aktual + rule terbaru, lalu beri tahu user sebelum melakukan migrasi korektif.
 
 ## Cara Memilih Rule Tambahan
 
 - Database/koleksi/resubmit: baca `02-arsitektur-database.md` dan `04-business-rules.md`.
 - API/backend: baca `03-api-conventions.md`, `05-konvensi-kode.md`, dan `08-pedoman-backend.md`.
 - Web dashboard/UI: baca `07-pedoman-web.md`, `11-design-critique.md`, dan `12-standar-ui-web.md`.
-- Mobile Android/offline: baca `06-pedoman-mobile.md`.
+- Mobile/PWA/offline: baca `06-pedoman-mobile.md`.
 - Config/deploy: baca `09-environment-variables.md`.
 
 ---

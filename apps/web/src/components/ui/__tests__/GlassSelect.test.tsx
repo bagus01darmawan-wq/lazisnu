@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { GlassSelect } from './GlassSelect';
+import { GlassSelect } from '../GlassSelect';
 
 const options = [
   { value: 'a', label: 'Ranting A' },

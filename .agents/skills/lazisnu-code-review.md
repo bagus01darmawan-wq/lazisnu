@@ -5,6 +5,8 @@ description: Review code changes, PRs, diffs, files, or implementation plans in 
 
 # Lazisnu Code Review Skill
 
+Mode belajar aktif hanya bila pengguna memintanya; selain itu jawab langsung tanpa Learning Checkpoint.
+
 Use this skill when the user asks to review code, review a PR, check a diff, inspect a file, verify a feature before merge, or evaluate whether an implementation is safe.
 
 ## Goal

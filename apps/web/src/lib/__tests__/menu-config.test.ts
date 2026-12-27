@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getMenuItems, MENU_ITEMS } from './menu-config';
+import { getMenuItems, MENU_ITEMS } from '../menu-config';
 
 describe('menu-config peran C1', () => {
   it('staf pengumpulan, staf keuangan, dan petugas tidak punya menu dashboard web', () => {

@@ -16,7 +16,7 @@ Audit VM `lazisnu` per 2026-07-30 menunjukkan disk `/` sudah **94%** (18G dari 2
 | 4 | `/var/log/journal` | 193M | 🟢 Aman di-vacuum |
 | 5 | `/opt/lazisnu/backups/` placeholder 20B (7 file) | ~140B | 🟢 Hapus saja |
 | 6 | `/opt/lazisnu/scratch/` (testing artifact) | ~1K | 🟢 Hapus |
-| 7 | `/opt/lazisnu/nopeAGENTS.md` (file panduan agent) | 4.4K | 🔴 **JANGAN HAPUS** (lihat Catatan di bawah) |
+| 7 | `/opt/lazisnu/AGENTS.md` (file panduan agent) | 4.4K | 🔴 **JANGAN HAPUS** (lihat Catatan di bawah) |
 | 8 | `/opt/lazisnu/penggalan riwayat.txt` (Codex log) | 52K | 🟢 Hapus |
 | 9 | `/opt/lazisnu/.env.backup*` (kredensial) | ~1.5K | 🟡 Pindah ke folder aman |
 | 10 | Redis warning `vm.overcommit_memory` | — | 🟢 Tambah sysctl |
@@ -31,9 +31,9 @@ Audit VM `lazisnu` per 2026-07-30 menunjukkan disk `/` sudah **94%** (18G dari 2
 
 ### Catatan Penting (Hasil Audit 2026-07-30 review-2)
 
-1. **`nopeAGENTS.md` BUKAN testing artifact.** Inspeksi isi (2026-07-30) menunjukkan file ini berisi **panduan perilaku AI agent untuk proyek Lazisnu**: routing rule, konvensi kode (collections, cans, assignments, paymentMethod, nominal), protokol debugging, protokol review, standar penalaran, mode belajar developer pemula. **JANGAN DIHAPUS** dari rencana. Opsi pasca-audit:
-   - (a) Rename `nopeAGENTS.md` → `AGENTS.md` (nama proper) jika memang duplikat dengan `.agents/rules/00-workflow-guarantee.md`
-   - (b) Keep di `/opt/lazisnu/nopeAGENTS.md` jika berbeda dengan rules/ folder
+1. **`AGENTS.md` BUKAN testing artifact.** Inspeksi isi (2026-07-30) menunjukkan file ini berisi **panduan perilaku AI agent untuk proyek Lazisnu**: routing rule, konvensi kode (collections, cans, assignments, paymentMethod, nominal), protokol debugging, protokol review, standar penalaran, mode belajar developer pemula. **JANGAN DIHAPUS** dari rencana. Opsi pasca-audit:
+   - (a) Jadikan `AGENTS.md` (nama proper) jika memang duplikat dengan `.agents/rules/00-workflow-guarantee.md`
+   - (b) Keep di `/opt/lazisnu/AGENTS.md` jika berbeda dengan rules/ folder
    - **Tindak lanjut**: bandingkan dengan `.agents/rules/00-workflow-guarantee.md` sebelum eksekusi Phase 1.2.
 
 2. **`.env.backup` & `.env.backup-2026-07-24` berisi PRODUCTION CREDENTIALS** (R2_SECRET_ACCESS_KEY, DATABASE_URL, dll). **Move ke `secrets/` (Phase 5) TETAP JALAN**, plus tambah backup off-site ke R2 sebelum move.
@@ -89,9 +89,9 @@ mkdir -p /tmp/cleanup-2026-07-30
 cp -r /opt/lazisnu/scratch /tmp/cleanup-2026-07-30/
 cp "/opt/lazisnu/penggalan riwayat.txt" /tmp/cleanup-2026-07-30/
 
-# CATATAN: nopeAGENTS.md JANGAN di-backup atau dihapus — itu panduan agent.
-# Tindak lanjut: bandingkan /opt/lazisnu/nopeAGENTS.md dengan .agents/rules/00-workflow-guarantee.md
-# Jika duplikat, rename nopeAGENTS.md → AGENTS.md (proper name)
+# CATATAN: AGENTS.md JANGAN di-backup atau dihapus — itu panduan agent.
+# Tindak lanjut: bandingkan /opt/lazisnu/AGENTS.md dengan .agents/rules/00-workflow-guarantee.md
+# Jika duplikat, jadikan AGENTS.md (proper name)
 # Jika unik, keep di tempatnya
 
 # Hapus
@@ -101,12 +101,12 @@ rm -f "/opt/lazisnu/penggalan riwayat.txt"
 # Verifikasi
 ls -la /opt/lazisnu/ | grep -E '(scratch|penggalan)'
 # Expected: no output
-# nopeAGENTS.md harus masih ada
-ls -la /opt/lazisnu/nopeAGENTS.md
+# AGENTS.md harus masih ada
+ls -la /opt/lazisnu/AGENTS.md
 # Expected: file ada, size 4.4K
 ```
 
-**Risiko**: Rendah. File testing sudah di-backup ke `/tmp`. `nopeAGENTS.md` di-keep (lihat Catatan Penting).
+**Risiko**: Rendah. File testing sudah di-backup ke `/tmp`. `AGENTS.md` di-keep (lihat Catatan Penting).
 
 ### 1.3 Set `vm.overcommit_memory = 1`
 
@@ -428,7 +428,7 @@ Buat `docs/SOP-HOUSEKEEPING-VM.md` dengan checklist bulanan.
 - [ ] apt cleanup: `sudo apt autoremove --purge --dry-run` dulu, review list, baru eksekusi
 - [ ] Inspect `/opt/lazisnu/` untuk file unreferenced:
       `ls -la /opt/lazisnu/ | grep -vE 'docs|app|backups|redis|prom|grafana|nginx|secrets'`
-      **JANGAN hapus file panduan (AGENTS.md, nopeAGENTS.md, README*, CHANGELOG*, LICENSE)**
+      **JANGAN hapus file panduan (AGENTS.md, AGENTS.md, README*, CHANGELOG*, LICENSE)**
 
 ## Checklist Kuartalan
 - [ ] Phase 3 (unused image prune dengan filter 30 hari / 720h)
@@ -479,7 +479,7 @@ curl -s http://127.0.0.1:9090/api/v1/targets | python3 -c "import sys, json; d=j
 |-------|----------|--------|
 | 1.1 Journal | `sudo journalctl --vacuum-size=200M` (restore) | 1 menit |
 | 1.2 Scratch/penggalan | `cp -r /tmp/cleanup-2026-07-30/* /opt/lazisnu/` | 1 menit |
-| 1.2 nopeAGENTS.md (jika terhapus) | **TIDAK BOLEH TERHAPUS** (lihat Catatan). Backup: `/opt/lazisnu/.agents/rules/00-workflow-guarantee.md` | 1 menit |
+| 1.2 AGENTS.md (jika terhapus) | **TIDAK BOLEH TERHAPUS** (lihat Catatan). Backup: `/opt/lazisnu/.agents/rules/00-workflow-guarantee.md` | 1 menit |
 | 1.3 Sysctl | `sudo sed -i '/overcommit_memory/d' /etc/sysctl.conf && sudo sysctl -w vm.overcommit_memory=0` | 1 menit |
 | 1.4 apt | `sudo apt install <package>` per package | 5-10 menit |
 | 1.5 Backup placeholder | Backup sudah dihapus, tidak ada di tempat lain (file test gagal, tidak ada recovery point) | ❌ Tidak bisa |
@@ -497,7 +497,7 @@ curl -s http://127.0.0.1:9090/api/v1/targets | python3 -c "import sys, json; d=j
 |------|------|-------|
 | `/opt/lazisnu/scratch/` | hapus | 1.2 |
 | `/opt/lazisnu/penggalan riwayat.txt` | hapus | 1.2 |
-| `/opt/lazisnu/nopeAGENTS.md` | **TINDAK LANJUT: rename ke AGENTS.md atau bandingkan dengan .agents/rules/** | 1.2 |
+| `/opt/lazisnu/AGENTS.md` | **TINDAK LANJUT: jadikan AGENTS.md atau bandingkan dengan .agents/rules/** | 1.2 |
 | `/etc/sysctl.conf` | tambah `vm.overcommit_memory = 1` | 1.3 |
 | `/opt/lazisnu/backups/lazisnu_20260727_*.sql.gz` (placeholder) | hapus | 1.5 |
 | `/opt/lazisnu/.env.backup` | pindah ke `secrets/` | 5 |
@@ -527,4 +527,4 @@ Setelah semua phase selesai, update:
 | Tanggal | Versi | Perubahan |
 |---------|-------|-----------|
 | 2026-07-30 | 1.0 | Initial: 6 phase, 11 item cleanup, target disk <70% |
-| 2026-07-30 | 1.1 (review-2) | **5 revisi:** (1) `nopeAGENTS.md` ditandai 🔴 JANGAN HAPUS; (2) Phase 1.4 tambah `--dry-run`; (3) Phase 3 filter diubah 168h→720h (7→30 hari); (4) Phase 4 retention 30→90 hari + R2 archive; (5) Phase 5 tambah backup R2 off-site sebelum move |
+| 2026-07-30 | 1.1 (review-2) | **5 revisi:** (1) `AGENTS.md` ditandai 🔴 JANGAN HAPUS; (2) Phase 1.4 tambah `--dry-run`; (3) Phase 3 filter diubah 168h→720h (7→30 hari); (4) Phase 4 retention 30→90 hari + R2 archive; (5) Phase 5 tambah backup R2 off-site sebelum move |

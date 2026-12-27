@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 const get = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ default: { get } }));
-import { MissingNotifications } from './MissingNotifications';
+import { MissingNotifications } from '../MissingNotifications';
 
 afterEach(() => { cleanup(); get.mockReset(); });
 

@@ -5,6 +5,8 @@ description: Identify and prioritize technical debt, refactor targets, code heal
 
 # Lazisnu Tech Debt Skill
 
+Mode belajar aktif hanya bila pengguna memintanya; selain itu jawab langsung tanpa Learning Checkpoint.
+
 Use this skill when the user asks what to refactor, how to clean up the project, what debt to fix before launch, or how to prioritize remaining work.
 
 ## Goal

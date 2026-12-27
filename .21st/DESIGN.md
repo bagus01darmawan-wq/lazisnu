@@ -12,7 +12,7 @@
 - Tokens: apps/web/src/styles/themes.css
 - Components: apps/web/src/components/ui
 - Assets: assets, apps/web/public
-- Instructions: apps/web/AGENTS.md, apps/web/CLAUDE.md, nopeAGENTS.md
+- Instructions: apps/web/AGENTS.md, apps/web/CLAUDE.md, AGENTS.md
 
 ## Components
 

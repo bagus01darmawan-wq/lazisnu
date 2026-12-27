@@ -1,8 +1,8 @@
 import React from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ConditionBreakdown } from './ConditionBreakdown';
-import type { OverviewCanChangesByTaskPeriodView } from './overviewView';
+import { ConditionBreakdown } from '../ConditionBreakdown';
+import type { OverviewCanChangesByTaskPeriodView } from '../overviewView';
 
 afterEach(cleanup);
 

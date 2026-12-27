@@ -1,4 +1,4 @@
-import {resolveSessionAction, sessionExpiredMessage} from './authSessionPolicy';
+import {resolveSessionAction, sessionExpiredMessage} from '../authSessionPolicy';
 
 describe('authSessionPolicy — kode error → aksi sesi', () => {
   it.each(['REFRESH_REVOKED', 'ACCOUNT_DISABLED', 'OFFICER_DISABLED'])(

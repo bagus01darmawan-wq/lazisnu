@@ -30,7 +30,7 @@ Keempat audit menunjukkan pola masalah yang saling menguatkan: fondasi arsitektu
 - Prinsip immutable collections atau append-only ledger adalah keputusan arsitektur yang tepat, tetapi harus dijaga ketat. Solusi yang mengubah record lama, termasuk update `isLatest`, perlu diperlakukan sebagai risiko terhadap audit trail kecuali ada desain ledger/view yang eksplisit.
 - Branch lintas audit menunjukkan belum ada cabang yang memperbaiki masalah secara menyeluruh. Beberapa branch memperbaiki deduplikasi/latest collection di backend, tetapi frontend, role matrix, export CSV, dan chart overview masih memiliki mismatch.
 - Perbaikan Jules menyasar build/lint dan beberapa peringatan React/TypeScript. Itu berguna sebagai stabilisasi teknis, tetapi beberapa penggunaan `as any` perlu ditinjau karena dapat menutupi masalah kontrak tipe yang lebih mendasar.
-- Risiko platform dan proses juga signifikan: belum adanya CI/CD, strategi branching yang minim, dependensi eksternal yang banyak, serta potensi CodePush/App Center sunset perlu masuk backlog teknis prioritas.
+- Risiko platform dan proses juga signifikan: belum adanya CI/CD, strategi branching yang minim, dependensi eksternal yang banyak, serta potensi OTA App Center sunset perlu masuk backlog teknis prioritas.
 
 ### Prioritas Tindakan
 
@@ -84,7 +84,7 @@ Ada beberapa hal yang tidak muncul di README tapi terdeteksi dari file lain:
 
 **🔴 Risiko Tinggi**
 
-**Microsoft App Center (CodePush) sedang dalam proses sunset.** Microsoft telah mengumumkan penghentian App Center, termasuk CodePush. Menggantungkan OTA update mobile pada platform yang akan mati adalah risiko delivery yang serius. Harus segera dimigrasi ke alternatif seperti Expo Updates atau EAS Update sebelum terlambat.
+**Microsoft App Center (layanan OTA) sedang dalam proses sunset.** Microsoft telah mengumumkan penghentian App Center, termasuk layanan OTA-nya. Menggantungkan OTA update mobile pada platform yang akan mati adalah risiko delivery yang serius. Harus segera dimigrasi ke alternatif seperti Expo Updates atau EAS Update sebelum terlambat.
 
 **Tidak ada CI/CD sama sekali.** Dengan 18 commit dan 0 GitHub Actions, tidak ada automated testing, tidak ada lint check, tidak ada type check otomatis sebelum merge. Di proyek keuangan, ini sangat berbahaya — satu commit yang tidak sengaja merusak validasi nominal bisa lolos ke production tanpa diketahui.
 
@@ -110,7 +110,7 @@ Pertama, segera tambahkan CI/CD minimal — cukup satu GitHub Actions workflow y
 
 Kedua, buat branching strategy sederhana: `main` untuk production-ready code, `develop` untuk integrasi harian. Semua fitur lewat PR ke `develop`, baru merge ke `main` saat siap release.
 
-Ketiga, migrasi dari App Center CodePush sekarang — sebelum mendekati production dan baru panik mencari alternatif.
+Ketiga, migrasi dari OTA App Center sekarang — sebelum mendekati production dan baru panik mencari alternatif.
 
 Keempat, dokumentasikan Prisma di README dan buat satu file `ARCHITECTURE.md` yang menjelaskan keputusan-keputusan arsitektur penting (terutama immutable collections pattern) beserta alasannya.
 
@@ -741,7 +741,7 @@ https://gist.github.com/bagus01darmawan-wq/d434c35fce10ac9a036cb245d75b05de
 |---|--------|---------|----------|--------|
 | 1 | Tidak ada CI/CD (0 GitHub Actions) | Claude | 🔴 Tinggi | Belum fix |
 | 2 | Hanya 1 branch `main`, tanpa branching strategy | Claude | 🟡 Menengah | Belum fix |
-| 3 | CodePush (App Center) akan sunset | Claude | 🔴 Tinggi | Belum fix |
+| 3 | OTA App Center akan sunset | Claude | 🔴 Tinggi | Belum fix |
 | 4 | `scratch/` folder ter-commit ke repo | Claude | 🟡 Menengah | Belum fix |
 | 5 | Frontend Reports/Re-submit salah endpoint | Codex | 🔴 Tinggi | Belum fix di semua branch |
 | 6 | Role Bendahara mismatch di backend re-submit | Codex | 🔴 Tinggi | Belum fix di semua branch |
@@ -773,7 +773,7 @@ https://gist.github.com/bagus01darmawan-wq/d434c35fce10ac9a036cb245d75b05de
 6. **Branching strategy** — buat branch `develop`, semua fitur via PR
 7. **Fix Offline Queue** — tambahkan error feedback ke UI dan deduplication
 8. **Implementasikan Export CSV** — hubungkan ke endpoint `/bendahara/export`
-9. **Migrasi CodePush** — evaluasi Expo Updates / EAS sebagai pengganti
+9. **Migrasi OTA App Center** — evaluasi Expo Updates / EAS sebagai pengganti
 
 #### 🟢 Backlog
 10. Dokumentasikan Prisma di README
