@@ -13,6 +13,28 @@ import { db } from '../../../config/database';
 import * as schema from '../../../database/schema';
 import { currentOperationalPeriod } from '../../../utils/operationalTimeZone';
 
+// Fastify inject() tidak menunggu hook onResponse async. Pertahankan tulisan
+// audit asli dan tunggu semuanya selesai sebelum menghapus identitas tes.
+const mockPendingAudits = new Set<Promise<void>>();
+jest.mock('../../../middleware/audit-logger', () => {
+  const actual = jest.requireActual<typeof import('../../../middleware/audit-logger')>('../../../middleware/audit-logger');
+  return {
+    ...actual,
+    auditLogger(...args: Parameters<typeof actual.auditLogger>) {
+      const pending = actual.auditLogger(...args).finally(() => { mockPendingAudits.delete(pending); });
+      mockPendingAudits.add(pending);
+      return pending;
+    },
+  };
+});
+
+async function tungguAuditSelesai(): Promise<void> {
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  while (mockPendingAudits.size > 0) {
+    await Promise.all([...mockPendingAudits]);
+  }
+}
+
 const TAG = randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
 const OP = currentOperationalPeriod();
 
@@ -198,6 +220,7 @@ describe('POST /mobile/cans/:canId/visits — tugas VISIT', () => {
   });
 
   afterAll(async () => {
+    await tungguAuditSelesai();
     await db.delete(schema.activityLogs).where(
       inArray(schema.activityLogs.officerId, [IDS.officer, IDS.officerOther]),
     );
