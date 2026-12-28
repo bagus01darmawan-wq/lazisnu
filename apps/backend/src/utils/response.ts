@@ -84,7 +84,7 @@ function toLoggableError(error: unknown): LoggableError {
     clean.name = sanitizeLogText(error.name);
     if (error.stack) clean.stack = sanitizeLogText(error.stack);
   }
-  if (typeof error === 'object' && error !== null) {
+  if (error !== null && typeof error === 'object') {
     const source = error as Record<string, unknown>;
     for (const field of LOG_STRING_FIELDS) {
       const value = source[field];
