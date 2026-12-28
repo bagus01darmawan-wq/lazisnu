@@ -247,28 +247,6 @@ export const KeuanganScreen: React.FC = () => {
     load();
   }, [load]);
 
-  const openSign = async (item: KeuanganInboxItemDto) => {
-    setSignError(null);
-    setBaText(null);
-    setBaNumber(null);
-    setSigning(item);
-
-    setBaLoading(true);
-    try {
-      const res = await c1Service.getBeritaAcara(item.submission_id);
-      if (res.success && res.data) {
-        setBaText(res.data.statements);
-        setBaNumber(res.data.ba_number ?? null);
-      } else {
-        setSignError('Isi BA gagal dimuat — tutup lalu buka ulang.');
-      }
-    } catch (e: unknown) {
-      setSignError(getErrorMessage(e, 'Isi BA gagal dimuat'));
-    } finally {
-      setBaLoading(false);
-    }
-  };
-
   const openPreview = async (item: KeuanganInboxItemDto) => {
     setPreviewError(null);
     setPreviewBa(null);

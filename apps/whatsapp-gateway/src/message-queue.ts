@@ -355,7 +355,7 @@ export function createMessageQueue(store: Store, manager: Manager, directory: Br
       }
       if (!directory.acknowledgeHistory || (!force && now < handoffRetryAfter)) return;
       const pending = allArchives.filter((entry) => entry.acknowledgedVersion !== entry.version)
-        .sort((a, b) => a.archivedAt - b.archivedAt || a.created - b.created || a.id.localeCompare(b.id))
+        .sort((a, b) => a.archivedAt - b.archivedAt || a.created - b.created || a.id.localeCompare(b.id));
       if (!pending.length) return;
       const start = handoffCursor % pending.length;
       const ordered = [...pending.slice(start), ...pending.slice(0, start)];

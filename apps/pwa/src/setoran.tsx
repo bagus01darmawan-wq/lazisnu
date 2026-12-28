@@ -376,12 +376,6 @@ export function SetoranPage({ user, offline, pendingForPeriod, refreshKey }: {
     return () => { active = false; };
   }, [account, role, offline, historyVisible, historyPeriod, revision]);
 
-  function choose(next: Target) {
-    setNotice('');
-    setStartSigning(false);
-    setTarget(next);
-  }
-
   function back() {
     setTarget(undefined);
     setStartSigning(false);

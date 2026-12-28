@@ -9,7 +9,6 @@ import { db, closeDbConnection } from '../../config/database';
 import * as schema from '../../database/schema';
 import { validateAssignmentForSubmit } from '../collectionSubmission';
 import { eq, sql } from 'drizzle-orm';
-import { ErrorCode } from '../../utils/errorCatalog';
 
 async function withImmutableRulesDisabled(fn: () => Promise<void>) {
   await db.execute(sql`DROP RULE IF EXISTS disable_delete_koleksi ON collections`);

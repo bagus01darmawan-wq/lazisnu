@@ -38,7 +38,6 @@ import { findCansWithoutAssignment, buildFirstOfficerAssignments } from './assig
 import { ensureTaskIdsForAssignments } from './periodTaskService';
 import {
   buildPeriodBoundaries,
-  isPeriodLocked,
   periodKey,
   resolvePeriodStatus,
 } from './periodCalendar';

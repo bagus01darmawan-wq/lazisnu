@@ -8,7 +8,7 @@
  *  - AK tetap seperti sebelumnya; PETUGAS/SP/SK ditolak preHandler.
  */
 import { randomUUID } from 'crypto';
-import { and, eq, ilike, inArray, or } from 'drizzle-orm';
+import { eq, ilike, inArray, or } from 'drizzle-orm';
 import { db } from '../../config/database';
 import * as schema from '../../database/schema';
 import { getApp, closeApp } from './helpers/app-helper';

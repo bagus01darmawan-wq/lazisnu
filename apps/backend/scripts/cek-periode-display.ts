@@ -27,7 +27,6 @@
 import postgres from 'postgres';
 
 const LOOKBACK = 6;
-const EMAIL_SUFFIX = '@petugas.lazisnu.id';
 
 /* ── util periode (cerminan periodState.ts) ──────────────────────────────── */
 interface Ref {
