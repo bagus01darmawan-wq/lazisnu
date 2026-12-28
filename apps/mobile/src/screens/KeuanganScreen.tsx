@@ -61,7 +61,6 @@ export const KeuanganScreen: React.FC = () => {
   // Isi BA yang akan ditandatangani.
   const [baText, setBaText] = useState<string[] | null>(null);
   const [baNumber, setBaNumber] = useState<string | null>(null);
-  const [baLoading, setBaLoading] = useState(false);
 
   // Riwayat BA final ranting — sheet unduh per periode (default display_period).
   const [historyVisible, setHistoryVisible] = useState(false);
@@ -374,7 +373,6 @@ export const KeuanganScreen: React.FC = () => {
             serverError={signError}
             baText={baText}
             baNumber={baNumber}
-            baLoading={baLoading}
             onSubmit={submitSign}
             onClose={() => setSigning(null)}></SignSheet>
         ) : null}
