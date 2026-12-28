@@ -8,6 +8,7 @@ const ROOT = resolve(HERE, '..');
 const DOC_PATH = resolve(ROOT, 'docs/mobile-blueprint.md');
 const VERDICTS_PATH = resolve(ROOT, 'docs/audit/mobile-pwa-audit-verdicts.json');
 const REPORT_PATH = resolve(ROOT, 'docs/audit/mobile-pwa-audit-terbaru.md');
+const DEFAULT_RUNTIME_REPORT = resolve(ROOT, 'apps/pwa/test-results/playwright-report.json');
 const VERDICTS = new Set(['lulus', 'perlu-perbaikan', 'belum', 'belum-ditinjau', 'ditunda']);
 
 function fail(message, code = 2) {
@@ -62,6 +63,7 @@ Opsi:
   --verbose            Tampilkan bukti per cek di terminal
   --init-verdicts      Buat/perbarui kerangka docs/audit/mobile-pwa-audit-verdicts.json
   --strict             Gagal (exit 1) bila ada item terpilih yang belum selesai penuh
+                       atau gerbang manusia belum punya verdict oleh "manusia"
   --help               Tampilkan bantuan ini
 
 Kode keluar:
@@ -101,37 +103,63 @@ function parseChecklist(markdown) {
   return rows;
 }
 
+function validateStaticChecks(id, checks) {
+  if (!Array.isArray(checks) || checks.length === 0) {
+    fail(`Konfigurasi cek statis untuk ${id} harus berupa array tidak kosong.`);
+  }
+  for (const check of checks) {
+    if (!check || typeof check.file !== 'string' || !check.file) {
+      fail(`Cek statis untuk ${id} tidak punya "file" yang valid.`);
+    }
+    if (check.match !== undefined && typeof check.match !== 'string') {
+      fail(`Cek statis untuk ${id} punya "match" yang bukan string.`);
+    }
+    if (check.match) {
+      try {
+        new RegExp(check.match, 'i');
+      } catch (error) {
+        fail(`Regex tidak valid pada ${id}/${check.file}: ${error.message}`);
+      }
+    }
+  }
+}
+
 function parseConfig(markdown) {
   const match = markdown.match(/<!--\s*MOBILE-PWA-CHECKLIST-CONFIG\s*([\s\S]*?)\s*MOBILE-PWA-CHECKLIST-CONFIG\s*-->/);
   if (!match) fail('Blok MOBILE-PWA-CHECKLIST-CONFIG tidak ditemukan di docs/mobile-blueprint.md.');
-  let config;
+  let raw;
   try {
-    config = JSON.parse(match[1]);
+    raw = JSON.parse(match[1]);
   } catch (error) {
     fail(`Blok MOBILE-PWA-CHECKLIST-CONFIG bukan JSON valid: ${error.message}`);
   }
-  if (!config || typeof config !== 'object' || Array.isArray(config)) {
-    fail('Blok MOBILE-PWA-CHECKLIST-CONFIG harus berupa objek ID → daftar cek.');
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    fail('Blok MOBILE-PWA-CHECKLIST-CONFIG harus berupa objek ID → konfigurasi cek.');
   }
-  for (const [id, checks] of Object.entries(config)) {
-    if (!Array.isArray(checks) || checks.length === 0) {
-      fail(`Konfigurasi cek untuk ${id} harus berupa array tidak kosong.`);
+  const config = {};
+  for (const [id, entry] of Object.entries(raw)) {
+    if (Array.isArray(entry)) {
+      validateStaticChecks(id, entry);
+      config[id] = { staticChecks: entry, runtimeFlows: [], gerbangManusia: false, catatanGerbang: '' };
+      continue;
     }
-    for (const check of checks) {
-      if (!check || typeof check.file !== 'string' || !check.file) {
-        fail(`Cek untuk ${id} tidak punya "file" yang valid.`);
-      }
-      if (check.match !== undefined && typeof check.match !== 'string') {
-        fail(`Cek untuk ${id} punya "match" yang bukan string.`);
-      }
-      if (check.match) {
-        try {
-          new RegExp(check.match, 'i');
-        } catch (error) {
-          fail(`Regex tidak valid pada ${id}/${check.file}: ${error.message}`);
-        }
-      }
+    if (!entry || typeof entry !== 'object') {
+      fail(`Konfigurasi untuk ${id} harus berupa array cek statis atau objek konfigurasi.`);
     }
+    validateStaticChecks(id, entry.statis);
+    const runtime = entry.runtime ?? [];
+    if (!Array.isArray(runtime) || runtime.some(flow => typeof flow !== 'string' || !flow.trim())) {
+      fail(`Konfigurasi runtime untuk ${id} harus berupa array nama alur yang valid.`);
+    }
+    if (entry.gerbang_manusia !== undefined && typeof entry.gerbang_manusia !== 'boolean') {
+      fail(`Konfigurasi gerbang_manusia untuk ${id} harus boolean.`);
+    }
+    config[id] = {
+      staticChecks: entry.statis,
+      runtimeFlows: runtime.map(flow => flow.trim().toLowerCase()),
+      gerbangManusia: entry.gerbang_manusia === true,
+      catatanGerbang: typeof entry.catatan_gerbang === 'string' ? entry.catatan_gerbang : '',
+    };
   }
   return config;
 }
@@ -269,6 +297,77 @@ function runCheck(check, cache) {
   };
 }
 
+function evidenceStatus(checks) {
+  if (!checks.length) return 'tidak-ada';
+  const found = checks.filter(check => check.found).length;
+  if (found === checks.length) return 'lengkap';
+  return found === 0 ? 'tidak-ada' : 'sebagian';
+}
+
+function loadRuntimeReport() {
+  const reportPath = process.env.PWA_E2E_REPORT ? resolve(ROOT, process.env.PWA_E2E_REPORT) : DEFAULT_RUNTIME_REPORT;
+  if (!existsSync(reportPath)) {
+    return { available: false, path: normalizePath(relative(ROOT, reportPath)), flows: new Map() };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(reportPath, 'utf8'));
+  } catch (error) {
+    fail(`Tidak bisa membaca laporan runtime ${reportPath}: ${error.message}`);
+  }
+  const flows = new Map();
+  function catat(flow, project, lulus) {
+    if (!flows.has(flow)) flows.set(flow, { total: 0, passed: 0, projects: new Set(), failed: [] });
+    const row = flows.get(flow);
+    row.total += 1;
+    if (lulus) {
+      row.passed += 1;
+      if (project) row.projects.add(project);
+    } else {
+      row.failed.push(project || '?');
+    }
+  }
+  function kunjungiSuite(suite) {
+    for (const spec of suite.specs ?? []) {
+      const title = String(spec.title ?? '');
+      const flowNames = [...title.matchAll(/\[([a-z0-9-]+)\]/gi)].map(match => match[1].toLowerCase());
+      if (!flowNames.length) continue;
+      for (const test of spec.tests ?? []) {
+        const project = String(test.projectName ?? '');
+        const results = Array.isArray(test.results) ? test.results : [];
+        const terakhir = results[results.length - 1];
+        const lulus = terakhir ? terakhir.status === 'passed' : false;
+        for (const flow of flowNames) catat(flow, project, lulus);
+      }
+    }
+    for (const child of suite.suites ?? []) kunjungiSuite(child);
+  }
+  for (const suite of parsed?.suites ?? []) kunjungiSuite(suite);
+  return { available: true, path: normalizePath(relative(ROOT, reportPath)), flows };
+}
+
+function runRuntimeCheck(flow, runtimeReport) {
+  const data = runtimeReport.flows.get(flow);
+  if (!data || data.total === 0) {
+    return {
+      flow,
+      found: false,
+      pattern: `runtime:${flow}`,
+      evidence: runtimeReport.available
+        ? `alur "${flow}" tidak ditemukan di ${runtimeReport.path}`
+        : `laporan Playwright belum ada: ${runtimeReport.path}`,
+    };
+  }
+  const lulus = data.passed === data.total;
+  const proyek = [...data.projects].sort().join(', ');
+  return {
+    flow,
+    found: lulus,
+    pattern: `runtime:${flow}`,
+    evidence: `${data.passed}/${data.total} lulus${proyek ? ` (${proyek})` : ''}${data.failed.length ? `; gagal: ${data.failed.join(', ')}` : ''}`,
+  };
+}
+
 function loadVerdicts(rows, options) {
   let verdicts = {};
   if (existsSync(VERDICTS_PATH)) {
@@ -304,8 +403,21 @@ function loadVerdicts(rows, options) {
   return verdicts;
 }
 
-function overallFor(auto, verdict, docDone, deferred) {
+function overallFor(auto, verdict, docDone, deferred, gerbangManusia = false) {
   const verdictValue = verdict?.verdict ?? 'belum-ditinjau';
+  const oleh = verdict?.oleh ?? '';
+  const manusiaTerverifikasi = !gerbangManusia || oleh === 'manusia';
+  if (gerbangManusia && !manusiaTerverifikasi) {
+    return {
+      key: 'manusia',
+      label: 'MENUNGGU VERDICT MANUSIA',
+      verdictValue,
+      warnings: [],
+      done: false,
+      deferred: false,
+      manusiaTerverifikasi: false,
+    };
+  }
   let key;
   let label;
   if (deferred || verdictValue === 'ditunda') {
@@ -313,7 +425,7 @@ function overallFor(auto, verdict, docDone, deferred) {
     if (verdictValue === 'lulus' && auto === 'lengkap') {
       warnings.push('Item ditunda tetapi verdict lulus dan bukti lengkap; tinjau ulang statusnya.');
     }
-    return { key: 'ditunda', label: 'DITUNDA', verdictValue, warnings, done: false, deferred: true };
+    return { key: 'ditunda', label: 'DITUNDA', verdictValue, warnings, done: false, deferred: true, manusiaTerverifikasi };
   }
   if (verdictValue === 'lulus' && auto === 'lengkap') {
     key = 'selesai';
@@ -338,14 +450,14 @@ function overallFor(auto, verdict, docDone, deferred) {
     label = 'BELUM';
   }
   const warnings = [];
-  const fullyPassed = verdictValue === 'lulus' && auto === 'lengkap';
+  const fullyPassed = verdictValue === 'lulus' && auto === 'lengkap' && manusiaTerverifikasi;
   if (docDone && !fullyPassed) {
-    warnings.push('Sudah dicentang [x] di dokumen, tetapi belum lulus bukti otomatis + verdict agen.');
+    warnings.push('Sudah dicentang [x] di dokumen, tetapi belum lulus bukti otomatis + verdict.');
   }
   if (!docDone && fullyPassed) {
-    warnings.push('Sudah lulus bukti otomatis + verdict agen, tetapi belum dicentang [x] di dokumen.');
+    warnings.push('Sudah lulus bukti otomatis + verdict, tetapi belum dicentang [x] di dokumen.');
   }
-  return { key, label, verdictValue, warnings, done: docDone && fullyPassed };
+  return { key, label, verdictValue, warnings, done: docDone && fullyPassed, manusiaTerverifikasi };
 }
 
 function filterRows(rows, options) {
@@ -366,15 +478,39 @@ function filterRows(rows, options) {
   return selected;
 }
 
-function audit(rows, config, verdicts) {
+function audit(rows, config, verdicts, runtimeReport) {
   const cache = createFileCache();
   return rows.map(row => {
-    const checks = config[row.id].map(check => runCheck(check, cache));
-    const foundCount = checks.filter(check => check.found).length;
-    const auto = foundCount === checks.length ? 'lengkap' : foundCount === 0 ? 'tidak-ada' : 'sebagian';
+    const konfigurasi = config[row.id];
+    const staticChecks = konfigurasi.staticChecks.map(check => runCheck(check, cache));
+    const runtimeChecks = konfigurasi.runtimeFlows.map(flow => runRuntimeCheck(flow, runtimeReport));
+    const staticStatus = evidenceStatus(staticChecks);
+    const runtimeStatus = evidenceStatus(runtimeChecks);
+    let auto = staticStatus;
+    if (staticStatus === 'lengkap' && runtimeChecks.length > 0 && runtimeStatus !== 'lengkap') {
+      auto = runtimeStatus;
+    }
+    const foundCount = staticChecks.filter(check => check.found).length;
+    const runtimePassed = runtimeChecks.filter(check => check.found).length;
     const verdict = verdicts[row.id] ?? { verdict: 'belum-ditinjau', catatan: '', ditinjau: '', oleh: '' };
-    const overall = overallFor(auto, verdict, row.done, row.deferred);
-    return { ...row, checks, foundCount, auto, verdict, overall };
+    const overall = overallFor(auto, verdict, row.done, row.deferred, konfigurasi.gerbangManusia);
+    return {
+      ...row,
+      checks: staticChecks,
+      staticChecks,
+      runtimeChecks,
+      staticStatus,
+      runtimeStatus,
+      foundCount,
+      checkCount: staticChecks.length,
+      runtimePassed,
+      runtimeTotal: runtimeChecks.length,
+      gerbangManusia: konfigurasi.gerbangManusia,
+      catatanGerbang: konfigurasi.catatanGerbang,
+      auto,
+      verdict,
+      overall,
+    };
   });
 }
 
@@ -382,6 +518,8 @@ function summarize(results) {
   const summary = {
     total: results.length,
     selesai: 0,
+    menungguManusia: 0,
+    gerbangManusia: 0,
     lulusBelumCentang: 0,
     menungguTinjauan: 0,
     sebagian: 0,
@@ -392,7 +530,9 @@ function summarize(results) {
     centangTidakSinkron: 0,
   };
   for (const result of results) {
+    if (result.gerbangManusia) summary.gerbangManusia += 1;
     if (result.overall.done) summary.selesai += 1;
+    else if (result.overall.key === 'manusia') summary.menungguManusia += 1;
     else if (result.overall.key === 'ditunda') summary.ditunda += 1;
     else if (result.overall.key === 'selesai') summary.lulusBelumCentang += 1;
     else if (result.overall.key === 'tinjau') summary.menungguTinjauan += 1;
@@ -435,9 +575,19 @@ function docMark(result) {
 }
 
 function resultTable(results) {
-  const lines = ['| ID | Item | Dokumen | Bukti otomatis | Verdict agen | Status |', '|---|---|---|---|---|---|'];
+  const lines = [
+    '| ID | Item | Dokumen | Bukti statis | Bukti runtime | Gerbang manusia | Verdict | Status |',
+    '|---|---|---|---|---|---|---|---|',
+  ];
   for (const result of results) {
-    lines.push(`| ${result.id} | ${escapeCell(result.title)} | ${docMark(result)} | ${result.auto} (${result.foundCount}/${result.checks.length}) | ${result.verdict.verdict} | ${result.overall.label} |`);
+    const runtime = result.runtimeTotal > 0
+      ? `${result.runtimeStatus} (${result.runtimePassed}/${result.runtimeTotal})`
+      : '-';
+    const gerbang = result.gerbangManusia
+      ? (result.verdict.oleh === 'manusia' ? 'ya (manusia)' : 'ya (menunggu)')
+      : '-';
+    const verdict = `${result.verdict.verdict}${result.verdict.oleh ? ` · ${result.verdict.oleh}` : ''}`;
+    lines.push(`| ${result.id} | ${escapeCell(result.title)} | ${docMark(result)} | ${result.staticStatus} (${result.foundCount}/${result.checkCount}) | ${runtime} | ${gerbang} | ${verdict} | ${result.overall.label} |`);
   }
   return lines.join('\n');
 }
@@ -447,13 +597,22 @@ function detailBlock(result) {
   lines.push(`### ${result.id} — ${result.title}`);
   lines.push(`- Kriteria: ${result.criteria}`);
   lines.push(`- Dokumen: ${docMark(result)}${result.line ? ` (baris ${result.line})` : ''}`);
-  lines.push(`- Bukti otomatis: ${result.auto} (${result.foundCount}/${result.checks.length})`);
-  lines.push(`- Verdict agen: ${result.verdict.verdict}${result.verdict.oleh ? ` oleh ${result.verdict.oleh}` : ''}${result.verdict.ditinjau ? ` (${result.verdict.ditinjau})` : ''}`);
+  lines.push(`- Bukti statis: ${result.staticStatus} (${result.foundCount}/${result.checkCount})`);
+  lines.push(result.runtimeTotal > 0
+    ? `- Bukti runtime: ${result.runtimeStatus} (${result.runtimePassed}/${result.runtimeTotal})`
+    : '- Bukti runtime: -');
+  if (result.gerbangManusia) {
+    lines.push(`- Gerbang manusia: ya${result.catatanGerbang ? ` — ${result.catatanGerbang}` : ''}`);
+  }
+  lines.push(`- Verdict: ${result.verdict.verdict}${result.verdict.oleh ? ` oleh ${result.verdict.oleh}` : ''}${result.verdict.ditinjau ? ` (${result.verdict.ditinjau})` : ''}`);
   if (result.verdict.catatan) lines.push(`- Catatan agen: ${result.verdict.catatan}`);
   lines.push(`- Status akhir: ${result.overall.label}`);
   for (const warning of result.overall.warnings) lines.push(`- Peringatan: ${warning}`);
-  for (const check of result.checks) {
-    lines.push(`  - ${check.found ? 'FOUND' : 'MISSING'} ${check.pattern} → ${check.evidence}`);
+  for (const check of result.staticChecks) {
+    lines.push(`  - ${check.found ? 'FOUND' : 'MISSING'} statis ${check.pattern} → ${check.evidence}`);
+  }
+  for (const check of result.runtimeChecks) {
+    lines.push(`  - ${check.found ? 'LULUS' : 'BELUM'} runtime:${check.flow} → ${check.evidence}`);
   }
   return lines.join('\n');
 }
@@ -471,7 +630,8 @@ function markdownReport(results, summary, options, fullDetails, includeDetails =
   lines.push('## Ringkasan');
   lines.push('');
   lines.push(`- Total item: ${summary.total}`);
-  lines.push(`- Selesai penuh (centang + bukti lengkap + verdict lulus): ${summary.selesai}`);
+  lines.push(`- Selesai penuh (centang + bukti statis/runtime lengkap + verdict lulus): ${summary.selesai}`);
+  lines.push(`- Menunggu verdict manusia (gerbang manusia): ${summary.menungguManusia} dari ${summary.gerbangManusia} item gerbang manusia`);
   lines.push(`- Ditunda (tidak memblokir gerbang): ${summary.ditunda}`);
   lines.push(`- Lulus audit tetapi belum dicentang di dokumen: ${summary.lulusBelumCentang}`);
   lines.push(`- Menunggu tinjauan agen (bukti lengkap): ${summary.menungguTinjauan}`);
@@ -529,8 +689,9 @@ function main() {
   const config = parseConfig(markdown);
   validateConfig(rows, config);
   const verdicts = loadVerdicts(rows, options);
+  const runtimeReport = loadRuntimeReport();
   const selectedRows = filterRows(rows, options);
-  const results = audit(selectedRows, config, verdicts);
+  const results = audit(selectedRows, config, verdicts, runtimeReport);
   const summary = summarize(results);
 
   const reportPath = options.out ? resolve(ROOT, options.out) : REPORT_PATH;
@@ -554,9 +715,17 @@ function main() {
         docChecked: result.done,
         docLine: result.line,
         evidenceStatus: result.auto,
+        staticStatus: result.staticStatus,
+        runtimeStatus: result.runtimeStatus,
         foundCount: result.foundCount,
-        checkCount: result.checks.length,
-        checks: result.checks,
+        checkCount: result.checkCount,
+        runtimePassed: result.runtimePassed,
+        runtimeTotal: result.runtimeTotal,
+        gerbangManusia: result.gerbangManusia,
+        catatanGerbang: result.catatanGerbang,
+        checks: result.staticChecks,
+        staticChecks: result.staticChecks,
+        runtimeChecks: result.runtimeChecks,
         verdict: result.verdict,
         overall: result.overall,
       })),
@@ -569,9 +738,18 @@ function main() {
     }
   }
 
-  const failed = results.filter(result => !result.overall.done && result.overall.key !== 'ditunda');
-  if (options.strict && failed.length) {
-    process.stderr.write(`GERBANG GAGAL: ${failed.length} dari ${results.length} item belum selesai penuh: ${failed.map(item => item.id).join(', ')}\n`);
+  const humanPending = results.filter(result => result.gerbangManusia && result.verdict.oleh !== 'manusia');
+  const failed = results.filter(result => !result.overall.done && result.overall.key !== 'ditunda'
+    && !(result.gerbangManusia && result.verdict.oleh !== 'manusia'));
+  if (options.strict && (failed.length || humanPending.length)) {
+    const parts = [];
+    if (failed.length) {
+      parts.push(`${failed.length} dari ${results.length} item belum selesai penuh: ${failed.map(item => item.id).join(', ')}`);
+    }
+    if (humanPending.length) {
+      parts.push(`${humanPending.length} item gerbang manusia menunggu verdict oleh "manusia": ${humanPending.map(item => item.id).join(', ')}`);
+    }
+    process.stderr.write(`GERBANG GAGAL: ${parts.join('; ')}\n`);
     return 1;
   }
   return 0;

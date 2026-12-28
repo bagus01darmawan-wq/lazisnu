@@ -1723,7 +1723,7 @@ Format `docs/audit/mobile-pwa-audit-verdicts.json`:
 
 ### 27.10 Konfigurasi Cek Otomatis Auditor
 
-Blok di bawah dibaca oleh `scripts/audit-mobile-pwa.mjs`. Jangan ubah formatnya; tambahkan item baru di tabel dan di blok ini dengan ID yang sama. Setiap cek berisi `file` (path relatif atau pola `*`) dan `match` (regex, case-insensitive). Semua cek harus ditemukan agar bukti otomatis berstatus `lengkap`.
+Blok di bawah dibaca oleh `scripts/audit-mobile-pwa.mjs`. Jangan ubah formatnya; tambahkan item baru di tabel dan di blok ini dengan ID yang sama. Setiap item dapat berupa array cek statis (`file` path relatif atau pola `*`, `match` regex case-insensitive) atau objek `{ "statis": [...], "runtime": ["nama-alur"], "gerbang_manusia": true, "catatan_gerbang": "..." }`. Bukti `statis` dicocokkan dari pola teks; bukti `runtime` dibaca dari laporan JSON Playwright di `apps/pwa/test-results/playwright-report.json` berdasarkan tag `[nama-alur]` pada judul tes. Item bertanda `gerbang_manusia` wajib punya verdict `oleh: "manusia"` karena hanya dapat dibuktikan di perangkat nyata (push, Layar Utama, mode standalone, pilot).
 
 <!-- MOBILE-PWA-CHECKLIST-CONFIG
 {
@@ -1763,43 +1763,63 @@ Blok di bawah dibaca oleh `scripts/audit-mobile-pwa.mjs`. Jangan ubah formatnya;
     { "file": "apps/pwa/src/navigation.ts", "match": "laporan" },
     { "file": "apps/pwa/src/main.tsx", "match": "TAB_ICONS|iconPaths|ICONS" }
   ],
-  "F1-03": [
-    { "file": "apps/pwa/src/main.tsx", "match": "visibilitychange" },
-    { "file": "apps/pwa/src/main.tsx", "match": "addEventListener\\('online'" }
-  ],
-  "F1-04": [
-    { "file": "apps/pwa/src/service-worker.js", "match": "addEventListener\\('push'" },
-    { "file": "apps/pwa/src/service-worker.js", "match": "addEventListener\\('notificationclick'" },
-    { "file": "apps/pwa/src/push.ts", "match": "applicationServerKey|pushManager" },
-    { "file": "apps/pwa/src/account-profile.tsx", "match": "Notifikasi Perangkat" },
-    { "file": "apps/pwa/src/main.tsx", "match": "releasePushSubscription|NOTIFICATION_OPEN" },
-    { "file": "apps/backend/src/routes/mobile/roles.ts", "match": "web-push/subscriptions" }
-  ],
+  "F1-03": {
+    "statis": [
+      { "file": "apps/pwa/src/main.tsx", "match": "visibilitychange" },
+      { "file": "apps/pwa/src/main.tsx", "match": "addEventListener\\('online'" }
+    ],
+    "runtime": ["antrean-offline-online"]
+  },
+  "F1-04": {
+    "gerbang_manusia": true,
+    "catatan_gerbang": "Push nyata, Layar Utama, mode standalone, dan pilot hanya dapat dibuktikan di iPhone fisik.",
+    "statis": [
+      { "file": "apps/pwa/src/service-worker.js", "match": "addEventListener\\('push'" },
+      { "file": "apps/pwa/src/service-worker.js", "match": "addEventListener\\('notificationclick'" },
+      { "file": "apps/pwa/src/push.ts", "match": "applicationServerKey|pushManager" },
+      { "file": "apps/pwa/src/account-profile.tsx", "match": "Notifikasi Perangkat" },
+      { "file": "apps/pwa/src/main.tsx", "match": "releasePushSubscription|NOTIFICATION_OPEN" },
+      { "file": "apps/backend/src/routes/mobile/roles.ts", "match": "web-push/subscriptions" }
+    ],
+    "runtime": []
+  },
   "F1-05": [
     { "file": "apps/pwa/src/main.tsx", "match": "UpdateNotice" },
     { "file": "apps/pwa/src/pwa-controls.tsx", "match": "hasPendingWrites" }
   ],
-  "F2-01": [
-    { "file": "apps/pwa/src/auth.tsx", "match": "Lembaga Amil Zakat|Infak dan Sedekah" },
-    { "file": "apps/pwa/src/styles.css", "match": "login-hero" }
-  ],
-  "F2-02": [
-    { "file": "apps/pwa/src/auth.tsx", "match": "mode-switch" },
-    { "file": "apps/pwa/src/auth.tsx", "match": "showPassword|eye-off|toggle.*sandi" },
-    { "file": "apps/pwa/src/auth.tsx", "match": "role=\"alert\"" }
-  ],
+  "F2-01": {
+    "statis": [
+      { "file": "apps/pwa/src/auth.tsx", "match": "Lembaga Amil Zakat|Infak dan Sedekah" },
+      { "file": "apps/pwa/src/styles.css", "match": "login-hero" }
+    ],
+    "runtime": ["login-sukses"]
+  },
+  "F2-02": {
+    "statis": [
+      { "file": "apps/pwa/src/auth.tsx", "match": "mode-switch" },
+      { "file": "apps/pwa/src/auth.tsx", "match": "showPassword|eye-off|toggle.*sandi" },
+      { "file": "apps/pwa/src/auth.tsx", "match": "role=\"alert\"" }
+    ],
+    "runtime": ["login-sukses", "login-gagal"]
+  },
   "F2-03": [
     { "file": "apps/pwa/src/auth.tsx", "match": "otp-cell|otp-box|otp-row|digits.map" },
     { "file": "apps/pwa/src/auth.tsx", "match": "onPaste" },
     { "file": "apps/pwa/src/auth.tsx", "match": "countdown" }
   ],
-  "F2-04": [
-    { "file": "apps/pwa/src/auth.tsx", "match": "Versi|APP_VERSION" }
-  ],
-  "F3-01": [
-    { "file": "apps/pwa/src/dashboard.tsx", "match": "Assalamu|assalamu" },
-    { "file": "apps/pwa/src/styles.css", "match": "dashboard-hero|hero-gradient" }
-  ],
+  "F2-04": {
+    "statis": [
+      { "file": "apps/pwa/src/auth.tsx", "match": "Versi|APP_VERSION" }
+    ],
+    "runtime": ["login-sukses"]
+  },
+  "F3-01": {
+    "statis": [
+      { "file": "apps/pwa/src/dashboard.tsx", "match": "Assalamu|assalamu" },
+      { "file": "apps/pwa/src/styles.css", "match": "dashboard-hero|hero-gradient" }
+    ],
+    "runtime": ["login-sukses"]
+  },
   "F3-02": [
     { "file": "apps/pwa/src/dashboard.tsx", "match": "PeriodReminders" },
     { "file": "apps/pwa/src/styles.css", "match": "period-banner" },
@@ -1822,17 +1842,23 @@ Blok di bawah dibaca oleh `scripts/audit-mobile-pwa.mjs`. Jangan ubah formatnya;
     { "file": "apps/pwa/src/dashboard.tsx", "match": "dashboard-links" },
     { "file": "apps/pwa/src/styles.css", "match": "rekap-row|dashboard-row|dashboard-link-card" }
   ],
-  "F3-07": [
-    { "file": "apps/pwa/src/main.tsx", "match": "task-list-controls" },
-    { "file": "apps/pwa/src/styles.css", "match": "tasks-hero|task-header-gradient" },
-    { "file": "apps/pwa/src/main.tsx", "match": "totalSync|sync-badge|syncBadge" }
-  ],
-  "F3-08": [
-    { "file": "apps/pwa/src/main.tsx", "match": "task-item" },
-    { "file": "apps/pwa/src/main.tsx", "match": "Penjemputan terakhir|last_collection|lastCollection" },
-    { "file": "apps/pwa/src/main.tsx", "match": "period-chip|periodChip" },
-    { "file": "apps/pwa/src/main.tsx", "match": "Terlewat|uncollectedBadge" }
-  ],
+  "F3-07": {
+    "statis": [
+      { "file": "apps/pwa/src/main.tsx", "match": "task-list-controls" },
+      { "file": "apps/pwa/src/styles.css", "match": "tasks-hero|task-header-gradient" },
+      { "file": "apps/pwa/src/main.tsx", "match": "totalSync|sync-badge|syncBadge" }
+    ],
+    "runtime": ["daftar-tugas"]
+  },
+  "F3-08": {
+    "statis": [
+      { "file": "apps/pwa/src/main.tsx", "match": "task-item" },
+      { "file": "apps/pwa/src/main.tsx", "match": "Penjemputan terakhir|last_collection|lastCollection" },
+      { "file": "apps/pwa/src/main.tsx", "match": "period-chip|periodChip" },
+      { "file": "apps/pwa/src/main.tsx", "match": "Terlewat|uncollectedBadge" }
+    ],
+    "runtime": ["daftar-tugas"]
+  },
   "F3-09": [
     { "file": "apps/pwa/src/main.tsx", "match": "Semua tugas selesai" },
     { "file": "apps/pwa/src/main.tsx", "match": "IntersectionObserver|onEndReached|Muat tugas" },
@@ -1842,12 +1868,15 @@ Blok di bawah dibaca oleh `scripts/audit-mobile-pwa.mjs`. Jangan ubah formatnya;
     { "file": "apps/pwa/src/*.tsx", "match": "export function KalengInfoCard" },
     { "file": "apps/pwa/src/field-information.tsx", "match": "Penjemputan terakhir" }
   ],
-  "F3-11": [
-    { "file": "apps/pwa/src/field-tasks.tsx", "match": "TaskInformation" },
-    { "file": "apps/pwa/src/field-tasks.tsx", "match": "Kunjungan kaleng" },
-    { "file": "apps/pwa/src/field-tasks.tsx", "match": "SkipReasonSheet|bottom-sheet" },
-    { "file": "apps/pwa/src/field-tasks.tsx", "match": "Tidak Dikunjungi" }
-  ],
+  "F3-11": {
+    "statis": [
+      { "file": "apps/pwa/src/field-tasks.tsx", "match": "TaskInformation" },
+      { "file": "apps/pwa/src/field-tasks.tsx", "match": "Kunjungan kaleng" },
+      { "file": "apps/pwa/src/field-tasks.tsx", "match": "SkipReasonSheet|bottom-sheet" },
+      { "file": "apps/pwa/src/field-tasks.tsx", "match": "Tidak Dikunjungi" }
+    ],
+    "runtime": ["detail-tugas"]
+  },
   "F3-12": [
     { "file": "apps/pwa/src/scanner.tsx", "match": "camera-frame" },
     { "file": "apps/pwa/src/scanner.tsx", "match": "corner|bracket" },
@@ -2047,10 +2076,13 @@ Blok di bawah dibaca oleh `scripts/audit-mobile-pwa.mjs`. Jangan ubah formatnya;
     { "file": "apps/pwa/src/sync-recovery.tsx", "match": "SyncRecovery" },
     { "file": "apps/pwa/src/*.tsx", "match": "SyncStatusModal|SyncIssuesSheet" }
   ],
-  "F6-10": [
-    { "file": "apps/pwa/src/main.tsx", "match": "SyncBanner" },
-    { "file": "apps/pwa/src/*.tsx", "match": "SyncBanner|sync-banner" }
-  ],
+  "F6-10": {
+    "statis": [
+      { "file": "apps/pwa/src/main.tsx", "match": "SyncBanner" },
+      { "file": "apps/pwa/src/*.tsx", "match": "SyncBanner|sync-banner" }
+    ],
+    "runtime": ["antrean-offline-online"]
+  },
   "F6-11": [
     { "file": "apps/pwa/src/field-tasks.tsx", "match": "SkipReasonSheet" },
     { "file": "apps/pwa/src/*.tsx", "match": "SkipReasonSheet" }
@@ -2065,15 +2097,18 @@ Blok di bawah dibaca oleh `scripts/audit-mobile-pwa.mjs`. Jangan ubah formatnya;
     { "file": "apps/pwa/src/signature.tsx", "match": "signature-pad" },
     { "file": "apps/pwa/src/signature.tsx", "match": "maxPngBytes" }
   ],
-  "F6-14": [
-    { "file": "apps/mobile/src/components/ScreenBoundary.tsx", "match": "Halaman ini gagal dimuat" },
-    { "file": "apps/mobile/src/components/ScreenBoundary.tsx", "match": "Coba lagi" },
-    { "file": "apps/mobile/src/navigation/AppNavigator.tsx", "match": "withScreenBoundary" },
-    { "file": "apps/mobile/App.tsx", "match": "ScreenBoundary" },
-    { "file": "apps/pwa/src/page-boundary.tsx", "match": "Halaman ini gagal dimuat" },
-    { "file": "apps/pwa/src/page-boundary.tsx", "match": "Muat ulang" },
-    { "file": "apps/pwa/src/main.tsx", "match": "PageBoundary" }
-  ]
+  "F6-14": {
+    "statis": [
+      { "file": "apps/mobile/src/components/ScreenBoundary.tsx", "match": "Halaman ini gagal dimuat" },
+      { "file": "apps/mobile/src/components/ScreenBoundary.tsx", "match": "Coba lagi" },
+      { "file": "apps/mobile/src/navigation/AppNavigator.tsx", "match": "withScreenBoundary" },
+      { "file": "apps/mobile/App.tsx", "match": "ScreenBoundary" },
+      { "file": "apps/pwa/src/page-boundary.tsx", "match": "Halaman ini gagal dimuat" },
+      { "file": "apps/pwa/src/page-boundary.tsx", "match": "Muat ulang" },
+      { "file": "apps/pwa/src/main.tsx", "match": "PageBoundary" }
+    ],
+    "runtime": ["error-render"]
+  }
 }
 MOBILE-PWA-CHECKLIST-CONFIG -->
 

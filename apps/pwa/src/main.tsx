@@ -1084,7 +1084,7 @@ function App() {
       setNotice(reason ?? '');
       void finishLogout().catch(() => {});
     }
-  }, [session]);
+  }, [session?.user.id]);
 
   useEffect(() => {
     if (!session?.user.id) return;
