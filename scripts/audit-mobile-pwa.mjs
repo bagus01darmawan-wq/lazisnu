@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -370,9 +370,15 @@ function runRuntimeCheck(flow, runtimeReport) {
 
 function loadVerdicts(rows, options) {
   let verdicts = {};
-  if (existsSync(VERDICTS_PATH)) {
+  let raw = null;
+  try {
+    raw = readFileSync(VERDICTS_PATH, 'utf8');
+  } catch (error) {
+    if (error?.code !== 'ENOENT') fail(`Tidak bisa membaca ${VERDICTS_PATH}: ${error.message}`);
+  }
+  if (raw !== null) {
     try {
-      const parsed = JSON.parse(readFileSync(VERDICTS_PATH, 'utf8'));
+      const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         fail('Berkas verdict harus berupa objek ID → penilaian.');
       }
@@ -396,7 +402,14 @@ function loadVerdicts(rows, options) {
       }
     }
     mkdirSync(dirname(VERDICTS_PATH), { recursive: true });
-    writeFileSync(VERDICTS_PATH, JSON.stringify(verdicts, null, 2) + '\n', 'utf8');
+    const tempPath = `${VERDICTS_PATH}.${process.pid}.tmp`;
+    try {
+      writeFileSync(tempPath, JSON.stringify(verdicts, null, 2) + '\n', 'utf8');
+      renameSync(tempPath, VERDICTS_PATH);
+    } catch (error) {
+      try { unlinkSync(tempPath); } catch { /* bersihkan berkas sementara */ }
+      fail(`Tidak bisa menulis ${VERDICTS_PATH}: ${error.message}`);
+    }
     if (changed) process.stdout.write(`Kerangka verdict ditulis: ${normalizePath(relative(ROOT, VERDICTS_PATH))}\n`);
     else process.stdout.write(`Berkas verdict sudah lengkap: ${normalizePath(relative(ROOT, VERDICTS_PATH))}\n`);
   }

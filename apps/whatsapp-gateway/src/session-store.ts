@@ -278,10 +278,15 @@ export async function openSessionStore(directory: string, encryptionKey: Buffer)
   // The authenticated key check also contains mappings, atomically rewritten.
   // Existing v1 checks are read as empty mappings and upgraded on first update.
   try {
-    let handle;
-    try { handle = await open(checkPath, constants.O_RDONLY | constants.O_NOFOLLOW); }
-    catch (error) {
+    let hasKeyCheck = true;
+    try {
+      const handle = await open(checkPath, constants.O_RDONLY | constants.O_NOFOLLOW);
+      await handle.close();
+    } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      hasKeyCheck = false;
+    }
+    if (!hasKeyCheck) {
       if ((await readdir(root)).some((name) => name.endsWith('.session'))) throw new Error('Missing key check');
       const iv = randomBytes(12);
       const cipher = createCipheriv('aes-256-gcm', key, iv);
@@ -291,9 +296,7 @@ export async function openSessionStore(directory: string, encryptionKey: Buffer)
       const writer = await open(checkPath, 'wx', 0o600);
       try { await writer.writeFile(check); await writer.sync(); } finally { await writer.close(); }
       await syncDirectory();
-      handle = await open(checkPath, constants.O_RDONLY | constants.O_NOFOLLOW);
     }
-    await handle.close();
     await readMappingState();
   } catch (error) {
     key.fill(0);

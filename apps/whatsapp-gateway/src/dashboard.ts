@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import Fastify from 'fastify';
+import rateLimit from '@fastify/rate-limit';
 import type { openDashboardAccounts, PublicAccount } from './dashboard-accounts.js';
 import type { openSessionStore } from './session-store.js';
 import type { createConnectionManager } from './connection-manager.js';
@@ -28,6 +29,11 @@ export function createDashboard(accounts: Accounts, store: Store, directory: Bra
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid dashboard port');
   const app = Fastify({ logger: false, bodyLimit: 4096 });
   const expectedHost = `127.0.0.1:${port}`; const expectedOrigin = `http://${expectedHost}`;
+  const authRateLimit = { max: 20, timeWindow: '1 minute' };
+  app.register(rateLimit, {
+    global: false,
+    errorResponseBuilder: (_request, context) => ({ statusCode: context.statusCode, error: 'rate_limited' }),
+  });
   const attempts: number[] = [];
   const pairWorkers = new Map<string, NodeJS.Timeout>();
   const activePairWorkers = new Map<string, Promise<void>>();
@@ -129,24 +135,39 @@ export function createDashboard(accounts: Accounts, store: Store, directory: Bra
   app.get('/', async (_request, reply) => reply.type('text/html; charset=utf-8').send(dashboardHtml));
   app.get('/dashboard.css', async (_request, reply) => reply.type('text/css; charset=utf-8').send(dashboardCss));
   app.get('/dashboard.js', async (_request, reply) => reply.type('application/javascript; charset=utf-8').send(dashboardJs));
-  app.post('/api/login', async (request, reply) => {
-    if (!exact(request.body, 'password,username')) return reply.code(400).send({ error: 'invalid_request' });
-    const { username, password } = request.body as { username: unknown; password: unknown };
-    if (typeof username !== 'string' || !USERNAME.test(username) || typeof password !== 'string' || Buffer.byteLength(password) > 128) return reply.code(401).send({ error: 'unauthorized' });
-    if (!reserveAttempt()) return reply.code(429).send({ error: 'rate_limited' });
-    let account: PublicAccount | undefined;
-    try { account = await accounts.authenticate(username, password); } finally { authenticating -= 1; }
-    if (!account) return reply.code(401).send({ error: 'unauthorized' });
-    const previous = cookie(request);
-    const token = randomBytes(32).toString('base64url');
-    try { await accounts.createBrowserSession(account, digest(token), randomBytes(32).toString('base64url'), Date.now() + ttlSeconds * 1000, previous ? digest(previous) : undefined); }
-    catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code === 'ACTOR_REVOKED') return reply.code(401).send({ error: 'unauthorized' });
-      if (code === 'SESSION_LIMIT') return reply.code(503).send({ error: 'unavailable' });
-      throw error;
-    }
-    return reply.header('set-cookie', `wa_dashboard=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${ttlSeconds}`).send({ ok: true });
+  app.register(async (auth) => {
+    auth.post('/api/login', { config: { rateLimit: authRateLimit } }, async (request, reply) => {
+      if (!exact(request.body, 'password,username')) return reply.code(400).send({ error: 'invalid_request' });
+      const { username, password } = request.body as { username: unknown; password: unknown };
+      if (typeof username !== 'string' || !USERNAME.test(username) || typeof password !== 'string' || Buffer.byteLength(password) > 128) return reply.code(401).send({ error: 'unauthorized' });
+      if (!reserveAttempt()) return reply.code(429).send({ error: 'rate_limited' });
+      let account: PublicAccount | undefined;
+      try { account = await accounts.authenticate(username, password); } finally { authenticating -= 1; }
+      if (!account) return reply.code(401).send({ error: 'unauthorized' });
+      const previous = cookie(request);
+      const token = randomBytes(32).toString('base64url');
+      try { await accounts.createBrowserSession(account, digest(token), randomBytes(32).toString('base64url'), Date.now() + ttlSeconds * 1000, previous ? digest(previous) : undefined); }
+      catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === 'ACTOR_REVOKED') return reply.code(401).send({ error: 'unauthorized' });
+        if (code === 'SESSION_LIMIT') return reply.code(503).send({ error: 'unavailable' });
+        throw error;
+      }
+      return reply.header('set-cookie', `wa_dashboard=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${ttlSeconds}`).send({ ok: true });
+    });
+    auth.post('/api/password', { config: { rateLimit: authRateLimit } }, async (request, reply) => {
+      const account = await requireActor(request, reply, false, true); if (!account) return;
+      if (!exact(request.body, 'current,next')) return reply.code(400).send({ error: 'invalid_request' });
+      const { current, next } = request.body as { current: unknown; next: unknown };
+      if (typeof current !== 'string' || Buffer.byteLength(current) > 128 || !passwordValid(next) || current === next) return reply.code(400).send({ error: 'invalid_request' });
+      if (!reserveAttempt()) return reply.code(429).send({ error: 'rate_limited' });
+      let verified: PublicAccount | undefined;
+      try { verified = await accounts.authenticate(account.username, current); } finally { authenticating -= 1; }
+      if (!verified || verified.id !== account.id || verified.version !== account.version) return reply.code(401).send({ error: 'unauthorized' });
+      await accounts.changePassword(account.id, account.version, next, false);
+      const token = cookie(request); if (token) await accounts.removeBrowserSession(digest(token));
+      return reply.header('set-cookie', 'wa_dashboard=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0').send({ ok: true });
+    });
   });
   app.get('/api/me', async (request, reply) => {
     const current = await actor(request); if (!current) return reply.code(401).send({ error: 'session_expired' });
@@ -157,19 +178,6 @@ export function createDashboard(accounts: Accounts, store: Store, directory: Bra
     const token = cookie(request); if (token) await accounts.removeBrowserSession(digest(token));
     // Audit failure must not undo revocation.
     try { await accounts.recordAccess(account, 'logout'); } catch { /* Logout still revokes the session. */ }
-    return reply.header('set-cookie', 'wa_dashboard=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0').send({ ok: true });
-  });
-  app.post('/api/password', async (request, reply) => {
-    const account = await requireActor(request, reply, false, true); if (!account) return;
-    if (!exact(request.body, 'current,next')) return reply.code(400).send({ error: 'invalid_request' });
-    const { current, next } = request.body as { current: unknown; next: unknown };
-    if (typeof current !== 'string' || Buffer.byteLength(current) > 128 || !passwordValid(next) || current === next) return reply.code(400).send({ error: 'invalid_request' });
-    if (!reserveAttempt()) return reply.code(429).send({ error: 'rate_limited' });
-    let verified: PublicAccount | undefined;
-    try { verified = await accounts.authenticate(account.username, current); } finally { authenticating -= 1; }
-    if (!verified || verified.id !== account.id || verified.version !== account.version) return reply.code(401).send({ error: 'unauthorized' });
-    await accounts.changePassword(account.id, account.version, next, false);
-    const token = cookie(request); if (token) await accounts.removeBrowserSession(digest(token));
     return reply.header('set-cookie', 'wa_dashboard=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0').send({ ok: true });
   });
   app.get('/api/branches', async (request, reply) => {
@@ -530,7 +538,10 @@ export function createDashboard(accounts: Accounts, store: Store, directory: Bra
     try { await accounts.resetPassword(account, request.params.id, (request.body as { password: string }).password); return { ok: true }; }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ACCOUNT_NOT_FOUND') return reply.code(404).send({ error: 'account_not_found' }); throw error; }
   });
-  app.setErrorHandler((_error, _request, reply) => { void reply.code(500).send({ error: 'unavailable' }); });
+  app.setErrorHandler((error, _request, reply) => {
+    if ((error as { statusCode?: unknown }).statusCode === 429) { void reply.code(429).send({ error: 'rate_limited' }); return; }
+    void reply.code(500).send({ error: 'unavailable' });
+  });
   app.addHook('onClose', async () => { closing = true; for (const timer of pairWorkers.values()) clearTimeout(timer); pairWorkers.clear(); await Promise.allSettled([...activePairWorkers.values()]); await accounts.close(); });
   return app;
 }
