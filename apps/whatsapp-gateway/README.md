@@ -51,6 +51,11 @@ npm test
 
 Build memverifikasi atau menerapkan patch Baileys yang dipatok. Tes otomatis memakai penyimpanan dummy dan adapter deterministik; hasilnya bukan bukti koneksi WhatsApp nyata.
 
+Endpoint dashboard `POST /api/login` dan `POST /api/password` masing-masing
+dibatasi 20 permintaan per menit per IP melalui `@fastify/rate-limit`, di samping
+batas dua autentikasi bersamaan. Permintaan berlebih dibalas
+`429 { "error": "rate_limited" }` dengan header `Retry-After` dan `X-RateLimit-*`.
+
 ## Konfigurasi layanan
 
 Gateway membutuhkan `WA_SESSION_DIR`, `WA_SESSION_KEY`, dan token admin

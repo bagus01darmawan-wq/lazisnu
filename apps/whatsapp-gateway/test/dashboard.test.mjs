@@ -496,3 +496,21 @@ test('admin dinonaktifkan tidak dapat menyelesaikan mutasi menggunakan snapshot 
   await assert.rejects(accounts.create(first, { username: 'revoked', password: initPass, role: 'admin', branchId: null }), { code: 'ACTOR_REVOKED' });
   assert.equal((await call(app, 'GET', '/api/me', adminSession)).statusCode, 401);
 });
+
+test('login dan ganti kata sandi dibatasi 20 permintaan per menit per route', async (t) => {
+  const { app } = await fixture(t);
+  for (let index = 0; index < 20; index += 1) {
+    assert.equal((await call(app, 'POST', '/api/login', { body: {} })).statusCode, 400);
+  }
+  const limitedLogin = await call(app, 'POST', '/api/login', { body: {} });
+  assert.equal(limitedLogin.statusCode, 429);
+  assert.deepEqual(limitedLogin.json(), { error: 'rate_limited' });
+  assert.equal(limitedLogin.headers['x-ratelimit-limit'], '20');
+  assert.ok(limitedLogin.headers['retry-after']);
+  for (let index = 0; index < 20; index += 1) {
+    assert.equal((await call(app, 'POST', '/api/password', { body: {} })).statusCode, 401);
+  }
+  const limitedPassword = await call(app, 'POST', '/api/password', { body: {} });
+  assert.equal(limitedPassword.statusCode, 429);
+  assert.deepEqual(limitedPassword.json(), { error: 'rate_limited' });
+});
