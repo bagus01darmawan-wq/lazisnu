@@ -10,7 +10,7 @@ trigger: manual
 ## Target Pengguna & Platform
 
 ```
-Pengguna  : Admin Kecamatan, Admin Ranting, Bendahara
+Pengguna  : Admin Kecamatan, Admin Ranting (petugas & staf diarahkan ke /dashboard/aplikasi)
 Platform  : Browser desktop (utama) + browser HP (responsive)
 Framework : Next.js 16 App Router + React 19 + TypeScript + Tailwind CSS 4
 
@@ -37,64 +37,43 @@ Pola baku + larangan lengkap: `.agents/rules/12-standar-ui-web.md` §14.
 
 ### Admin Kecamatan (akses penuh)
 ```
-/overview            → statistik keseluruhan + progress per ranting
-/kaleng              → list + tambah + edit + generate QR + cetak PDF
-/kaleng/[id]         → detail + riwayat koleksi semua periode
-/users               → list + tambah + edit + nonaktifkan + reset password
-/assignments         → list + override/reassign
-/laporan             → laporan keuangan + export CSV
-/resubmit            → re-submit tracker
-/audit-log           → log aktivitas semua admin
-/wa-monitor          → daftar WA yang gagal + retry manual
+/dashboard/overview      → statistik keseluruhan + progress per ranting
+/dashboard/cans          → list + tambah + edit + generate QR + cetak PDF
+/dashboard/cans/[id]     → detail + riwayat koleksi semua periode
+/dashboard/users         → list + tambah + edit + nonaktifkan + reset password
+/dashboard/assignments   → list + override/reassign
+/dashboard/reports       → laporan keuangan + export CSV
+/dashboard/resubmit      → re-submit tracker
+/dashboard/audit-log     → log aktivitas semua admin
+/dashboard/wa-monitor    → daftar WA yang gagal + retry manual
+/dashboard/master        → data master
+/dashboard/setoran       → laporan BA (baca saja) + unduh PDF
+/dashboard/rekap-mwc     → rekap MWC
 ```
 
 ### Admin Ranting (akses terbatas — filter by wilayah)
 ```
-/overview            → statistik rantingnya saja
-/kaleng              → list + edit kepemilikan (nama/HP/alamat) kaleng rantingnya
-/assignments         → list + override assignment rantingnya
-/laporan             → laporan rantingnya saja + export CSV
+/dashboard/overview      → statistik rantingnya saja
+/dashboard/cans          → list + edit kepemilikan (nama/HP/alamat) kaleng rantingnya
+/dashboard/assignments   → list + override assignment rantingnya
+/dashboard/users         → daftar pengguna rantingnya
+/dashboard/reports       → laporan rantingnya saja + export CSV
+/dashboard/resubmit      → re-submit tracker
+/dashboard/wa-monitor    → monitor WA rantingnya
+/dashboard/master        → data master (sebagian)
+/dashboard/setoran       → laporan BA rantingnya (baca saja)
 ```
 
-### Bendahara (read-only)
-```
-/laporan             → laporan keuangan lengkap + export CSV
-/resubmit            → re-submit tracker (perbandingan nominal lama vs baru)
-/overview-ops        → data operasional: progress petugas dan kaleng
-```
+### Staf & Petugas
+`PETUGAS`, `STAF_PENGUMPULAN`, dan `STAF_KEUANGAN` tidak punya menu web (`getMenuItems` mengembalikan `[]`) dan diarahkan ke `/dashboard/aplikasi` — persetujuan dan TTD BA dilakukan di mobile/PWA. Role `BENDAHARA` sudah dihapus (D-11).
 
 ---
 
 ## Sidebar Berbasis Role
 
-```typescript
-// apps/web/lib/menu-config.ts
-// Sidebar TIDAK boleh hardcode — generate dari config ini:
+Sumber kebenaran: `apps/web/src/lib/menu-config.ts` (`MENU_ITEMS` + `getMenuItems(role)`, role uppercase sesuai enum `UserRole`). Sidebar TIDAK boleh hardcode — generate dari config ini.
 
-export const MENU_CONFIG = {
-  admin_kecamatan: [
-    { label: 'Overview',       href: '/overview',    icon: 'LayoutDashboard' },
-    { label: 'Kaleng',         href: '/kaleng',      icon: 'Package' },
-    { label: 'Pengguna',       href: '/users',       icon: 'Users' },
-    { label: 'Assignment',     href: '/assignments', icon: 'ClipboardList' },
-    { label: 'Laporan',        href: '/laporan',     icon: 'FileText' },
-    { label: 'Re-Submit',      href: '/resubmit',    icon: 'RefreshCw' },
-    { label: 'Audit Log',      href: '/audit-log',   icon: 'Shield' },
-    { label: 'Monitor WA',     href: '/wa-monitor',  icon: 'MessageSquare' },
-  ],
-  admin_ranting: [
-    { label: 'Overview',       href: '/overview',    icon: 'LayoutDashboard' },
-    { label: 'Kaleng',         href: '/kaleng',      icon: 'Package' },
-    { label: 'Assignment',     href: '/assignments', icon: 'ClipboardList' },
-    { label: 'Laporan',        href: '/laporan',     icon: 'FileText' },
-  ],
-  bendahara: [
-    { label: 'Laporan',        href: '/laporan',     icon: 'FileText' },
-    { label: 'Re-Submit',      href: '/resubmit',    icon: 'RefreshCw' },
-    { label: 'Operasional',    href: '/overview-ops', icon: 'Activity' },
-  ],
-}
-```
+Menu saat ini: Overview, Kelola Kaleng, Penugasan, Manajemen User, Laporan, Re-submit, Log Aktivitas (hanya `ADMIN_KECAMATAN`), WA Monitor, Data Master, Berita Acara, Rekap MWC (hanya `ADMIN_KECAMATAN`).
 
 ---
 
@@ -107,7 +86,7 @@ export const MENU_CONFIG = {
 //   → beri penanda visual berbeda (background kuning, badge "Revisi")
 
 // Kolom tabel koleksi default:
-// Tanggal | Petugas | Kaleng (nama pemilik) | Nominal | Metode | Status WA
+// Tanggal | Petugas | Kaleng (nama pemilik) | Nominal | Status WA
 
 // Kolom tambahan saat tampil riwayat:
 // + Urutan Submit | Alasan Revisi
@@ -116,7 +95,6 @@ export const MENU_CONFIG = {
 // - Periode (bulan + tahun)
 // - Ranting (admin kecamatan saja)
 // - Petugas
-// - Metode bayar (cash/transfer - Note: offline sync only supports CASH)
 // - Status WA (sent/failed/pending)
 ```
 
@@ -152,7 +130,7 @@ export const MENU_CONFIG = {
 
 // Kolom CSV yang dihasilkan:
 // id, tanggal, petugas_nama, kaleng_kode, kaleng_nama_pemilik,
-// nominal, metode_bayar, submit_sequence, is_latest,
+// nominal, submit_sequence, is_latest,
 // alasan_resubmit, wa_status, wa_sent_at
 
 // PENTING: Gunakan BOM UTF-8 agar Excel Indonesia tidak garbled:
@@ -298,16 +276,15 @@ const csvContent = BOM + rows.join('\n')
 ## Middleware Auth & Route Protection
 
 ```typescript
-// apps/web/middleware.ts
+// apps/web/src/middleware.ts
 // Proteksi semua route di (dashboard)
 // Redirect ke /login jika tidak ada token atau token expired
 
-// Role check per route:
-// /users → hanya admin_kecamatan
-// /audit-log → hanya admin_kecamatan
-// /wa-monitor → hanya admin_kecamatan
-// /kaleng (edit) → admin_kecamatan + admin_ranting
-// /laporan (semua) → semua role kecuali petugas
+// Role check per route (lihat middleware.ts + src/lib/role-landing.ts):
+// Non-admin (PETUGAS/STAF_*) → diarahkan ke /dashboard/aplikasi
+// /users, /master → ADMIN_KECAMATAN + ADMIN_RANTING
+// /audit-log → hanya ADMIN_KECAMATAN
+// /wa-monitor, /reports, /resubmit, /setoran → ADMIN_KECAMATAN + ADMIN_RANTING
 ```
 
 ---

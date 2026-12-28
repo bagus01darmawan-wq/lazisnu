@@ -41,7 +41,7 @@ Officer opens app
   → Tap can task from list
   → Scan QR code on the can
   → System validates QR (valid can? active assignment? not submitted this period?)
-  → Input nominal received (Cash or Transfer - Note: offline sync only supports CASH)
+  → Input nominal received (tunai — `payment_method` sudah dihapus dari skema)
   → Review & confirm (cannot be cancelled after this)
   → Submit → WA sent automatically to can owner
   → Task marked as completed
@@ -55,7 +55,7 @@ Officer opens app
 |---|---|
 | Mobile (APK) | React Native + TypeScript (Android) |
 | PWA Petugas | React + Vite + TypeScript (`apps/pwa`, target iPhone) |
-| Web Dashboard | Next.js 14 App Router + TypeScript + Tailwind |
+| Web Dashboard | Next.js 16 App Router + TypeScript + Tailwind CSS 4 |
 | Backend API | Node.js + Fastify + TypeScript |
 | Database | PostgreSQL 16 |
 | Cache & Queue | Redis 7 + BullMQ |
@@ -98,12 +98,17 @@ Officer opens app
 
 ## User Roles
 
+Sumber kebenaran: enum `UserRole` di `packages/shared-types/src/index.ts` (5 role; `BENDAHARA` dihapus lewat D-11).
+
 | Role | Platform | Access |
 |---|---|---|
-| `ADMIN_KECAMATAN` | Web | Super admin — all data across all branches |
-| `ADMIN_RANTING` | Web | Data for their own branch only |
-| `PETUGAS` | Mobile App | Tasks assigned to them only |
-| `BENDAHARA` | Web Dashboard | Read-only reports + operational data |
+| `ADMIN_KECAMATAN` | Mobile, PWA, Web | Rekap MWC + dashboard web penuh (all branches) |
+| `ADMIN_RANTING` | Mobile, PWA, Web | Rekap ranting + dashboard web wilayahnya sendiri |
+| `PETUGAS` | Mobile (APK) + PWA | Tugas jemput, scan, setoran + TTD pertama BA |
+| `STAF_PENGUMPULAN` | Mobile + PWA | Persetujuan draf periode |
+| `STAF_KEUANGAN` | Mobile + PWA | Tanda tangan kedua BA, laporan + unduh PDF |
+
+Catatan: web hanya punya menu untuk admin; `PETUGAS` dan kedua `STAF_*` diarahkan ke `/dashboard/aplikasi`.
 
 ---
 *Lazisnu Infaq Collection System — rules/00-project-overview.md*

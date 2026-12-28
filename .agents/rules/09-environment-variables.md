@@ -99,8 +99,8 @@ PLAY_INTEGRITY_NONCE_SECRET=random_string_untuk_nonce_generation
 # ── API ───────────────────────────────────────────────────────────
 NEXT_PUBLIC_API_URL=http://localhost:3001
 # NEXT_PUBLIC_ prefix agar bisa diakses di client-side component
-# Staging: https://api-staging.lazisnu.app
-# Production: https://api.lazisnu.app
+# Staging: https://staging-api.lazisnu.site
+# Production: https://api.lazisnu.site
 
 API_URL=http://localhost:3001
 # Tanpa NEXT_PUBLIC_ — hanya untuk server-side fetch (Server Components)

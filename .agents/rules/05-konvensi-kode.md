@@ -63,7 +63,6 @@ const submitCollectionSchema = z.object({
   canId        : z.string().uuid(),
   assignmentId : z.string().uuid(),
   nominal      : z.number().int().positive(),
-  paymentMethod: z.enum(['CASH', 'TRANSFER']), // Note: Rejected/excluded in offline batch sync payload
   collectedAt  : z.string().datetime().optional(),
 })
 
@@ -113,7 +112,7 @@ export async function submit(
   const assignment = await validateAssignment(dto.assignmentId, user.id)
   await checkNotSubmittedThisPeriod(dto.canId, assignment)
 
-  // INSERT collection baru. Jangan UPDATE nominal/paymentMethod record lama.
+  // INSERT collection baru. Jangan UPDATE nominal/identitas transaksi record lama.
   const collection = await db.insert(collections).values({ ... }).returning()
 
   await whatsappQueue.add('send-whatsapp-notification', { collectionId: collection.id })
@@ -212,7 +211,6 @@ Data fetching client-side boleh memakai SWR jika memang perlu revalidation/inter
 | Pengambilan uang | `collections` | `collection`, `collectionId` | “Koleksi” / “Pengambilan” |
 | Penugasan | `assignments` | `assignment`, `assignmentId` | “Penugasan” |
 | Petugas lapangan | `officers` / user role | `officer`, `officerId` | “Petugas” |
-| Metode bayar | `payment_method` | `paymentMethod` | “Metode Bayar” (Note: Rejected/excluded in offline batch sync payload) |
 | Re-submit/koreksi | `submit_sequence`, `is_latest`, `alasan_resubmit` | `submitSequence`, `isLatest`, `reason` | “Laporkan Koreksi” / “Revisi” |
 | Periode | `period_month`, `period_year` atau schema aktual | `periodMonth`, `periodYear` | “Periode Bulan/Tahun” |
 

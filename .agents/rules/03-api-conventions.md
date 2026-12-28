@@ -11,8 +11,8 @@ trigger: manual
 
 ```
 Development : http://localhost:3001
-Staging     : https://api-staging.lazisnu.app
-Production  : https://api.lazisnu.app
+Staging     : https://staging-api.lazisnu.site
+Production  : https://api.lazisnu.site
 
 Mobile (from Android emulator): http://10.0.2.2:3001
 ```
@@ -26,10 +26,10 @@ All protected routes use JWT Bearer Token.
 Header: Authorization: Bearer <access_token>
 
 Access token  : expiry 15 minutes
-Refresh token : expiry 30 days (stored in Redis, can be blacklisted on logout)
+Refresh token : expiry 365 days (semua role, D-02) — sesi per device (`user_sessions` + denylist Redis)
 
 If access token expired → client calls POST /v1/auth/refresh with refresh token
-If refresh token expired or blacklisted → force re-login
+If refresh token revoked/expired → force re-login
 ```
 
 ---
@@ -40,11 +40,17 @@ If refresh token expired or blacklisted → force re-login
 // Success
 {
   success: true,
-  data: T,
-  meta?: {          // only for list/paginated responses
-    page  : number,
-    limit : number,
-    total : number
+  data: T
+}
+
+// List / paginated — data berisi:
+{
+  items: T[],
+  pagination: {
+    page: number,
+    limit: number,
+    total: number,
+    total_pages: number
   }
 }
 
@@ -77,10 +83,11 @@ If refresh token expired or blacklisted → force re-login
 ## Role-Based Access — Summary
 
 ```
-ADMIN_KECAMATAN → all endpoints, all data
-ADMIN_RANTING   → limited endpoints, filter by branch_id
-PETUGAS         → only their own task & collections endpoints
-BENDAHARA       → GET only for reports and operational data
+ADMIN_KECAMATAN    → all endpoints, all data
+ADMIN_RANTING      → limited endpoints, filter by branch_id
+PETUGAS            → only their own task & collections endpoints
+STAF_PENGUMPULAN   → persetujuan draf periode (mobile/PWA)
+STAF_KEUANGAN      → countersign BA & laporan (mobile/PWA)
 ```
 
 ---
@@ -90,7 +97,7 @@ BENDAHARA       → GET only for reports and operational data
 ### Auth
 ```
 POST   /v1/auth/login              → login, return {access_token, refresh_token}
-POST   /v1/auth/logout             → blacklist refresh_token in Redis
+POST   /v1/auth/logout             → revoke sesi device (denylist Redis + user_sessions.revoked_at)
 POST   /v1/auth/refresh            → return new access_token
 GET    /v1/auth/me                 → current user profile
 ```
@@ -131,15 +138,18 @@ GET    /v1/mobile/tasks            → tasks for the logged-in officer [PETUGAS]
 ```
 POST   /v1/mobile/collections      → submit collection (online or sync offline) [PETUGAS]
 POST   /v1/mobile/collections/batch → sync multiple offline records at once [PETUGAS]
-POST   /v1/admin/collections/:id/resubmit → correct nominal with mandatory reason [BENDAHARA, ADMIN_KECAMATAN]
-GET    /v1/bendahara/collections   → list collections (filter: period, branch, officer, is_latest)
-GET    /v1/bendahara/collections/:id → detail of 1 collection with re-submit history
+POST   /v1/mobile/collections/:id/resubmit → correct nominal with mandatory reason [PETUGAS — akun dengan officer_id]
+GET    /v1/laporan/collections     → list collections (filter: period, branch, officer, is_latest) [ADMIN_KECAMATAN, ADMIN_RANTING]
+GET    /v1/laporan/collections/:id → detail of 1 collection with re-submit history [ADMIN_KECAMATAN, ADMIN_RANTING]
 ```
 
 ### Reports
 ```
-GET    /v1/bendahara/reports/summary → total per period, district, branch, officer
-GET    /v1/bendahara/export          → download CSV (filter: period, branch, officer)
+GET    /v1/laporan/dashboard         → dashboard laporan [ADMIN_KECAMATAN, ADMIN_RANTING]
+GET    /v1/laporan/resubmits         → re-submit tracker [ADMIN_KECAMATAN, ADMIN_RANTING]
+GET    /v1/laporan/reports/summary   → total per period, district, branch, officer [ADMIN_KECAMATAN, ADMIN_RANTING]
+GET    /v1/laporan/reports/stats     → statistik laporan [ADMIN_KECAMATAN, ADMIN_RANTING]
+GET    /v1/laporan/export            → download CSV (filter: period, branch, officer) [ADMIN_KECAMATAN, ADMIN_RANTING]
 ```
 
 ---
@@ -157,10 +167,6 @@ if (user.role === 'ADMIN_RANTING') {
 if (user.role === 'PETUGAS') {
   // GET /v1/mobile/tasks → WHERE officer_id = user.id
   // POST /v1/mobile/collections → validate can exists in active assignment for this user
-}
-
-if (user.role === 'BENDAHARA') {
-  // Only allowed GET — all POST/PUT/DELETE → return 403 FORBIDDEN
 }
 ```
 

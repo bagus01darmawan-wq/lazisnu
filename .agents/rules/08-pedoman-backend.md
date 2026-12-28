@@ -12,7 +12,7 @@ trigger: manual
 ```
 Runtime   : Node.js 20 LTS recommended
 Minimum   : Node.js >=18 sesuai root package.json
-Framework : Fastify 4.x + TypeScript
+Framework : Fastify 5.x + TypeScript
 ORM       : Drizzle ORM
 Database  : PostgreSQL 16 recommended / PostgreSQL 14+ compatible jika environment masih lama
 Cache     : Redis 7 via ioredis
@@ -88,7 +88,7 @@ Gunakan nama aktual implementasi database/API berbahasa Inggris untuk kode dan s
 collections
 cans
 assignments
-paymentMethod -- Note: Excluded in offline sync batch payloads
+resultOutcome
 submitSequence
 isLatest
 reason
