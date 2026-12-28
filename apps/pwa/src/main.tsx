@@ -4,7 +4,7 @@ import type { FormEvent } from 'react';
 import { ApiError, api, connectionFailed, withFieldLock } from './api.ts';
 import { StalePeriodBar, StackHeader } from './app-header.tsx';
 import { Login } from './auth.tsx';
-import { canRestoreOffline, failureMessage as message, isQr, parseNominal, roleNames, rupiah, skipBlocksTask, time, validCollectionNominal } from './domain.ts';
+import { canRestoreOffline, failureMessage as message, isQr, parseNominal, roleNames, rupiah, skipBlocksTask, validCollectionNominal } from './domain.ts';
 import type { CollectionEntry, Condition, CorrectionEntry, PwaUser, SkipEntry, SkipReason, SyncTarget, Task, UncollectedHistoryItem, VisitEntry, VisitOutcome, Workspace } from './domain.ts';
 import { Scanner } from './scanner.tsx';
 import { ScanResultCard } from './scan-result-card.tsx';

@@ -1,7 +1,7 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { db } from '../../config/database';
 import * as schema from '../../database/schema';
-import { eq, and, desc, asc, gte, lte, lt, inArray, ne, or, sql } from 'drizzle-orm';
+import { eq, and, desc, asc, gte, lte, inArray, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { isValidQRCode } from '../../utils/qr';
 import { sendSuccess, sendError, sendInternalError } from '../../utils/response';
@@ -33,7 +33,7 @@ import { completeOfficerPeriod } from '../../services/periodComplete';
 import { getPeriodState, resolveDisplayPeriod } from '../../services/periodState';
 import { ensurePeriodCanTask, closeActiveAssignmentsForCan, lockActiveAssignmentsForCan } from '../../services/periodTaskService';
 import { currentOperationalPeriod } from '../../utils/operationalTimeZone';
-import { ErrorCode, Errors } from '../../utils/errorCatalog';
+import { ErrorCode } from '../../utils/errorCatalog';
 import {
   classifyScan,
   scanAlreadyCollectedMessage,
@@ -1601,7 +1601,7 @@ export async function tasksRoutes(fastify: FastifyInstance) {
             closedBy: user.userId ?? null,
             reasonCode: body.reason_code ?? 'RETURNED_PHYSICAL',
           }, returningRows);
-        } else if (targetAssignment) {
+        } else {
           // Kosong / tidak dikunjungi: tutup tugas VISIT bulan ini supaya
           // APK tidak menampilkan kartu yang sama sampai periode berikutnya.
           await tx.update(schema.assignments)
