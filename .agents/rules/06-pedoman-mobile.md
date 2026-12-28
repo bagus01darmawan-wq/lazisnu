@@ -22,22 +22,24 @@ iOS native: tidak dikembangkan. Target iPhone ditangani PWA (apps/pwa), bukan ko
 
 ## Daftar Layar & Navigasi
 
+Sumber kebenaran: `apps/mobile/src/navigation/AppNavigator.tsx` dan `apps/mobile/src/roles/roleMap.ts`.
+
 ### AuthStack (sebelum login)
 ```
 SplashScreen       → cek token → redirect ke MainStack atau LoginScreen
-LoginScreen        → form nomor HP + OTP
+LoginScreen        → form nomor HP
+OTPScreen          → verifikasi OTP
 ```
 
-### MainStack (setelah login)
+### MainStack (setelah login — tab bawah per peran)
 ```
-DashboardScreen    → ringkasan tugas + progress + nominal hari/minggu ini
-ScanScreen         → kamera scanner QR + detail info kaleng (jika terdeteksi)
-CollectionScreen   → input nominal infaq + metode penerimaan (Tunai/Transfer) + detail kaleng
-SuccessScreen      → status sukses penjemputan + notifikasi WA
-HistoryScreen      → daftar riwayat penjemputan (termasuk status pending sync lokal)
-TasksScreen        → list tugas (ACTIVE & COMPLETED) dengan filter segmented control
-ProfileScreen      → profil petugas + tombol logout
+PETUGAS                          → Dashboard, Tasks, Scan, History, Profile
+STAF_PENGUMPULAN                 → Persetujuan, Profile
+STAF_KEUANGAN                    → Laporan (KeuanganScreen), Profile
+ADMIN_RANTING / ADMIN_KECAMATAN  → Rekap, Profile
 ```
+
+Stack di luar tab: Collection, TaskDetail, RangeStats, Setoran. Submit penjemputan tidak memakai screen sukses terpisah (pakai Alert).
 
 ---
 

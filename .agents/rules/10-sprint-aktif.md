@@ -10,11 +10,11 @@ trigger: manual
 
 ## Status Saat Ini
 
-- Diperbarui: 2026-12-26 (sama dengan commit terakhir `staging`, `2fc3580`)
+- Diperbarui: 2026-12-28 (sama dengan commit terakhir `origin/staging`, `cb3f71c`)
 - Fase aktif: pasca-Batch 12 — gerbang rilis PWA
 - Batch terakhir: Batch 12 — 26 Des 2026 (commit `402f7ae`, `80a60df`, `b9a0db3`)
 - Batch berikutnya: belum ditentukan
-- Jarak `staging` ke `main`: 453 commit (diukur 26 Des 2026)
+- Jarak `staging` ke `main`: 318 commit (diukur 28 Des 2026 terhadap `origin/main`)
 
 ## Gerbang Rilis Tertunda
 

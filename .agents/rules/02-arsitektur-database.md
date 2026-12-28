@@ -52,7 +52,7 @@ email         VARCHAR(255) UNIQUE NOT NULL
 password_hash VARCHAR(255) NOT NULL
 full_name     VARCHAR(100) NOT NULL
 phone         VARCHAR(20) UNIQUE NOT NULL
-role          ENUM('ADMIN_KECAMATAN','ADMIN_RANTING','BENDAHARA','PETUGAS') NOT NULL
+role          ENUM('ADMIN_KECAMATAN','ADMIN_RANTING','PETUGAS','STAF_PENGUMPULAN','STAF_KEUANGAN') NOT NULL
 district_id   UUID REFERENCES districts(id)
 branch_id     UUID REFERENCES branches(id)
 is_active     BOOLEAN NOT NULL DEFAULT true
@@ -111,7 +111,6 @@ assignment_id      UUID NOT NULL REFERENCES assignments(id)
 can_id             UUID NOT NULL REFERENCES cans(id)
 officer_id         UUID NOT NULL REFERENCES officers(id)
 nominal            BIGINT NOT NULL CHECK (nominal > 0)
-payment_method     ENUM('CASH','TRANSFER') NOT NULL DEFAULT 'CASH' -- Note: Offline batch payload only accepts CASH
 is_latest          BOOLEAN NOT NULL DEFAULT true
 submit_sequence    INTEGER NOT NULL DEFAULT 1
 alasan_resubmit    TEXT                             -- Mandatory if submit_sequence > 1

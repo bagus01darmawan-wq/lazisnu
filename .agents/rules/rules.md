@@ -16,7 +16,7 @@ trigger: manual
 - ATURAN MUTLAK: Tabel `collections` bersifat STRICTLY IMMUTABLE.
 - Larangan Keras: Jangan pernah menulis kueri, migrasi, atau logika Drizzle ORM yang menggunakan `DELETE` atau `UPDATE` pada tabel `collections`.
 - Koreksi Data: Semua koreksi pengumpulan infaq HANYA boleh menggunakan mekanisme re-submit, yaitu melakukan `INSERT` data baru dengan menambahkan nilai `submit_sequence` dan mengisi `alasan_resubmit`.
-- Audit Trail: Setiap aksi oleh admin harus mencatat `user_id`, `action`, `timestamp`, dan `ip_address` ke dalam tabel `audit_logs`.
+- Audit Trail: Setiap aksi oleh admin harus mencatat `user_id`, `action_type`, `entity_type`, `entity_id`, dan `ip_address` ke dalam tabel `activity_logs`.
 # Mobile Architecture: Offline-First
 - Platform: APK Android (`apps/mobile`) dan PWA untuk iPhone (`apps/pwa`). Aturan Android-only dicabut; iOS native tidak dikembangkan.
 - Pendekatan Lapangan: Aplikasi petugas dirancang Offline-First untuk area blindspot.
@@ -25,5 +25,5 @@ trigger: manual
 # API Security & Integrations
 - Otorisasi: Semua endpoint (kecuali login) WAJIB dilindungi oleh validasi JWT dan Role-Based Access Control (RBAC) yang ketat.
 - Background Jobs: Gunakan BullMQ + Redis untuk antrean tugas asinkron.
-- Integrasi Eksternal: Pengiriman WhatsApp memakai gateway Baileys self-hosted; notifikasi masuk antrean BullMQ worker dengan retry 3x dan exponential backoff.
+- Integrasi Eksternal: Pengiriman WhatsApp memakai gateway Baileys self-hosted; notifikasi masuk antrean BullMQ worker dengan hingga 10 attempt dan exponential backoff 3 detik.
 - Error Handling: Gunakan Global Error Handler yang mengembalikan format JSON konsisten.
