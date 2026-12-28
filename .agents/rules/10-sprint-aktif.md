@@ -10,11 +10,11 @@ trigger: manual
 
 ## Status Saat Ini
 
-- Diperbarui: 2026-12-29 (perbaikan 4 alert CodeQL high di branch `fix/codeql-high-2026-12-29`)
+- Diperbarui: 2026-12-29 (perbaikan 2 alert CodeQL medium di branch `fix/codeql-medium-2026-12-29`)
 - Fase aktif: pasca-Batch 12 — gerbang rilis PWA
 - Batch terakhir: Batch 12 — 26 Des 2026 (commit `402f7ae`, `80a60df`, `b9a0db3`)
 - Batch berikutnya: belum ditentukan
-- Jarak `staging` ke `main`: 319 commit (diukur 29 Des 2026 terhadap `origin/main`)
+- Jarak `staging` ke `main`: 320 commit (diukur 29 Des 2026 terhadap `origin/main`)
 
 ## Gerbang Rilis Tertunda
 
