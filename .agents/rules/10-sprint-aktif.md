@@ -10,11 +10,11 @@ trigger: manual
 
 ## Status Saat Ini
 
-- Diperbarui: 2026-12-29 (batch dokumentasi sisir aturan yang menyeleweng — lihat di bawah)
+- Diperbarui: 2026-12-29 (batch dokumentasi sisir aturan — 15 temuan ditetapkan sebagai batch berikutnya)
 - Batch dokumentasi 29 Des 2026: aturan disisir mengikuti keputusan pemilik atas 15 temuan sisir aturan (kontrak nominal BERISI/KOSONG, Baileys satu-satunya jalur WhatsApp, nama env aktual + `.env.example` PWA/gateway, Node >=22/CI-Docker 24, APK 2 varian, contoh salah diganti penunjuk kode, dokumen UI 07/11/12 ditandai PAUSE menunggu perubahan tampilan mengikuti mock dashboard). Ini batch dokumentasi: penghapusan kode provider Fonnte/Meta dan pekerjaan kode lain dari keputusan tersebut menyusul pada batch kode tersendiri.
 - Fase aktif: pasca-Batch 12 — gerbang rilis PWA
 - Batch terakhir: Batch 12 — 26 Des 2026 (commit `402f7ae`, `80a60df`, `b9a0db3`)
-- Batch berikutnya: belum ditentukan
+- Batch berikutnya: Batch dokumentasi sisir aturan — 15 temuan (29 Des 2026; rincian di atas)
 - Jarak `staging` ke `main`: 327 commit (diukur 29 Des 2026 terhadap `origin/main`; `origin/main` juga punya 11 commit lama yang belum ada di `staging`)
 
 ## Gerbang Rilis Tertunda
