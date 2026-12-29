@@ -3,7 +3,7 @@
 > Dokumen ini mencatat **keputusan produk/teknis pemilik** (D-01 dan seterusnya). Keputusan terbaru mengalahkan yang lebih lama dan mengalahkan berkas aturan lain (lihat tangga wasit di `AGENTS.md`).
 > Keputusan yang belum dieksekusi ditandai eksplisit sebagai batch tersendiri.
 
-Terakhir diperbarui: 2026-12-29
+Terakhir diperbarui: 2026-12-30
 
 ---
 
@@ -346,7 +346,7 @@ Terakhir diperbarui: 2026-12-29
 | Atribut | Detail |
 |---------|--------|
 | **ID** | D-27 |
-| **Status** | ✅ Diputuskan (implementasi menyusul) |
+| **Status** | ✅ Diputuskan dan terimplementasi (Batch 8, commit `0558868`) |
 | **Konteks** | Pengelolaan akun staf ranting semula hanya bisa dilakukan Admin Kecamatan. |
 | **Keputusan** | Admin Ranting seharusnya dapat mengelola akun staf rantingnya sendiri; keadaan yang hanya mengizinkan Admin Kecamatan adalah celah scope ranting yang perlu diperbaiki. |
 | **Diputuskan oleh** | Pemilik repo — 23 Desember 2026; dicatat ke log 29 Desember 2026 |
@@ -370,9 +370,9 @@ Terakhir diperbarui: 2026-12-29
 | Atribut | Detail |
 |---------|--------|
 | **ID** | D-29 |
-| **Status** | ✅ Diputuskan (penutupan `generate-tasks` di batch kode tersendiri) |
+| **Status** | ✅ Diputuskan dan terimplementasi (Batch 13, PR #276) |
 | **Konteks** | D-05/D-06 masih menyatakan scheduler dihapus total dan penugasan 100% manual, padahal draft robot dan penugasan manual sama-sama hidup di kode; endpoint lama `generate-tasks` menulis tugas tanpa persetujuan staf. |
-| **Keputusan** | Dua jalur resmi sama-sama hidup: (1) robot menyiapkan draft tiap tanggal 10 dan 20, staf memeriksa lalu menyetujui; (2) penugasan manual Admin Ranting lewat web. Endpoint `generate-tasks` ditutup. |
+| **Keputusan** | Dua jalur resmi sama-sama hidup: (1) robot menyiapkan draft tiap tanggal 10 dan 20, staf memeriksa lalu menyetujui; (2) penugasan manual Admin Ranting lewat web. Endpoint `generate-tasks` ditutup. Sudah dieksekusi di Batch 13: route `POST /v1/scheduler/generate-tasks` dihapus, `prepare-draft` tetap menjadi jalur robot. |
 | **Diputuskan oleh** | Pemilik repo — 23 Desember 2026, ditegaskan 29 Desember 2026; dicatat ke log 29 Desember 2026 |
 
 ---
@@ -406,9 +406,9 @@ Terakhir diperbarui: 2026-12-29
 | Atribut | Detail |
 |---------|--------|
 | **ID** | D-32 |
-| **Status** | ✅ Diputuskan (penghapusan Fonnte/Meta di batch kode tersendiri) |
+| **Status** | ✅ Diputuskan dan terimplementasi (Batch 13, PR #276) |
 | **Konteks** | Aturan menyebut tiga jalur WhatsApp bergantian: gateway Baileys, Fonnte, dan Meta Graph API. |
-| **Keputusan** | Satu-satunya jalur WhatsApp adalah gateway Baileys self-hosted (`apps/whatsapp-gateway`), untuk notifikasi pemilik kaleng maupun OTP. Fonnte dan Meta Graph dihapus sampai ke akar (aturan, env, kode provider) pada batch kode tersendiri. |
+| **Keputusan** | Satu-satunya jalur WhatsApp adalah gateway Baileys self-hosted (`apps/whatsapp-gateway`), untuk notifikasi pemilik kaleng maupun OTP. Fonnte dan Meta Graph dihapus sampai ke akar (aturan, env, kode provider) pada batch kode tersendiri. Sudah dieksekusi di Batch 13: kode provider langsung, fungsi template/OTP langsung, empat env provider lama, `.env.example`, dan test terkait dihapus; worker dan OTP mewajibkan gateway dan gagal jelas tanpanya. |
 | **Diputuskan oleh** | Pemilik repo — 29 Desember 2026 |
 
 ---
@@ -443,11 +443,11 @@ Terakhir diperbarui: 2026-12-29
 | D-24 | Mobile acuan, PWA pengikut iPhone | ✅ Diputuskan | Audit role non-PPK |
 | D-25 | Ranting dulu, BA tingkat 2 ditunda | ✅ Diputuskan | Audit role non-PPK |
 | D-26 | Web admin-only, Persetujuan web dihapus terakhir | ✅ Diputuskan | Audit role non-PPK |
-| D-27 | Admin Ranting kelola akun staf ranting | ✅ Diputuskan (implementasi menyusul) | Audit role non-PPK |
+| D-27 | Admin Ranting kelola akun staf ranting | ✅ Diputuskan dan terimplementasi (Batch 8) | Audit role non-PPK |
 | D-28 | Kartu Laporan placeholder disengaja | ✅ Diputuskan | Audit role non-PPK |
-| D-29 | Dua jalur penugasan, `generate-tasks` ditutup | ✅ Diputuskan (batch kode) | Audit role non-PPK |
+| D-29 | Dua jalur penugasan, `generate-tasks` ditutup | ✅ Diputuskan dan terimplementasi (Batch 13) | Audit role non-PPK |
 | D-30 | Sesi permanen sliding | ✅ Diputuskan | Sisir aturan |
 | D-31 | Delegasi admin tanpa fitur | ✅ Diputuskan | Audit role non-PPK |
-| D-32 | WhatsApp hanya gateway Baileys | ✅ Diputuskan (batch kode) | Sisir aturan |
+| D-32 | WhatsApp hanya gateway Baileys | ✅ Diputuskan dan terimplementasi (Batch 13) | Sisir aturan |
 
-> Semua keputusan D-01–D-32 sudah diputuskan. Yang belum dieksekusi dan menunggu batch tersendiri: penutupan `generate-tasks` (D-29), penghapusan Fonnte/Meta (D-32), dan pengelolaan akun staf oleh Admin Ranting (D-27).
+> Semua keputusan D-01–D-32 sudah diputuskan. Tidak ada lagi keputusan yang menunggu batch kode tersendiri (D-27 selesai di Batch 8; D-29 dan D-32 selesai di Batch 13). Gerbang rilis PWA yang masih tertunda dicatat di `.agents/rules/10-sprint-aktif.md`.

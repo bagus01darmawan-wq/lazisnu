@@ -68,11 +68,10 @@ RULE: Every successful collections INSERT MUST trigger a WA job to BullMQ.
 WA must not be blocking — should be async via queue.
 
 SATU-SATUNYA JALUR WA: gateway Baileys self-hosted
-(apps/whatsapp-gateway). Keputusan pemilik 2026-12-29: provider Fonnte dan
-Meta Graph akan dihapus sampai ke akar pada batch kode terpisah — jangan
-menambah pemakaian baru, dan jangan menulis aturan/dokumen seolah keduanya
-jalur resmi. (Kode provider lama di services/whatsapp.ts masih ada sampai
-batch penghapusan itu berjalan.)
+(apps/whatsapp-gateway). Keputusan pemilik 2026-12-29 (D-32): provider
+Fonnte dan Meta Graph sudah dihapus sampai ke akar dari kode di Batch 13 —
+jangan menambah pemakaian baru, dan jangan menulis aturan/dokumen seolah
+keduanya jalur resmi.
 
 FLOW (sumber kebenaran: apps/backend/src/workers/whatsapp.worker.ts dan
 apps/backend/src/services/whatsapp.ts — prepareGatewayNotification):
@@ -84,8 +83,9 @@ apps/backend/src/services/whatsapp.ts — prepareGatewayNotification):
     → take job, prepare gateway payload, POST to the Baileys gateway
       queue endpoint for the branch
     → delivery/receipts logged via the gateway path
-  Di production/staging, gateway yang belum terkonfigurasi adalah
-  kegagalan jelas — worker tidak jatuh ke provider langsung.
+  Gateway yang belum terkonfigurasi adalah kegagalan jelas di semua
+  lingkungan — worker, OTP, dan pengiriman notifikasi gagal tanpa fallback
+  ke provider langsung.
 ```
 
 ---

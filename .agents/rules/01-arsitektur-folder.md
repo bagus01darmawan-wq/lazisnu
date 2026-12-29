@@ -122,8 +122,8 @@ Ikuti pola datar yang ada; jangan membuat subfolder baru tanpa kebutuhan nyata.
 ## apps/whatsapp-gateway/ — Gateway Baileys
 
 Satu-satunya jalur WhatsApp (keputusan pemilik 2026-12-29; provider Fonnte
-dan Meta Graph akan dihapus pada batch kode terpisah — jangan tambah
-pemakaian baru).
+dan Meta Graph sudah dihapus dari kode di Batch 13 — jangan tambah jalur
+atau pemakaian baru).
 
 ```
 apps/whatsapp-gateway/

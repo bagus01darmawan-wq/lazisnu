@@ -22,7 +22,7 @@ Oracle Cloud (Batam, ap-batam-1) — 168.110.198.70
 
 Supabase (PostgreSQL)    — Database production + staging
 Cloudflare R2            — Object storage (file upload + backup)
-Fonnte                   — WhatsApp API (OTP + notifikasi)
+Gateway WA (Baileys)     — WhatsApp API self-hosted (OTP + notifikasi)
 Cloudflare               — DNS (api/dashboard/staging/status/grafana/png → 168.110.198.70)
 ```
 
@@ -171,9 +171,10 @@ JWT_REFRESH_TTL=365d
 CORS_ORIGINS=https://dashboard.lazisnu.site
 API_BASE_URL=https://api.lazisnu.site
 
-WA_PROVIDER=fonnte
-WA_BUSINESS_API_URL=https://api.fonnte.com
-WA_ACCESS_TOKEN=<token>
+# WhatsApp hanya lewat gateway Baileys self-hosted (D-32).
+WA_GATEWAY_QUEUE_URL=http://whatsapp-gateway:3100
+WA_GATEWAY_QUEUE_TOKEN=<43-char-base64url>
+WA_GATEWAY_DIRECTORY_TOKEN=<43-char-base64url>
 
 ENVEOF
 

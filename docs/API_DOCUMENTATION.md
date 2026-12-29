@@ -815,7 +815,7 @@ pdf_hash, reused }`. Idempoten: versi sama + berkas sudah ada → `reused: true`
 ### 4.11 Draft Penugasan — Generate Approve (C1-T3)
 
 Robot menyiapkan draft siap-jalan per ranting/program tepat tgl 10 & 20
-(via Scheduler §5.3); Staf Bid. Pengumpulan melihat–mengedit–menyetujui,
+(via Scheduler §5.2); Staf Bid. Pengumpulan melihat–mengedit–menyetujui,
 diam 24 jam → eskalasi ke Staf Keuangan (Bendahara/Sekretaris). Semua route
 di bawah otorisasi `STAF_PENGUMPULAN` + `STAF_KEUANGAN` (scope rantingnya /
 program MWC distriknya). Setujui = tugas aktif dalam 1 transaksi; kedua kali
@@ -1177,7 +1177,7 @@ catatan; keduanya bukan bukti pesan belum dikirim.
 
 ### 4.19 Tutup Siklus + Rollout (C1-T12)
 
-Atribusi uang = periode assignment (§2.2, lihat catatan §5.2). Cron: robot
+Atribusi uang = periode assignment (§2.2, lihat catatan §5.1). Cron: robot
 draft tgl 10 & 20 + sapu notifikasi harian 07:00 (detail +
 dual-run/go-no-go/saklar-balik/urutan migrasi 0008→0011: lihat
 `docs/implementation/C1-T12-ROLLOUT-DUALRUN-2026-09-22.md`).
@@ -1186,30 +1186,7 @@ dual-run/go-no-go/saklar-balik/urutan migrasi 0008→0011: lihat
 
 ## 5. Scheduler API (Internal)
 
-### 5.1 Generate Monthly Tasks
-
-**Endpoint:** `POST /scheduler/generate-tasks`
-
-**Request:**
-```json
-{
-  "year": 2026,
-  "month": 5
-}
-```
-
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": {
-    "total_assignments": 750,
-    "assigned_to_officers": 50
-  }
-}
-```
-
-### 5.2 Calculate Summaries
+### 5.1 Calculate Summaries
 
 **Endpoint:** `POST /scheduler/calculate-summaries`
 
@@ -1227,7 +1204,7 @@ dual-run/go-no-go/saklar-balik/urutan migrasi 0008→0011: lihat
 > `sumCollectionsByPeriod`). Hari/Minggu Ini tetap wall-clock (aktivitas,
 > bukan atribusi).
 
-### 5.3 Prepare Draft Penugasan (C1-T3, robot)
+### 5.2 Prepare Draft Penugasan (C1-T3, robot)
 
 **Endpoint:** `POST /scheduler/prepare-draft` (kunci `x-internal-api-key`)
 

@@ -69,7 +69,7 @@ Officer opens app
 | Cache & Queue | Redis 7 + BullMQ |
 | Storage | Cloudflare R2 (QR PDF) |
 | Push Notif | Firebase Cloud Messaging |
-| WhatsApp | Gateway Baileys self-hosted (`apps/whatsapp-gateway`) — satu-satunya jalur WA; Fonnte/Meta Graph akan dihapus pada batch kode terpisah, jangan tambah pemakaian baru |
+| WhatsApp | Gateway Baileys self-hosted (`apps/whatsapp-gateway`) — satu-satunya jalur WA; provider langsung Fonnte/Meta sudah dihapus di Batch 13 (D-32), jangan tambah pemakaian baru |
 
 ---
 
@@ -83,7 +83,7 @@ Officer opens app
 | Revocation | Per-device via Redis key + `revokedAt` di `user_sessions` |
 | Redis Fallback | Fail-closed di production (503); fallback + warning di dev |
 | Biometrik Mobile | Opsional — sidik jari sebagai gate ke refresh token di Keystore |
-| OTP Login | Dikirim via WhatsApp melalui gateway Baileys (satu-satunya jalur WA; Fonnte/Meta akan dihapus pada batch kode) |
+| OTP Login | Dikirim via WhatsApp melalui gateway Baileys (satu-satunya jalur WA; tanpa gateway → `502 WA_NOT_CONFIGURED`) |
 | Blacklist AT | Tidak digunakan — terima window revoke 15 menit (D-07) |
 
 ## Container Architecture
