@@ -4,7 +4,7 @@
 > Setiap sub-bab implementation plan mereferensikan dokumen ini untuk keputusan yang belum final.
 > Update status kolom **Keputusan** segera setelah ada kesepakatan, lalu sesuaikan task di sub-bab terkait.
 
-Terakhir diperbarui: 2026-12-26
+Terakhir diperbarui: 2026-12-29
 
 ---
 
@@ -248,6 +248,54 @@ Terakhir diperbarui: 2026-12-26
 
 ---
 
+### D-19 — Istilah Netral Pengganti Label Eskalasi
+
+| Atribut | Detail |
+|---------|--------|
+| **ID** | D-19 |
+| **Status** | ✅ Diputuskan |
+| **Konteks** | Label "Eskalasi >24 jam" menyiratkan perpindahan kewenangan, padahal sejak revisi 2026-11-03 Staf Pengumpulan dan Staf Keuangan dapat menyetujui draft periode kapan pun; penanda >24 jam hanya penanda waktu menunggu. |
+| **Keputusan** | Label UI memakai istilah netral "Menunggu lama" (status internal `ESCALATED` boleh tetap sebagai kode). Sudah terimplementasi di mobile (`KeuanganScreen`, `PersetujuanScreen`). |
+| **Diputuskan oleh** | Pemilik repo — 23 Desember 2026 (audit ulang role non-PPK); dicatat ke log 29 Desember 2026 |
+
+---
+
+### D-20 — Force-Finalize Dipertahankan untuk Admin Ranting
+
+| Atribut | Detail |
+|---------|--------|
+| **ID** | D-20 |
+| **Status** | ✅ Diputuskan |
+| **Konteks** | Dokumen 19 November 2026 memutuskan force-FINAL dihapus, tetapi server dan teks UI mempertahankannya tanpa tombol pemilik aksi. |
+| **Keputusan** | Force-finalize dipertahankan sebagai kewenangan Admin Ranting untuk rantingnya: hanya bila BA PPK sudah ditandatangani PPK dan di-countersign, masih ada tugas aktif tersisa, dengan alasan tertulis yang tercatat audit; tidak dapat menimpa syarat tanda tangan. Tombol UI dibangun di mobile (`RekapScreen`). Dokumen penghapusan 19 November tidak berlaku. |
+| **Diputuskan oleh** | Pemilik repo — 23 Desember 2026 (audit ulang role non-PPK); dicatat ke log 29 Desember 2026 |
+
+---
+
+### D-21 — Backup Hanya Admin Kecamatan
+
+| Atribut | Detail |
+|---------|--------|
+| **ID** | D-21 |
+| **Status** | ✅ Diputuskan |
+| **Konteks** | Endpoint backup global semula mengizinkan Admin Ranting memulai/menghentikan backup, melawan SOP. |
+| **Keputusan** | Status/start/stop backup hanya untuk `ADMIN_KECAMATAN`. Sudah terimplementasi di `apps/backend/src/routes/admin/backup.ts`. |
+| **Diputuskan oleh** | Pemilik repo — 23 Desember 2026 (audit ulang role non-PPK); dicatat ke log 29 Desember 2026 |
+
+---
+
+### D-22 — Label Resmi STAF_KEUANGAN adalah "Staf Keuangan"
+
+| Atribut | Detail |
+|---------|--------|
+| **ID** | D-22 |
+| **Status** | ✅ Diputuskan |
+| **Konteks** | Label role `STAF_KEUANGAN` tidak seragam antar app dan masih tercampur sebutan Bendahara. |
+| **Keputusan** | Label resmi role di semua app adalah "Staf Keuangan". Kata "Bendahara" hanya untuk sebutan jabatan penandatangan BA (Bendahara Ranting/MWC), bukan label role. |
+| **Diputuskan oleh** | Pemilik repo — 23 Desember 2026 (audit ulang role non-PPK); dicatat ke log 29 Desember 2026 |
+
+---
+
 ## Ringkasan Status
 
 | ID | Topik | Status | Sub-bab |
@@ -270,5 +318,9 @@ Terakhir diperbarui: 2026-12-26
 | D-16 | Mode kerja agent-driven | ✅ Diputuskan | Harness agent |
 | D-17 | Platform mobile: APK Android + PWA iPhone | ✅ Diputuskan | Harness agent |
 | D-18 | Tes unit di `__tests__` | ✅ Diputuskan (ditegakkan skrip) | Harness agent |
+| D-19 | Istilah netral "Menunggu lama" | ✅ Diputuskan | Audit role non-PPK |
+| D-20 | Force-finalize Admin Ranting dipertahankan | ✅ Diputuskan | Audit role non-PPK |
+| D-21 | Backup hanya Admin Kecamatan | ✅ Diputuskan | Audit role non-PPK |
+| D-22 | Label resmi "Staf Keuangan" | ✅ Diputuskan | Audit role non-PPK |
 
-> 🎉 **SEMUA 18 KEPUTUSAN SUDAH DIPUTUSKAN!** Bebas hambatan untuk memulai pengerjaan sub-bab.
+> 🎉 **SEMUA 22 KEPUTUSAN SUDAH DIPUTUSKAN!** Bebas hambatan untuk memulai pengerjaan sub-bab.

@@ -10,7 +10,7 @@ trigger: manual
 
 ## Status Saat Ini
 
-- Diperbarui: 2026-12-29 (perbaikan 11 alert CodeQL kualitas tersisa di branch `fix/codeql-quality-2026-12-29`)
+- Diperbarui: 2026-12-29 (sinkronisasi aturan: model dua jalur staging/main di 00-project-overview, keputusan audit D-19–D-22 dicatat ke decisions-log)
 - Fase aktif: pasca-Batch 12 — gerbang rilis PWA
 - Batch terakhir: Batch 12 — 26 Des 2026 (commit `402f7ae`, `80a60df`, `b9a0db3`)
 - Batch berikutnya: belum ditentukan
