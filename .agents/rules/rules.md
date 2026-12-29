@@ -25,5 +25,5 @@ trigger: manual
 # API Security & Integrations
 - Otorisasi: Semua endpoint (kecuali login) WAJIB dilindungi oleh validasi JWT dan Role-Based Access Control (RBAC) yang ketat.
 - Background Jobs: Gunakan BullMQ + Redis untuk antrean tugas asinkron.
-- Integrasi Eksternal: Pengiriman WhatsApp hanya memakai gateway Baileys self-hosted (satu-satunya jalur; Fonnte dan Meta Graph dihapus pada batch kode tersendiri, keputusan 29 Des 2026); notifikasi masuk antrean BullMQ worker dengan hingga 10 attempt dan exponential backoff 3 detik.
+- Integrasi Eksternal: Pengiriman WhatsApp hanya memakai gateway Baileys self-hosted (satu-satunya jalur; Fonnte dan Meta Graph sudah dihapus dari kode di Batch 13, keputusan 29 Des 2026); notifikasi masuk antrean BullMQ worker dengan hingga 10 attempt dan exponential backoff 3 detik.
 - Error Handling: Gunakan Global Error Handler yang mengembalikan format JSON konsisten.

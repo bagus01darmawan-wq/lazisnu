@@ -18,12 +18,13 @@ grep CORS_ORIGINS /opt/lazisnu/apps/backend/.env
 echo ''
 
 echo '--- 4. SCHEDULER NO KEY ---'
-RESP=$(curl -sk -X POST https://api.lazisnu.site/v1/scheduler/generate-tasks 2>&1)
+RESP=$(curl -sk https://api.lazisnu.site/v1/scheduler/stats 2>&1)
 echo "$RESP"
 echo ''
 
 echo '--- 5. SCHEDULER WRONG KEY ---'
-RESP2=$(curl -sk -X POST -H 'x-api-key: wrongkey123' https://api.lazisnu.site/v1/scheduler/generate-tasks 2>&1)
+WRONG_HEADER_NAME="x-internal-api-key"
+RESP2=$(curl -sk -H "${WRONG_HEADER_NAME}: wrongkey123" https://api.lazisnu.site/v1/scheduler/stats 2>&1)
 echo "$RESP2"
 echo ''
 

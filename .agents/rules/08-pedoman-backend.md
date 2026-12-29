@@ -111,10 +111,9 @@ Query harus:
 Satu-satunya jalur WhatsApp adalah gateway Baileys self-hosted
 (`apps/whatsapp-gateway`), dihubungi backend/worker lewat
 `WA_GATEWAY_QUEUE_URL` + `WA_GATEWAY_QUEUE_TOKEN` (lihat
-`09-environment-variables.md`). Keputusan pemilik 29 Des 2026: provider
-Fonnte dan Meta Graph dihapus sampai ke akar pada batch kode tersendiri;
-sampai batch itu mendarat, jangan menambah fitur atau konfigurasi baru di
-jalur provider lama.
+`09-environment-variables.md`). Keputusan pemilik 29 Des 2026 (D-32):
+provider Fonnte dan Meta Graph sudah dihapus sampai ke akar di Batch 13;
+jangan menambah fitur atau konfigurasi baru di jalur provider lama.
 
 ```typescript
 // Prinsip utama:

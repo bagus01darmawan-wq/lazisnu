@@ -336,7 +336,7 @@ export async function assignmentsRoutes(fastify: FastifyInstance) {
       // dua assign bersamaan untuk kaleng yang sama menjadi serial, yang
       // kedua melihat hasil yang pertama dan melewatinya — bukan menugaskan
       // ulang. Pola lock yang sama dipakai bulk-cans, POST /assignments,
-      // transfer, dan scheduler/generate-tasks.
+      // transfer, dan scheduler/prepare-draft.
       const { newAssignments, assignedCount } = await db.transaction(async (tx) => {
         const candidates = await tx
           .select({ id: schema.cans.id })

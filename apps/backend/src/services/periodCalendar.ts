@@ -43,7 +43,7 @@ export interface PeriodBoundaries {
   kunciPeriodeStart: Date;
 }
 
-/** Batas validasi input — cerminan `generateTasksSchema` di routes/scheduler.ts. */
+/** Batas validasi input — cerminan `periodInputSchema` di routes/scheduler.ts. */
 const MIN_YEAR = 2020;
 const MAX_YEAR = 2100;
 

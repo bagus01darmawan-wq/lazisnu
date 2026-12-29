@@ -40,15 +40,16 @@ docker compose up -d --build
 docker compose restart backend worker
 ```
 
-### WhatsApp Token (Fonnte/Meta)
+### Token Gateway WhatsApp (Baileys)
 
-**Dampak:** Notifikasi WA gagal sampai token baru aktif.
+**Dampak:** Notifikasi dan OTP WhatsApp gagal sampai token baru aktif. Tidak ada provider langsung Fonnte/Meta (D-32).
 
 ```bash
-# 1. Generate token baru di dashboard provider
-# 2. Update WA_ACCESS_TOKEN di apps/backend/.env
-# 3. Restart worker
-docker compose restart worker
+# 1. Generate token baru 43 karakter base64url (mis. openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
+# 2. Update WA_GATEWAY_QUEUE_TOKEN (dan WA_GATEWAY_DIRECTORY_TOKEN bila perlu) di apps/backend/.env
+#    serta token antrean yang sama di .env gateway
+# 3. Restart backend, worker, dan gateway
+docker compose restart backend worker
 ```
 
 ### Cloudflare R2 Keys
@@ -82,7 +83,7 @@ docker compose restart backend
 |----------|--------|
 | 30 hari | JWT_ACCESS_SECRET, JWT_REFRESH_SECRET |
 | 90 hari | DATABASE_URL password, REDIS_URL password |
-| 90 hari | WA_ACCESS_TOKEN, R2 keys |
+| 90 hari | WA_GATEWAY_QUEUE_TOKEN, WA_GATEWAY_DIRECTORY_TOKEN, R2 keys |
 | 90 hari | INTERNAL_API_KEY, APP_SECRET |
 | 180 hari | API keys yang tidak sering berubah |
 

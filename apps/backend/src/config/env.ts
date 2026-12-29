@@ -34,12 +34,6 @@ const envSchema = z.object({
   // API
   API_BASE_URL: z.string().default('http://localhost:3001'),
 
-  // WhatsApp Business API
-  WA_PROVIDER: z.enum(['meta', 'fonnte']).default('meta'),
-  WA_BUSINESS_API_URL: z.string().optional(),
-  WA_PHONE_NUMBER_ID: z.string().optional(),
-  WA_ACCESS_TOKEN: z.string().optional(),
-
   // Firebase
   FIREBASE_PROJECT_ID: z.string().optional(),
   FIREBASE_PRIVATE_KEY: z.string().optional(),

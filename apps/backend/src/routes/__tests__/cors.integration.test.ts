@@ -53,7 +53,6 @@ jest.mock('../../config/env', () => {
       JWT_REFRESH_TTL_PETUGAS: '365d',
       CORS_ORIGINS: whitelist,
       API_BASE_URL: 'http://localhost:3001',
-      WA_PROVIDER: 'meta',
     },
     isProduction: true,
     isDevelopment: false,

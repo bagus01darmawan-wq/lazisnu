@@ -10,12 +10,12 @@ trigger: manual
 
 ## Status Saat Ini
 
-- Diperbarui: 2026-12-29 (perbaikan filter path dan trigger push workflow CI/image)
-- Batch dokumentasi 29 Des 2026: aturan disisir mengikuti keputusan pemilik atas 15 temuan sisir aturan (kontrak nominal BERISI/KOSONG, Baileys satu-satunya jalur WhatsApp, nama env aktual + `.env.example` PWA/gateway, Node >=22/CI-Docker 24, APK 2 varian, contoh salah diganti penunjuk kode, dokumen UI 07/11/12 ditandai PAUSE menunggu perubahan tampilan mengikuti mock dashboard). Ini batch dokumentasi: penghapusan kode provider Fonnte/Meta dan pekerjaan kode lain dari keputusan tersebut menyusul pada batch kode tersendiri.
+- Diperbarui: 2026-12-30 (Batch 13 — penutupan `generate-tasks` D-29 dan penghapusan provider WhatsApp Fonnte/Meta D-32)
+- Batch dokumentasi 29 Des 2026: aturan disisir mengikuti keputusan pemilik atas 15 temuan sisir aturan (kontrak nominal BERISI/KOSONG, Baileys satu-satunya jalur WhatsApp, nama env aktual + `.env.example` PWA/gateway, Node >=22/CI-Docker 24, APK 2 varian, contoh salah diganti penunjuk kode, dokumen UI 07/11/12 ditandai PAUSE menunggu perubahan tampilan mengikuti mock dashboard). Batch dokumentasi ini sudah masuk `staging` lewat PR #271/#272; verifikasi penutupannya ada di PR #275.
 - Fase aktif: pasca-Batch 12 — gerbang rilis PWA
-- Batch terakhir: Batch 12 — 26 Des 2026 (commit `402f7ae`, `80a60df`, `b9a0db3`)
-- Batch berikutnya: Batch dokumentasi sisir aturan — 15 temuan (29 Des 2026; rincian di atas)
-- Jarak `staging` ke `main`: 327 commit (diukur 29 Des 2026 terhadap `origin/main`; `origin/main` juga punya 11 commit lama yang belum ada di `staging`)
+- Batch terakhir: Batch 13 — 30 Des 2026 (PR #276; D-29 menutup `POST /v1/scheduler/generate-tasks`, D-32 menghapus kode/env/test provider Fonnte/Meta sehingga WhatsApp hanya lewat gateway Baileys dan OTP tanpa gateway mengembalikan `502 WA_NOT_CONFIGURED`; D-27 dicatat sudah selesai di Batch 8 `0558868`)
+- Batch berikutnya: belum ditetapkan pemilik — jangan mulai batch baru tanpa perintah eksplisit. Gerbang rilis PWA masih tertunda (daftar di bawah).
+- Jarak `staging` ke `main`: 330 commit (diukur 29 Des 2026 terhadap `origin/main` `a2b3394`; `origin/main` juga punya 11 commit lama yang belum ada di `staging`)
 
 ## Gerbang Rilis Tertunda
 
@@ -27,7 +27,9 @@ Rujukan: `docs/pwa-241-progress.md` dan `README.md`.
 
 ## Jangan Diulang
 
-Belum ada entri. Bila ada, tulis satu entri per baris.
+- Jangan menghidupkan kembali provider WhatsApp Fonnte/Meta atau env `WA_PROVIDER`/`WA_BUSINESS_API_URL`/`WA_PHONE_NUMBER_ID`/`WA_ACCESS_TOKEN`: D-32 sudah dieksekusi di Batch 13, satu-satunya jalur WA adalah gateway Baileys (`WA_GATEWAY_*`).
+- Jangan menghidupkan kembali endpoint `POST /v1/scheduler/generate-tasks`: D-29 sudah dieksekusi di Batch 13; penugasan robot hanya lewat `prepare-draft` + persetujuan staf dan penugasan manual Admin Ranting.
+- Jangan mengulang batch dokumentasi sisir aturan 29 Des 2026 (15 temuan); sudah masuk lewat PR #271/#272 dan diverifikasi di PR #275.
 
 ## Keputusan
 

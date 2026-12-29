@@ -57,14 +57,13 @@ CORS_ORIGINS=*
 API_BASE_URL=http://localhost:3001
 
 # ── WhatsApp (gateway Baileys, satu-satunya jalur) ───────────────
-# Keputusan pemilik 29 Des 2026: hanya gateway Baileys self-hosted
+# Keputusan pemilik 29 Des 2026 (D-32): hanya gateway Baileys self-hosted
 # (apps/whatsapp-gateway) yang dipakai. Provider Fonnte dan Meta Graph
-# dihapus sampai ke akar pada batch kode tersendiri; variabel provider
+# sudah dihapus sampai ke akar dari kode di Batch 13; variabel provider
 # lama (WA_PROVIDER, WA_BUSINESS_API_URL, WA_PHONE_NUMBER_ID,
-# WA_ACCESS_TOKEN, WA_TEMPLATE_*) tidak lagi dicantumkan di sini dan
-# jangan dipakai untuk konfigurasi baru. Sampai batch kode itu mendarat,
-# jangan mengubah nilai yang sudah terpasang di lingkungan berjalan
-# tanpa memeriksa jalur worker yang masih membacanya.
+# WA_ACCESS_TOKEN, WA_TEMPLATE_*) tidak dibaca lagi oleh env.ts dan
+# jangan dipakai untuk konfigurasi baru. Bersihkan dan cabut token lama
+# di luar repo setelah rollout.
 WA_GATEWAY_QUEUE_URL=http://localhost:3100
 WA_GATEWAY_QUEUE_TOKEN=ganti_dengan_token_antrean_gateway
 # URL dan token antrean wajib diisi berpasangan; token yang sama diisi
