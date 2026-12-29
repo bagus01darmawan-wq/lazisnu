@@ -19,11 +19,11 @@ trigger: manual
 - Audit Trail: Setiap aksi oleh admin harus mencatat `user_id`, `action_type`, `entity_type`, `entity_id`, dan `ip_address` ke dalam tabel `activity_logs`.
 # Mobile Architecture: Offline-First
 - Platform: APK Android (`apps/mobile`) dan PWA untuk iPhone (`apps/pwa`). Aturan Android-only dicabut; iOS native tidak dikembangkan.
-- Pendekatan Lapangan: Aplikasi petugas dirancang Offline-First untuk area blindspot.
-- Storage & Queue: Wajib menggunakan `react-native-mmkv` untuk penyimpanan token JWT terenkripsi dan antrean lokal (offline queue); PWA memakai IndexedDB untuk antrean lokal.
+- Pendekatan Lapangan: Pencatatan dan antrean submit petugas dirancang Offline-First untuk area blindspot. Resolusi/validasi QR ke server tetap membutuhkan koneksi; saat offline hanya kaleng yang sudah ter-cache di perangkat yang bisa dibuka.
+- Storage & Queue: Access token dan refresh token sesi aktif serta antrean lokal disimpan di `react-native-mmkv` terenkripsi; kunci enkripsi MMKV dan salinan refresh token (biometrik/pemulihan sesi) disimpan di Android Keystore / iOS Keychain. PWA memakai IndexedDB untuk antrean lokal.
 - Network Handling: Gunakan NetInfo. Saat koneksi hilang, simpan submit ke MMKV. Saat koneksi kembali, jalankan auto-sync ke backend di latar belakang tanpa intervensi petugas.
 # API Security & Integrations
 - Otorisasi: Semua endpoint (kecuali login) WAJIB dilindungi oleh validasi JWT dan Role-Based Access Control (RBAC) yang ketat.
 - Background Jobs: Gunakan BullMQ + Redis untuk antrean tugas asinkron.
-- Integrasi Eksternal: Pengiriman WhatsApp memakai gateway Baileys self-hosted; notifikasi masuk antrean BullMQ worker dengan hingga 10 attempt dan exponential backoff 3 detik.
+- Integrasi Eksternal: Pengiriman WhatsApp hanya memakai gateway Baileys self-hosted (satu-satunya jalur; Fonnte dan Meta Graph dihapus pada batch kode tersendiri, keputusan 29 Des 2026); notifikasi masuk antrean BullMQ worker dengan hingga 10 attempt dan exponential backoff 3 detik.
 - Error Handling: Gunakan Global Error Handler yang mengembalikan format JSON konsisten.

@@ -10,8 +10,8 @@ trigger: manual
 ## Stack & Versi
 
 ```
-Runtime   : Node.js 20 LTS recommended
-Minimum   : Node.js >=18 sesuai root package.json
+Runtime   : Node.js >=22 sesuai engines root dan apps/backend/package.json
+CI/Docker : Node.js 24 (workflow GitHub Actions dan Dockerfile)
 Framework : Fastify 5.x + TypeScript
 ORM       : Drizzle ORM
 Database  : PostgreSQL 16 recommended / PostgreSQL 14+ compatible jika environment masih lama
@@ -22,8 +22,8 @@ Validator : Zod
 
 Catatan:
 - Ikuti `package.json` root dan `apps/backend/package.json` sebagai sumber kebenaran dependency aktual.
-- Jangan memberi saran yang membutuhkan Node.js >20 kecuali dependency project sudah mendukung dan user menyetujui upgrade.
-- Untuk deployment baru, gunakan Node.js 20 LTS agar konsisten dan aman.
+- Syarat minimum Node.js >=22; CI dan Docker memakai Node.js 24. Jangan
+  menulis aturan atau konfigurasi baru yang mengasumsikan Node.js 20.
 
 ---
 
@@ -90,9 +90,11 @@ cans
 assignments
 resultOutcome
 submitSequence
-isLatest
-reason
 ```
+
+Contoh nama di atas hanya ilustrasi gaya; nama kolom/field aktual mengikuti
+`apps/backend/src/database/schema.ts` dan skema route terkait — jangan
+menyalin daftar field ke aturan ini.
 
 Label UI boleh tetap bahasa Indonesia seperti “Kaleng”, “Koleksi”, dan “Penugasan”. Jangan membuat field baru hanya karena perbedaan istilah bahasa.
 
@@ -106,12 +108,20 @@ Query harus:
 
 ## BullMQ — WhatsApp Queue
 
+Satu-satunya jalur WhatsApp adalah gateway Baileys self-hosted
+(`apps/whatsapp-gateway`), dihubungi backend/worker lewat
+`WA_GATEWAY_QUEUE_URL` + `WA_GATEWAY_QUEUE_TOKEN` (lihat
+`09-environment-variables.md`). Keputusan pemilik 29 Des 2026: provider
+Fonnte dan Meta Graph dihapus sampai ke akar pada batch kode tersendiri;
+sampai batch itu mendarat, jangan menambah fitur atau konfigurasi baru di
+jalur provider lama.
+
 ```typescript
 // Prinsip utama:
 // 1. Insert collection berhasil.
 // 2. Push job ke queue WhatsApp.
 // 3. Response API tidak menunggu WA selesai.
-// 4. Worker mengirim WA dan mencatat status.
+// 4. Worker meneruskan job ke gateway Baileys dan mencatat status.
 ```
 
 Aturan:
@@ -157,7 +167,7 @@ Jangan pernah log:
 - JWT token;
 - JWT secret;
 - private key;
-- access token WhatsApp;
+- token gateway WhatsApp (`WA_GATEWAY_*`);
 - nomor HP pengguna di log level INFO/DEBUG.
 
 ---

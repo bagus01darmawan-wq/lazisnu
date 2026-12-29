@@ -4,6 +4,12 @@ trigger: manual
 
 # 12 - Standar UI Web Dashboard
 
+> **⏸ PAUSE — 29 Desember 2026.** Tampilan web akan diubah secara
+> menyeluruh mengikuti mock dashboard LAZISNU yang sudah ada. Dokumen ini
+> **jangan dipakai sebagai acuan baru** (standar, contoh, maupun larangan
+> di dalamnya) sampai ditulis ulang mengikuti mock tersebut. Untuk
+> perilaku yang sudah berjalan, kode aktual yang menang.
+
 Dokumen ini adalah standar resmi untuk seluruh komponen UI interaktif pada aplikasi web dashboard Lazisnu. Referensi utama: halaman `cans/page.tsx` (implementasi paling matang). Setiap modul baru atau modifikasi **WAJIB** mengacu panduan ini.
 
 ---
@@ -574,7 +580,7 @@ Hasil audit membandingkan `cans/page.tsx` (referensi) vs halaman lain:
 - **DILARANG** warna Toolbar selain `bg-[#6B9E9F]` tanpa persetujuan — menjaga konsistensi lintas halaman.
 - **DILARANG** warna hardcoded di luar palet resmi tanpa alasan kuat.
 - **DILARANG** membuat komponen modal baru secara inline jika `<Modal>` sudah tersedia.
-- **DILARANG** menggunakan `toast.promise()` — selalu gunakan pola `try/catch` + `toast.success/error`.
+- Pola toast mengikuti kode halaman terkait yang berjalan (Sonner; `toast.promise()` dipakai di beberapa halaman aktual) — contoh/larangan toast lama di dokumen pause ini bukan acuan.
 ---
 
 ## 14. Mobile-First — Android 360px (WAJIB)

@@ -7,18 +7,27 @@ trigger: manual
 
 ---
 
-## BR-01: Immutable Collections
+## BR-01: Immutable Collections (policy vs enforcement)
 
 ```
-FORBIDDEN:
-  DELETE FROM collections WHERE ...
-  UPDATE collections SET nominal = ...
-  UPDATE collections SET payment_method = ...
-  UPDATE collections SET officer_id = ...
+POLICY (must hold in all code):
+  FORBIDDEN:
+    DELETE FROM collections WHERE ...
+    UPDATE collections SET nominal = ...
+    UPDATE collections SET officer_id = ...   (or other transaction identity)
 
-ALLOWED (only exception):
-  UPDATE collections SET is_latest = false ...
-  (only for versioning flag during re-submit)
+  Corrections only via re-submit: INSERT a new record with
+  submit_sequence + 1. There is NO is_latest exception — that column was
+  dropped in migration 0002_great_virginia_dare.sql.
+
+DATABASE ENFORCEMENT (narrower — do not overclaim):
+  Migration 0004_immutable_rule.sql only blocks DELETE and UPDATE that
+  changes nominal (PostgreSQL RULE ... DO INSTEAD NOTHING). Updates to
+  other columns pass the database rule and are forbidden by policy only.
+  The backend `migrate`/`db:push` scripts run `drizzle-kit push`, which can
+  skip migration files, so the rule's presence in a deployed database is
+  not proven by this repo. Strengthening the fence is deferred
+  (owner decision 2026-12-29).
 
 REASON: Collection data is financial proof that must be fully auditable.
 ```
@@ -27,125 +36,125 @@ REASON: Collection data is financial proof that must be fully auditable.
 
 ## BR-02: QR Code — Authenticated Exact Match
 
-```typescript
-// VALIDATION (when officer scans QR — GET /v1/mobile/scan/:qrCode):
-1. Validate raw qr_code without trim/case conversion       → if failed: QR_INVALID
-2. Authenticate officer via JWT                            → if failed: UNAUTHORIZED
-3. Check can.is_active = true                              → if false: QR_INVALID
-4. Check active assignment for this officer/current period → if none: QR_NOT_ASSIGNED
-5. Check no collection with isLatest=true                  → if exists: QR_ALREADY_SUBMITTED
-6. All pass → return assignment-shaped task details
+Validasi scan adalah panggilan online: `GET /v1/mobile/scan/:qrCode`.
+Jangan menyalin urutan validasi dari dokumen ini — sumber kebenarannya
+handler scan di `apps/backend/src/routes/mobile/tasks.ts` dan klasifikasi
+di `apps/backend/src/services/scanClassification.ts`. Ringkasan perilaku
+aktual handler tersebut:
+
 ```
+1. Akun harus petugas (user.officerId ada)     → jika tidak: 403 FORBIDDEN
+2. Format qr_code valid (tanpa trim/konversi)  → jika tidak: 400 QR_INVALID
+3. Kaleng ditemukan                            → jika tidak: 404 CAN_NOT_FOUND
+4. Kaleng aktif                                → DIKEMBALIKAN: 400 CAN_RETURNED,
+                                                 nonaktif lain: 400 QR_INVALID
+5. Klasifikasi assignment MILIK petugas ini (lintas periode):
+     bukan tugasnya        → 403 QR_NOT_ASSIGNED
+     tugas periode lain    → 409 QR_WRONG_PERIOD
+     periode terkunci      → 409 QR_PERIOD_CLOSED
+     sudah terkumpul       → 409 QR_ALREADY_SUBMITTED
+6. Lolos → detail tugas berbentuk assignment
+```
+
+Tidak ada pemeriksaan `isLatest` — kolom `is_latest` sudah dihapus
+(migrasi 0002).
 
 ---
 
-## BR-03: WhatsApp Notification — Mandatory After Submit
+## BR-03: WhatsApp Notification — Mandatory After Submit, Baileys Only
 
 ```
 RULE: Every successful collections INSERT MUST trigger a WA job to BullMQ.
 WA must not be blocking — should be async via queue.
 
-FLOW:
+SATU-SATUNYA JALUR WA: gateway Baileys self-hosted
+(apps/whatsapp-gateway). Keputusan pemilik 2026-12-29: provider Fonnte dan
+Meta Graph akan dihapus sampai ke akar pada batch kode terpisah — jangan
+menambah pemakaian baru, dan jangan menulis aturan/dokumen seolah keduanya
+jalur resmi. (Kode provider lama di services/whatsapp.ts masih ada sampai
+batch penghapusan itu berjalan.)
+
+FLOW (sumber kebenaran: apps/backend/src/workers/whatsapp.worker.ts dan
+apps/backend/src/services/whatsapp.ts — prepareGatewayNotification):
   POST /v1/mobile/collections
     → DB INSERT success
-    → push job { collectionId } to queue 'whatsapp-notifications'
+    → push job to queue 'whatsapp-notifications'
     → return 201 to client (don't wait for WA sent)
-
   Worker whatsapp.worker.ts:
-    → take job from queue
-    → query collection + can details
-    → send WA via Meta Graph API
-    → log to notifications table
+    → take job, prepare gateway payload, POST to the Baileys gateway
+      queue endpoint for the branch
+    → delivery/receipts logged via the gateway path
+  Di production/staging, gateway yang belum terkonfigurasi adalah
+  kegagalan jelas — worker tidak jatuh ke provider langsung.
 ```
 
 ---
 
 ## BR-04: Offline Queue & Sync Batch Contract
 
-```typescript
-// 1. Local Queue item (stored in MMKV):
-interface QueuedCollection {
-  offline_id: string;
-  assignment_id: string;
-  can_id: string;
-  nominal: number;
-  collected_at: string;
-  latitude?: number;
-  longitude?: number;
-  // Local metadata:
-  retry_attempts: number;
-  error_type?: string;
-  error_message?: string;
-}
+Jangan menyalin bentuk antrean/payload dari dokumen ini; keduanya berubah
+mengikuti kontrak. Sumber kebenaran:
 
-// 2. Batch Sync Request payload item (sent to API - strict validation):
-interface BatchCollectionRequestItem {
-  offline_id: string;
-  assignment_id: string;
-  can_id: string;
-  nominal: number;
-  collected_at: string;
-  latitude?: number;
-  longitude?: number;
-  device_info?: DeviceInfo;
-  // Note: payment_method and transfer_receipt_url are rejected in batch sync!
-}
-```
+- Payload batch yang diterima server: `batchCollectionSchema` /
+  `batchCollectionItemSchema` di
+  `apps/backend/src/routes/mobile/schemas.ts` (strict — field tak dikenal
+  ditolak).
+- Antrean lokal mobile: `apps/mobile/src/services/offline/`
+  (`queue.ts`, `actionQueue.ts`, `sync.ts`, `corrections.ts`) dan
+  `apps/mobile/src/stores/useCollectionStore.ts`.
+- Kontrak hasil BERISI/KOSONG pada payload: lihat BR-06.
 
 ---
 
 ## BR-05: Role Filtering — Mandatory
 
-```typescript
-// ADMIN_RANTING → filter by branch_id:
-if (user.role === 'ADMIN_RANTING') {
-  query = query.where(eq(table.branchId, user.branchId))
-}
+Jangan menyalin contoh filter dari dokumen ini; pakai helper yang ada:
+`apps/backend/src/utils/role-scope.ts` (filter scope query list),
+`apps/backend/src/utils/scope.ts` (ringkasan scope user), dan
+`apps/backend/src/middleware/ownership.ts` (ownership per-record).
 
-// PETUGAS → only their own data:
-if (user.role === 'PETUGAS') {
-  query = query.where(eq(table.officerId, user.id))
-}
-```
+Prinsip yang tidak boleh dilanggar:
+
+- `collections.officer_id` / `assignments.officer_id` menunjuk
+  `officers.id`: filter petugas memakai `user.officerId` (dari record
+  officers), **bukan** `user.id`.
+- `collections` tidak punya kolom `branch_id`: scope ADMIN_RANTING untuk
+  collections harus lewat join `cans`/`officers`/`assignments`, bukan
+  filter `branch_id` langsung pada collections. Filter `branch_id` hanya
+  untuk tabel yang memang punya kolom itu.
 
 ---
 
-## BR-06: `nominal: 0` Adalah VALID untuk Collection Submission
+## BR-06: Kontrak Hasil BERISI / KOSONG dan Nominal
+
+Sumber kebenaran: `apps/backend/src/routes/mobile/schemas.ts`
+(`refineResultAndNominal`, `collectionSchema`, `batchCollectionItemSchema`,
+`resubmitSchema`). Ringkasan kontrak aktual:
 
 ```
-RULE: submitCollection, batchCollection, dan resubmit HARUS menerima
-      nominal = 0. DILARANG mengubah schema menjadi .positive() atau
-      .gt(0) yang menolak 0.
+SUBMIT & BATCH (collectionSchema / batchCollectionItemSchema):
+  - result_outcome = 'BERISI' → nominal WAJIB bilangan bulat positif (≥ 1).
+  - result_outcome = 'KOSONG' → nominal TIDAK dikirim petugas; server
+    menetapkan nominal internal 0. KOSONG yang membawa nominal > 0 ditolak.
+  - Bentuk transisi lama tetap diterima agar antrean APK lama tidak
+    terputus: KOSONG + nominal 0, atau tanpa result_outcome (nominal wajib
+    diisi pada bentuk lama ini).
+  - Nominal negatif selalu ditolak.
 
-SCHEMA: z.number().min(0)  ← benar, JANGAN diubah ke .positive()
+RESUBMIT (resubmitSchema) — koreksi nominal:
+  - nominal WAJIB bilangan bulat ≥ 1 (min(1)); resubmit nominal 0 DITOLAK.
+  - alasan_resubmit wajib (minimal 5 karakter).
+  - Batas atas mengikuti konstanta bersama di @lazisnu/shared-types.
 
-REASON: nominal adalah jumlah donasi sukarela. Pemilik kaleng (tempat
-        donasi) berhak memberikan nominal berapapun — termasuk Rp 0.
-        "Berapapun" tidak mengecualikan 0. Collection dengan nominal 0
-        adalah record sah yang menandakan petugas sudah mengunjungi
-        lokasi namun kaleng kosong / tidak ada donasi masuk.
+DATABASE: collections.nominal bigint NOT NULL tanpa CHECK (nominal > 0) —
+baris KOSONG sah menyimpan 0; penegakan BERISI > 0 ada di schema API di
+atas, bukan di CHECK database. Jangan menambahkan .positive()/CHECK > 0
+yang menolak baris KOSONG, dan jangan melonggarkan resubmit menerima 0.
 
-AUDIT VALUE: nominal: 0 MEMBANTU audit trail:
-  - Tanpa record → petugas TIDAK PERNAH ke lokasi
-  - Dengan record nominal: 0 → petugas PERGI, kaleng kosong/tidak ada donasi
-  - Dengan record nominal > 0 → normal collection
-
-  Perbedaan ini penting untuk evaluasi: lokasi mana yang perlu perhatian
-  khusus (rendah donasi / tidak ada donasi), petugas mana yang rajin
-  kunjungan, dan lain-lain.
-
-NEGATIVE: nominal negatif TETAP ditolak. Donasi tidak mungkin negatif
-          (tidak ada konteks "berhutang donasi" di Lazisnu). Schema
-          .min(0) sudah benar menangani ini.
-
-APPLIES TO:
-  - collectionSchema.nominal       (apps/backend/src/routes/mobile/schemas.ts:6)
-  - batchCollectionSchema.*.nominal (apps/backend/src/routes/mobile/schemas.ts:23)
-  - resubmitSchema.nominal         (apps/backend/src/routes/mobile/schemas.ts:36)
-
-HISTORY: Sebelum BR-06 ini didefinisikan, ada 2 test di schemas.test.ts
-         yang outdated (menolak nominal: 0). Test sudah di-update untuk
-         match business intent — menerima 0, tetap menolak negatif.
+AUDIT VALUE: record KOSONG (nominal internal 0) membuktikan petugas
+mengunjungi lokasi dan kaleng kosong/tidak ada donasi — berbeda dari
+tidak ada record (petugas tidak pernah ke lokasi) dan dari BERISI
+(nominal > 0, penjemputan normal).
 ```
 
 ---

@@ -5,6 +5,12 @@ trigger: manual
 # Rule: Pedoman Web Dashboard
 # Scope: Web agent — semua task yang menyentuh apps/web/
 
+> **⏸ PAUSE — 29 Desember 2026.** Tampilan web akan diubah secara
+> menyeluruh mengikuti mock dashboard LAZISNU yang sudah ada. Dokumen ini
+> **jangan dipakai sebagai acuan baru** (standar, contoh, maupun larangan
+> di dalamnya) sampai ditulis ulang mengikuti mock tersebut. Untuk
+> perilaku yang sudah berjalan, kode aktual yang menang.
+
 ---
 
 ## Target Pengguna & Platform
@@ -80,10 +86,9 @@ Menu saat ini: Overview, Kelola Kaleng, Penugasan, Manajemen User, Laporan, Re-s
 ## Halaman Laporan & Tabel Koleksi
 
 ```typescript
-// Default tampilan: is_latest = true (hanya data terbaru per kaleng per periode)
-// Toggle "Tampilkan Riwayat Re-Submit":
-//   → tampilkan SEMUA record termasuk yang lama
-//   → beri penanda visual berbeda (background kuning, badge "Revisi")
+// Tampilan default dan riwayat re-submit mengikuti kode halaman laporan
+// aktual (kolom is_latest sudah dihapus dari skema; jangan menghidupkan
+// lagi filter/contoh berbasis is_latest).
 
 // Kolom tabel koleksi default:
 // Tanggal | Petugas | Kaleng (nama pemilik) | Nominal | Status WA
@@ -130,8 +135,9 @@ Menu saat ini: Overview, Kelola Kaleng, Penugasan, Manajemen User, Laporan, Re-s
 
 // Kolom CSV yang dihasilkan:
 // id, tanggal, petugas_nama, kaleng_kode, kaleng_nama_pemilik,
-// nominal, submit_sequence, is_latest,
+// nominal, submit_sequence,
 // alasan_resubmit, wa_status, wa_sent_at
+// (daftar kolom aktual mengikuti kode export yang berjalan)
 
 // PENTING: Gunakan BOM UTF-8 agar Excel Indonesia tidak garbled:
 const BOM = '\uFEFF'
@@ -226,8 +232,9 @@ const csvContent = BOM + rows.join('\n')
 /* - Aktifkan: bg-blue-600 hover:bg-blue-700                                    */
 /* - Semua tombol aksi: h-8 text-xs font-bold rounded-lg text-white shadow-sm transition-all active:scale-95 */
 
-/* FORMAT RESULT TOAST (DILARANG menggunakan toast.promise):                     */
-/* WAJIB menggunakan try-catch + if (response.success):                          */
+/* FORMAT RESULT TOAST: pola toast mengikuti kode halaman terkait yang          */
+/* berjalan (Sonner; toast.promise dipakai di beberapa halaman aktual).        */
+/* Contoh try-catch di bawah hanya ilustrasi lama, bukan larangan pola lain:    */
 /*   try {                                                                        */
 /*     const response: any = await api.delete/post/put(...);                     */
 /*     if (response.success) {                                                    */
@@ -242,7 +249,7 @@ const csvContent = BOM + rows.join('\n')
 /* - Aksi Non-aktifkan / Hapus Permanen: fetchData() LALU toast.success()        */
 /* - Aksi Reaktivasi & Bulk: toast.success() LALU fetchData()                   */
 
-/* 4. Standar Pesan Toast per Aksi (warna otomatis dari react-hot-toast):        */
+/* 4. Standar Pesan Toast per Aksi (ilustrasi lama; ikuti kode aktual):         */
 /*                                                                                */
 /* NON-AKTIFKAN (Kaleng/Petugas):                                                 */
 /*   toast.success('Data kaleng berhasil dinonaktifkan')                         */

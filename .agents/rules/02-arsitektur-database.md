@@ -7,134 +7,53 @@ trigger: manual
 
 ---
 
-## ⚠️ Most Critical Rule
+## ⚠️ Most Critical Rule — Immutable Collections (policy vs enforcement)
 
 ```
-COLLECTIONS table is IMMUTABLE.
-FORBIDDEN to write DELETE or UPDATE queries on the collections table
-to change nominal, method, or transaction identity.
+POLICY (must hold in all code):
+  FORBIDDEN to DELETE from collections or UPDATE its nominal / transaction
+  identity. Corrections only via re-submit: INSERT a new record with
+  submit_sequence + 1. There is NO is_latest exception — that column was
+  dropped from the schema in migration 0002_great_virginia_dare.sql.
 
-The only allowed exception:
-  UPDATE collections SET is_latest = false ...
-  (only for versioning flag during re-submit, not changing transaction data)
-
-This constraint is implemented via PostgreSQL RULE at the database level.
+DATABASE ENFORCEMENT (narrower than the policy — do not overclaim):
+  apps/backend/src/database/migrations/0004_immutable_rule.sql creates two
+  PostgreSQL RULEs only:
+    - DELETE on collections            → DO INSTEAD NOTHING
+    - UPDATE where NEW.nominal <> OLD.nominal → DO INSTEAD NOTHING
+  Updates to other columns are NOT blocked by the database rule; they are
+  forbidden by policy/code review only.
+  Caveat: the backend `migrate` / `db:push` scripts run `drizzle-kit push`,
+  which syncs from schema.ts and can skip migration files, so the presence
+  of these RULEs in a deployed database is not proven by this repo alone.
+  Strengthening the fence is deferred (owner decision 2026-12-29); write
+  rules/docs honestly to match the fence that exists.
 ```
 
 ---
 
-## Complete Schema
+## Schema — Pointer to Source of Truth (no copied table list)
 
-### Table: districts
-```sql
-id          UUID PRIMARY KEY DEFAULT gen_random_uuid()
-code        VARCHAR(10) UNIQUE NOT NULL
-name        VARCHAR(100) NOT NULL
-region_code VARCHAR(5) NOT NULL
-created_at  TIMESTAMP NOT NULL DEFAULT NOW()
-updated_at  TIMESTAMP NOT NULL DEFAULT NOW()
-```
+Do not maintain a copy of the schema in this file; a copied list goes stale.
+The source of truth is:
 
-### Table: branches
-```sql
-id          UUID PRIMARY KEY DEFAULT gen_random_uuid()
-district_id UUID NOT NULL REFERENCES districts(id)
-code        VARCHAR(10) UNIQUE NOT NULL
-name        VARCHAR(100) NOT NULL
-created_at  TIMESTAMP NOT NULL DEFAULT NOW()
-updated_at  TIMESTAMP NOT NULL DEFAULT NOW()
-```
+- `apps/backend/src/database/schema.ts` — every table/column/enum/index
+  (find a table with `grep -n "pgTable('<name>'" apps/backend/src/database/schema.ts`).
+- `apps/backend/src/database/migrations/` — the applied history, in order
+  (`0000_…` onwards); check here before claiming a column/rule exists in a
+  deployed database, keeping the `drizzle-kit push` caveat above in mind.
 
-### Table: users
-```sql
-id            UUID PRIMARY KEY DEFAULT gen_random_uuid()
-email         VARCHAR(255) UNIQUE NOT NULL
-password_hash VARCHAR(255) NOT NULL
-full_name     VARCHAR(100) NOT NULL
-phone         VARCHAR(20) UNIQUE NOT NULL
-role          ENUM('ADMIN_KECAMATAN','ADMIN_RANTING','PETUGAS','STAF_PENGUMPULAN','STAF_KEUANGAN') NOT NULL
-district_id   UUID REFERENCES districts(id)
-branch_id     UUID REFERENCES branches(id)
-is_active     BOOLEAN NOT NULL DEFAULT true
-last_login    TIMESTAMP
-created_at    TIMESTAMP NOT NULL DEFAULT NOW()
-updated_at    TIMESTAMP NOT NULL DEFAULT NOW()
-```
+Facts agents repeatedly get wrong (verify in schema.ts, do not re-copy tables):
 
-### Table: officers
-```sql
-id            UUID PRIMARY KEY DEFAULT gen_random_uuid()
-user_id       UUID UNIQUE NOT NULL REFERENCES users(id)
-employee_code VARCHAR(20) UNIQUE NOT NULL
-full_name     VARCHAR(100) NOT NULL
-phone         VARCHAR(20) UNIQUE NOT NULL
-district_id   UUID NOT NULL REFERENCES districts(id)
-branch_id     UUID NOT NULL REFERENCES branches(id)
-is_active     BOOLEAN NOT NULL DEFAULT true
-created_at    TIMESTAMP NOT NULL DEFAULT NOW()
-updated_at    TIMESTAMP NOT NULL DEFAULT NOW()
-```
-
-### Table: cans
-```sql
-id             UUID PRIMARY KEY DEFAULT gen_random_uuid()
-qr_code        VARCHAR(50) UNIQUE NOT NULL
-branch_id      UUID NOT NULL REFERENCES branches(id)
-owner_name     VARCHAR(100) NOT NULL
-owner_phone    VARCHAR(20) NOT NULL
-owner_address  TEXT NOT NULL
-last_collected_at TIMESTAMP
-total_collected BIGINT DEFAULT 0
-collection_count INTEGER DEFAULT 0
-is_active      BOOLEAN NOT NULL DEFAULT true
-created_at     TIMESTAMP NOT NULL DEFAULT NOW()
-updated_at     TIMESTAMP NOT NULL DEFAULT NOW()
-```
-
-### Table: assignments
-```sql
-id             UUID PRIMARY KEY DEFAULT gen_random_uuid()
-can_id         UUID NOT NULL REFERENCES cans(id)
-officer_id     UUID NOT NULL REFERENCES officers(id)
-period_year    INTEGER NOT NULL
-period_month   INTEGER NOT NULL
-status         ENUM('ACTIVE', 'COMPLETED', 'POSTPONED', 'REASSIGNED') NOT NULL DEFAULT 'ACTIVE'
-assigned_at    TIMESTAMP NOT NULL DEFAULT NOW()
-created_at     TIMESTAMP NOT NULL DEFAULT NOW()
-updated_at     TIMESTAMP NOT NULL DEFAULT NOW()
-```
-
-### Table: collections ⚠️ INSERT ONLY
-```sql
-id                 UUID PRIMARY KEY DEFAULT gen_random_uuid()
-assignment_id      UUID NOT NULL REFERENCES assignments(id)
-can_id             UUID NOT NULL REFERENCES cans(id)
-officer_id         UUID NOT NULL REFERENCES officers(id)
-nominal            BIGINT NOT NULL CHECK (nominal > 0)
-is_latest          BOOLEAN NOT NULL DEFAULT true
-submit_sequence    INTEGER NOT NULL DEFAULT 1
-alasan_resubmit    TEXT                             -- Mandatory if submit_sequence > 1
-collected_at       TIMESTAMP NOT NULL
-submitted_at       TIMESTAMP
-synced_at          TIMESTAMP
-sync_status        ENUM('PENDING', 'COMPLETED', 'FAILED') NOT NULL DEFAULT 'PENDING' -- Note: Local MMKV queue has more granular client-side states
-offline_id         VARCHAR(100)                     -- Local UUID from mobile
-created_at         TIMESTAMP NOT NULL DEFAULT NOW()
-updated_at         TIMESTAMP NOT NULL DEFAULT NOW()
-```
-
-### Table: notifications (WA Logs)
-```sql
-id              UUID PRIMARY KEY DEFAULT gen_random_uuid()
-collection_id   UUID REFERENCES collections(id)
-recipient_phone VARCHAR(20) NOT NULL
-recipient_name  VARCHAR(100)
-message_content TEXT NOT NULL
-status          VARCHAR(20) NOT NULL DEFAULT 'PENDING'
-sent_at         TIMESTAMP
-wa_message_id   VARCHAR(100)
-created_at      TIMESTAMP NOT NULL DEFAULT NOW()
-```
+- `collections.nominal` is `bigint NOT NULL` with **no** `CHECK (nominal > 0)`:
+  `BERISI` rows are positive, `KOSONG` rows store internal nominal 0.
+  The BERISI/KOSONG contract is enforced at the API boundary — see
+  BR-06 in `04-business-rules.md` and
+  `apps/backend/src/routes/mobile/schemas.ts`.
+- `collections` has **no `branch_id` column** (and no `is_latest`): branch
+  scope must go through joins via `cans` / `officers` / `assignments`.
+  See `apps/backend/src/utils/role-scope.ts` and `utils/scope.ts`.
+- `collections.officer_id` references `officers.id`, not `users.id`.
 
 ---
 
