@@ -88,9 +88,9 @@ Officer opens app
 | `web` | 3000 | Next.js dashboard |
 | `nginx` | 80/443 | Reverse proxy + SSL termination |
 
-**Environments:**
-- **Staging**: auto-deploy dari push main (`docker-compose.staging.yml`, port 4000/4001)
-- **Production**: deploy via tag `v*` (docker-compose.yml, port 80/443)
+**Environments (model dua jalur, lihat kontrak di `.github/workflows/ci.yml`):**
+- **`staging` = dapur**: jalur integrasi; CI otomatis pada push/PR, deploy ke VM staging manual via workflow_dispatch pada ref `staging` (`docker-compose.staging.yml`, port 4000/4001)
+- **`main` = produksi**: hanya menerima merge PR dari `staging` yang sudah dicek dengan status `CI status` hijau; push ke `main` men-deploy produksi otomatis (port 80/443). Tag `v*` memicu rilis APK via `release.yml`, bukan deploy produksi langsung.
 
 **Mobile build** (runner GitHub Actions — EAS dihapus 2026-09-02):
 - Tag `v*` → `release.yml`: matriks 3 APK (arm64-v8a, armeabi-v7a, universal) → R2 `apk.lazisnu.site`
