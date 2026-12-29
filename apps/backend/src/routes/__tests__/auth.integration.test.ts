@@ -8,6 +8,29 @@ import bcrypt from 'bcryptjs';
 import { getApp, closeApp, resetApp } from './helpers/app-helper';
 import { db } from '../../config/database';
 
+const mockSubmitGatewayOtpJob = jest.fn(async (..._args: unknown[]) => 'accepted' as const);
+
+jest.mock('../../config/env', () => {
+  const actual = jest.requireActual('../../config/env');
+  return {
+    ...actual,
+    config: {
+      ...actual.config,
+      WA_GATEWAY_QUEUE_URL: 'https://gw.test',
+      WA_GATEWAY_QUEUE_TOKEN: 'a'.repeat(43),
+    },
+  };
+});
+
+jest.mock('../../services/gatewayDeliveryStatus', () => {
+  const actual = jest.requireActual('../../services/gatewayDeliveryStatus');
+  return {
+    ...actual,
+    submitGatewayOtpJob: (...args: unknown[]) => mockSubmitGatewayOtpJob(...args),
+    cancelGatewayBranchJob: jest.fn(async () => true),
+  };
+});
+
 // Mock DB configuration completely so it doesn't try to connect to a real Postgres database
 jest.mock('../../config/database', () => {
   const mockFindFirstUser = jest.fn();
@@ -224,6 +247,7 @@ describe('[POST] /v1/auth/login', () => {
 describe('[POST] /v1/auth/request-otp', () => {
   beforeEach(() => {
     jest.resetAllMocks();
+    mockSubmitGatewayOtpJob.mockResolvedValue('accepted');
     setupDefaultDbMocks();
   });
 
@@ -307,6 +331,33 @@ describe('[POST] /v1/auth/request-otp', () => {
       .post('/v1/auth/request-otp')
       .send({ phone: '0812' });
     expect(res.status).toBe(400);
+  });
+
+  it('menolak 502 WA_NOT_CONFIGURED bila gateway WhatsApp belum dikonfigurasi', async () => {
+    const app = await resetApp();
+    (db.query.officers.findFirst as jest.Mock).mockResolvedValue({
+      id: 'officer-1',
+      phone: '6282134536153',
+      branchId: 'branch-1',
+      isActive: true,
+      user: { id: 'user-1', isActive: true },
+    });
+    const { config } = require('../../config/env') as typeof import('../../config/env');
+    const savedUrl = config.WA_GATEWAY_QUEUE_URL;
+    const savedToken = config.WA_GATEWAY_QUEUE_TOKEN;
+    (config as { WA_GATEWAY_QUEUE_URL?: string }).WA_GATEWAY_QUEUE_URL = undefined;
+    (config as { WA_GATEWAY_QUEUE_TOKEN?: string }).WA_GATEWAY_QUEUE_TOKEN = undefined;
+    try {
+      const res = await request(app.server)
+        .post('/v1/auth/request-otp')
+        .send({ phone: '082134536153' });
+      expect(res.status).toBe(502);
+      expect(res.body.error.code).toBe('WA_NOT_CONFIGURED');
+      expect(mockSubmitGatewayOtpJob).not.toHaveBeenCalled();
+    } finally {
+      (config as { WA_GATEWAY_QUEUE_URL?: string }).WA_GATEWAY_QUEUE_URL = savedUrl;
+      (config as { WA_GATEWAY_QUEUE_TOKEN?: string }).WA_GATEWAY_QUEUE_TOKEN = savedToken;
+    }
   });
 });
 

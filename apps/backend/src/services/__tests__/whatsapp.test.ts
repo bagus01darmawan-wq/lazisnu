@@ -1,59 +1,56 @@
-/**
- * TC-WA-FONNTE (P1-B3): sendTemplateMessage dengan WA_PROVIDER=fonnte
- * harus throw AppError UNSUPPORTED_OPERATION — template message hanya
- * didukung oleh provider Meta (lihat whatsapp.ts L223-225).
- */
-
+const mockAddWhatsAppJob = jest.fn();
+jest.mock('../queues', () => ({
+  addWhatsAppJob: (...args: unknown[]) => mockAddWhatsAppJob(...args),
+  whatsappQueue: { getJob: jest.fn() },
+}));
 jest.mock('../../config/env', () => ({
   config: {
-    NODE_ENV: 'test',
-    PORT: '3001',
-    DATABASE_URL: 'postgresql://test:test@localhost:5432/test',
-    REDIS_URL: undefined,
-    JWT_SECRET: 'a'.repeat(32),
-    JWT_EXPIRES_IN: '7d',
-    JWT_ACCESS_SECRET: 'b'.repeat(32),
-    JWT_REFRESH_SECRET: 'c'.repeat(32),
-    JWT_ACCESS_TTL: '15m',
-    JWT_REFRESH_TTL: '365d',
-    JWT_REFRESH_TTL_PETUGAS: '365d',
-    CORS_ORIGINS: '*',
-    API_BASE_URL: 'http://localhost:3001',
-    WA_PROVIDER: 'fonnte',
-    WA_BUSINESS_API_URL: 'https://api.fonnte.com',
-    WA_PHONE_NUMBER_ID: '',
-    WA_ACCESS_TOKEN: 'dummy-fonnte-token',
-    APP_SECRET: 'a'.repeat(32),
+    get WA_GATEWAY_QUEUE_URL() {
+      return (globalThis as { __waUrl?: string }).__waUrl;
+    },
+    get WA_GATEWAY_QUEUE_TOKEN() {
+      return (globalThis as { __waToken?: string }).__waToken;
+    },
   },
 }));
-
+jest.mock('../../config/database', () => ({
+  db: { query: { notifications: { findFirst: jest.fn() } } },
+}));
 jest.mock('../../config/logger', () => ({
   logger: { info: jest.fn(), error: jest.fn(), warn: jest.fn() },
 }));
 
-jest.mock('../../services/queues', () => ({
-  addWhatsAppJob: jest.fn(),
-}));
+import { buildCollectionMessage, buildOtpMessage, sendWhatsAppNotification } from '../whatsapp';
 
-jest.mock('../../config/database', () => {
-  const values = jest.fn().mockResolvedValue(undefined);
-  return {
-    db: { insert: jest.fn().mockReturnValue({ values }) },
-    closeDbConnection: jest.fn().mockResolvedValue(undefined),
-    testConnection: jest.fn().mockResolvedValue(true),
-  };
-});
+describe('whatsapp hanya gateway Baileys (D-32)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (globalThis as { __waUrl?: string }).__waUrl = undefined;
+    (globalThis as { __waToken?: string }).__waToken = undefined;
+  });
 
-import { sendTemplateMessage } from '../../services/whatsapp';
-
-describe('whatsapp — sendTemplateMessage (WA_PROVIDER=fonnte)', () => {
-  it('P1-B3: throws UNSUPPORTED_OPERATION (template tidak didukung Fonnte)', async () => {
+  it('menolak antrean notifikasi bila gateway belum dikonfigurasi', async () => {
     await expect(
-      sendTemplateMessage('081234567890', 'collection_receipt', { name: 'Budi' }, 'col-1')
-    ).rejects.toMatchObject({
-      code: 'UNSUPPORTED_OPERATION',
-      statusCode: 400,
-      name: 'AppError',
-    });
+      sendWhatsAppNotification('081234567890', 'Pemilik Uji', 50000, 'Petugas Uji', {
+        collectionId: 'collection-1',
+        branchId: '00000000-0000-4000-8000-000000000003',
+      }),
+    ).rejects.toThrow('Gateway WhatsApp belum dikonfigurasi');
+    expect(mockAddWhatsAppJob).not.toHaveBeenCalled();
+  });
+
+  it('template ucapan memuat petunjuk BERHENTI dan catatan resubmit', () => {
+    const normal = buildCollectionMessage('Pemilik Uji', 50000, 'Petugas Uji', '2026-12-04T08:00:00.000Z', false, 'Ranting Uji');
+    expect(normal).toContain('Untuk berhenti menerima pesan dari ranting ini, balas BERHENTI.');
+    expect(normal).not.toContain('menggantikan pesan sebelumnya');
+
+    const correction = buildCollectionMessage('Pemilik Uji', 50000, 'Petugas Uji', '2026-12-04T08:00:00.000Z', true, 'Ranting Uji');
+    expect(correction).toContain('Pesan ini menggantikan pesan sebelumnya sebagai data yang berlaku.');
+  });
+
+  it('pesan OTP memuat kode dan peringatan kerahasiaan', () => {
+    const message = buildOtpMessage('123456');
+    expect(message).toContain('*123456*');
+    expect(message).toContain('JANGAN berikan kode ini');
   });
 });

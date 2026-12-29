@@ -4,10 +4,9 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { db } from '../config/database';
 import * as schema from '../database/schema';
-import { eq, and, gte, inArray, sql, asc } from 'drizzle-orm';
+import { eq, and, gte, inArray, sql } from 'drizzle-orm';
 import { config } from '../config/env';
 import { getLatestCollectionCondition } from '../services/collectionSubmission';
-import { findCansWithoutAssignment, buildFirstOfficerAssignments, insertAssignments } from '../services/assignmentGenerator';
 import { periodKey } from '../services/periodCalendar';
 import { preparePeriodDraft } from '../services/periodDrafts';
 import { sweepNotifs } from '../services/notifications';
@@ -19,7 +18,7 @@ import { sendSuccess, sendError, sendInternalError } from '../utils/response';
 import { insertActivityLog } from '../services/auditLogService';
 import { isAppError } from '../utils/AppError';
 
-const generateTasksSchema = z.object({
+const periodInputSchema = z.object({
   year: z.number().min(2020).max(2100),
   month: z.number().min(1).max(12),
 });
@@ -74,77 +73,6 @@ export async function schedulerRoutes(fastify: FastifyInstance) {
 
   const latestCollectionCondition = getLatestCollectionCondition();
 
-  // POST /scheduler/generate-tasks
-  // Generates monthly assignments for all active cans
-  fastify.post('/generate-tasks', async (request: FastifyRequest, reply: FastifyReply) => {
-    try {
-      const body = generateTasksSchema.parse(request.body);
-      const { year, month } = body;
-
-      const { cansToAssign } = await findCansWithoutAssignment(year, month);
-
-      const assignmentItems = buildFirstOfficerAssignments(cansToAssign, year, month);
-
-      // Kunci kaleng lalu saring ulang yang masih belum ditugaskan di dalam
-      // transaksi yang sama. Jalur admin (bulk-branch/bulk-cans/transfer)
-      // memakai pola lock kaleng yang sama, sehingga scheduler tidak bisa
-      // menimpa penugasan yang baru dibuat admin dan membuat assignment
-      // ganda pada periode yang sama.
-      const { eligibleItems, skippedAlreadyAssigned } = await db.transaction(async (tx) => {
-        const itemCanIds = Array.from(new Set(assignmentItems.map((item) => item.canId)));
-        const lockedIds = new Set(
-          itemCanIds.length === 0
-            ? []
-            : (
-                await tx
-                  .select({ id: schema.cans.id })
-                  .from(schema.cans)
-                  .where(inArray(schema.cans.id, itemCanIds))
-                  .orderBy(asc(schema.cans.id))
-                  .for('update')
-              ).map((row) => row.id)
-        );
-
-        const stillAssigned =
-          lockedIds.size === 0
-            ? []
-            : await tx
-                .select({ canId: schema.assignments.canId })
-                .from(schema.assignments)
-                .where(
-                  and(
-                    inArray(schema.assignments.canId, Array.from(lockedIds)),
-                    eq(schema.assignments.periodYear, year),
-                    eq(schema.assignments.periodMonth, month)
-                  )
-                );
-        const assignedNow = new Set(stillAssigned.map((row) => row.canId));
-
-        const eligibleItems = assignmentItems.filter(
-          (item) => lockedIds.has(item.canId) && !assignedNow.has(item.canId)
-        );
-        await insertAssignments(eligibleItems, true, tx);
-        return {
-          eligibleItems,
-          skippedAlreadyAssigned: assignmentItems.length - eligibleItems.length,
-        };
-      });
-
-      return sendSuccess(reply, {
-        total_assignments: eligibleItems.length,
-        assigned_to_officers: new Set(eligibleItems.map((item) => item.officerId)).size,
-        skipped_no_officer: cansToAssign.length - assignmentItems.length,
-        skipped_already_assigned: skippedAlreadyAssigned,
-        period: periodKey(year, month),
-      });
-    } catch (error: unknown) {
-      if (error instanceof z.ZodError) {
-        return sendError(reply, 400, 'VALIDATION_ERROR', 'Input tidak valid', error.issues);
-      }
-      return sendInternalError(reply, error, fastify.log);
-    }
-  });
-
   // POST /scheduler/prepare-draft
   // C1-T3 robot (§6, §14.12): siapkan draft siap-jalan (DRAFT + baris
   // period_calendar identik buildPeriodBoundaries). Idempoten: aman dipanggil
@@ -162,7 +90,7 @@ export async function schedulerRoutes(fastify: FastifyInstance) {
   // via /v1/admin/period-drafts (otorisasi peran, bukan kunci internal).
   fastify.post('/prepare-draft', async (request: FastifyRequest, reply: FastifyReply) => {
     try {
-      const body = generateTasksSchema.parse(request.body);
+      const body = periodInputSchema.parse(request.body);
       const { year, month } = body;
 
       const result = await preparePeriodDraft(year, month);
@@ -343,7 +271,7 @@ export async function schedulerRoutes(fastify: FastifyInstance) {
   // terakhir toleransi), dan eskalasi (setiap hari sampai disetujui).
   fastify.post('/notifikasi-sapu', async (request: FastifyRequest, reply: FastifyReply) => {
     try {
-      const body = generateTasksSchema.parse(request.body);
+      const body = periodInputSchema.parse(request.body);
       const { year, month } = body;
 
       const result = await sweepNotifs(year, month, new Date());

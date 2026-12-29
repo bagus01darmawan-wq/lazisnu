@@ -35,7 +35,7 @@ describe('identitas notifikasi gateway', () => {
 
     jest.doMock('../../config/database', () => ({ db: mockDb }));
     jest.doMock('../../config/env', () => ({
-      config: { WA_PROVIDER: 'meta' },
+      config: {},
     }));
     jest.doMock('../../config/logger', () => ({
       logger: { info: jest.fn(), error: jest.fn(), warn: jest.fn() },

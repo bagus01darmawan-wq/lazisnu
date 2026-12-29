@@ -16,7 +16,7 @@ import { redisConnection } from '../config/redis';
 import { sendSuccess, sendError, sendInternalError } from '../utils/response';
 import { insertActivityLog } from '../services/auditLogService';
 import { config } from '../config/env';
-import { buildOtpMessage, isOtpDirectProviderConfigured, sendOtpMessage } from '../services/whatsapp';
+import { buildOtpMessage } from '../services/whatsapp';
 import { cancelGatewayBranchJob, submitGatewayOtpJob } from '../services/gatewayDeliveryStatus';
 import { getPhoneLookupVariants, normalizePhoneTo62 } from '../utils/phone';
 
@@ -326,7 +326,7 @@ export async function authRoutes(fastify: FastifyInstance) {
       // string input — varian 08/62 berbagi cooldown, batas, dan kode.
       const canonicalPhone = normalizePhoneTo62(officer.phone);
       const gatewayConfigured = Boolean(config.WA_GATEWAY_QUEUE_URL && config.WA_GATEWAY_QUEUE_TOKEN);
-      if (!gatewayConfigured && !isOtpDirectProviderConfigured() && config.NODE_ENV === 'production') {
+      if (!gatewayConfigured) {
         return sendError(reply, 502, 'WA_NOT_CONFIGURED', 'Pengiriman OTP belum dikonfigurasi. Hubungi admin.');
       }
 
@@ -355,22 +355,16 @@ export async function authRoutes(fastify: FastifyInstance) {
         return sendError(reply, 500, 'OTP_ERROR', 'Gagal membuat OTP');
       }
 
-      // GW-10: jalur utama OTP adalah antrean gateway (kind otp, branch
-      // petugas, kedaluwarsa absolut). Tanpa baris notifikasi berisi kode.
-      // Fallback direct hanya bila gateway tidak dikonfigurasi.
-      let outcome: 'accepted' | 'rejected' | 'unknown';
-      if (gatewayConfigured) {
-        outcome = await submitGatewayOtpJob({
-          branchId: officer.branchId,
-          phone: canonicalPhone,
-          text: buildOtpMessage(result.otp),
-          expiresAt: result.expiresAt,
-          requestId: result.requestId,
-        });
-      } else {
-        const waResult = await sendOtpMessage(canonicalPhone, result.otp);
-        outcome = waResult.status === 'SENT' ? 'accepted' : 'rejected';
-      }
+      // GW-10: satu-satunya jalur OTP adalah antrean gateway (kind otp,
+      // branch petugas, kedaluwarsa absolut). Tanpa baris notifikasi berisi
+      // kode dan tanpa fallback provider langsung.
+      const outcome = await submitGatewayOtpJob({
+        branchId: officer.branchId,
+        phone: canonicalPhone,
+        text: buildOtpMessage(result.otp),
+        expiresAt: result.expiresAt,
+        requestId: result.requestId,
+      });
 
       if (outcome === 'rejected') {
         // Penolakan pasti sebelum diterima: kembalikan jatah generasi.
@@ -378,7 +372,7 @@ export async function authRoutes(fastify: FastifyInstance) {
         return sendError(reply, 502, 'WA_SEND_FAILED', 'Gagal mengirim OTP via WhatsApp. Coba lagi.');
       }
 
-      if (outcome === 'accepted' && gatewayConfigured && previousRequestId && previousRequestId !== result.requestId) {
+      if (outcome === 'accepted' && previousRequestId && previousRequestId !== result.requestId) {
         try { await cancelGatewayBranchJob(officer.branchId, previousRequestId); } catch { /* best effort */ }
       }
 

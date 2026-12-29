@@ -171,4 +171,22 @@ describe('scheduler retensi & rekonsiliasi WhatsApp (GW-11)', () => {
       await app.close();
     }
   });
+
+  it('endpoint generate-tasks sudah ditutup dan prepare-draft tetap terdaftar (D-29)', async () => {
+    const app = await buildApp();
+    try {
+      const routes = app.printRoutes();
+      expect(routes).not.toContain('generate-tasks');
+      expect(routes).toContain('prepare-draft');
+
+      const closed = await app.inject({
+        method: 'POST',
+        url: '/v1/scheduler/generate-tasks',
+        payload: { year: 2026, month: 12 },
+      });
+      expect(closed.statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
 });
