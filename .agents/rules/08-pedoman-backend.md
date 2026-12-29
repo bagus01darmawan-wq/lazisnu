@@ -49,27 +49,15 @@ Jika implementasi aktual belum memakai semua plugin di atas, jangan menambahkan 
 
 ## Middleware yang Harus Dipasang
 
+Contoh implementasi tidak disalin ke dokumen ini agar tidak basi. Sumber kebenaran:
+`apps/backend/src/middleware/auth.ts`, `apps/backend/src/utils/scope.ts`, dan `apps/backend/src/utils/role-scope.ts`.
+
 ### JWT Auth Middleware
-```typescript
-// Pasang sebagai preHandler di semua route protected.
-export async function jwtAuthMiddleware(req: FastifyRequest, reply: FastifyReply) {
-  try {
-    await req.jwtVerify()
-  } catch {
-    throw new AppError('UNAUTHORIZED', 'Token tidak valid atau expired', 401)
-  }
-}
-```
+- Pakai helper `authenticate` dari `apps/backend/src/middleware/auth.ts` sebagai `preHandler`.
+- Selain `jwtVerify()`, `authenticate` memeriksa user masih ada dan `users.isActive` di database, lalu mengisi `request.currentUser` (bukan `request.user`). Penolakan dikirim lewat format `{ success: false, error: { code, message } }` (`sendError` di `utils/response.ts`).
 
 ### Role Guard
-```typescript
-export const requireRole = (...allowedRoles: UserRole[]) =>
-  async (req: FastifyRequest, reply: FastifyReply) => {
-    if (!allowedRoles.includes(req.user.role)) {
-      throw new AppError('FORBIDDEN', 'Akses ditolak untuk role ini', 403)
-    }
-  }
-```
+- Pakai `authorize(...allowedRoles)` dari `apps/backend/src/middleware/auth.ts` dan/atau guard scope/ownership yang sudah ada (`utils/role-scope.ts`, `utils/scope.ts`, `middleware/ownership.ts`). Jangan membuat guard baru yang membaca `req.user.role`.
 
 ### Audit Logger
 ```typescript
@@ -111,18 +99,17 @@ Query harus:
 Satu-satunya jalur WhatsApp adalah gateway Baileys self-hosted
 (`apps/whatsapp-gateway`), dihubungi backend/worker lewat
 `WA_GATEWAY_QUEUE_URL` + `WA_GATEWAY_QUEUE_TOKEN` (lihat
-`09-environment-variables.md`). Keputusan pemilik 29 Des 2026: provider
+`09-environment-variables.md`). Keputusan pemilik 29 Des 2026 (D-32): provider
 Fonnte dan Meta Graph dihapus sampai ke akar pada batch kode tersendiri;
 sampai batch itu mendarat, jangan menambah fitur atau konfigurasi baru di
 jalur provider lama.
 
-```typescript
-// Prinsip utama:
-// 1. Insert collection berhasil.
-// 2. Push job ke queue WhatsApp.
-// 3. Response API tidak menunggu WA selesai.
-// 4. Worker meneruskan job ke gateway Baileys dan mencatat status.
-```
+Prinsip utama (syarat lengkap di `04-business-rules.md` BR-03 dan penegaknya di
+`apps/backend/src/routes/mobile/collections.ts` serta `services/mobileSyncService.ts`):
+1. Insert collection berhasil (commit transaksi).
+2. Job didorong ke queue `'whatsapp-notifications'` **hanya bila `nominal > 0` (BERISI) dan nomor WA penerima tersedia** — hasil KOSONG/nominal 0 tidak mengantre WA ke pemilik; pada resubmit juga tidak dikirim ulang untuk replay idempoten.
+3. Response API tidak menunggu WA selesai.
+4. Worker (`apps/backend/src/workers/whatsapp.worker.ts`) meneruskan job ke antrean gateway Baileys ranting dan mencatat status. Di production/staging tanpa konfigurasi gateway, worker gagal dengan error jelas dan tidak jatuh ke provider langsung.
 
 Aturan:
 - retry otomatis wajib ada;
@@ -132,13 +119,18 @@ Aturan:
 
 ---
 
-## Scheduler
+## Scheduler & Penugasan (D-29)
 
-Scheduler hanya boleh membuat perubahan yang idempotent atau aman dijalankan ulang.
+Dua jalur penugasan resmi sama-sama hidup (D-29, menimpa aturan lama "penugasan 100% manual"):
+1. **Draft robot + persetujuan staf**: robot menyiapkan draf lewat `POST /v1/scheduler/prepare-draft` (dilindungi header `x-internal-api-key`, idempoten, dirancang dipanggil cron host tanggal 10 dan 20 pukul 00:00 WIB — lihat komentar jadwal di `apps/backend/src/routes/scheduler.ts` dan `services/periodDrafts.ts`), lalu staf memeriksa/mengedit/menyetujui lewat `/v1/admin/period-drafts`.
+2. **Penugasan manual Admin Ranting** lewat dashboard web.
 
-Sebelum membuat job terjadwal:
-- jelaskan kapan job berjalan;
-- jelaskan timezone;
+Larangan:
+- `POST /v1/scheduler/generate-tasks` masih ada di kode hari ini tetapi **dilarang dipakai untuk fitur baru** karena menulis tugas tanpa persetujuan staf; endpoint ini dijadwalkan ditutup pada batch kode tersendiri (D-29).
+- Jangan menganggap `generate-tasks` atau penjadwalan tanggal 1 sebagai jalur resmi.
+
+Scheduler hanya boleh membuat perubahan yang idempotent atau aman dijalankan ulang. Sebelum membuat job terjadwal:
+- jelaskan kapan job berjalan dan timezone-nya (WIB untuk draf penugasan);
 - jelaskan apa yang terjadi jika job gagal di tengah jalan;
 - jelaskan cara retry/manual recovery.
 

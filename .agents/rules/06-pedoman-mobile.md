@@ -12,7 +12,7 @@ trigger: manual
 ```
 Platform  : APK Android (apps/mobile); petugas iPhone memakai PWA apps/pwa
 Framework : React Native + TypeScript
-Min SDK   : Android 8.0 (API 26)
+Min SDK   : API 24 (Android 7.0) — sesuai minSdkVersion di apps/mobile/android/build.gradle
 Testing   : Emulator Pixel 6, API 34
 
 iOS native: tidak dikembangkan. Target iPhone ditangani PWA (apps/pwa), bukan kode iOS di apps/mobile.
@@ -60,30 +60,14 @@ di cache perangkat (lihat bagian QR Scanner).
 // Tidak boleh ada fungsi clearQueue() atau tombol "Hapus Data Lokal".
 // Saat logout, data pending/failed tidak boleh dihapus (simpan berdasarkan officerId).
 
-// 2. Pemisahan payload batch transaksi dengan metadata lokal:
-interface BatchCollectionRequestItem {
-  offline_id: string;
-  assignment_id: string;
-  can_id: string;
-  nominal: number;
-  collected_at: string;
-  latitude?: number;
-  longitude?: number;
-  device_info?: DeviceInfo;
-}
-
-// Gunakan mapper allowlist untuk membuang metadata lokal sebelum dikirim ke API:
-function toBatchPayload(item: QueuedCollection): BatchCollectionRequestItem {
-  return {
-    offline_id: item.offline_id,
-    assignment_id: item.assignment_id,
-    can_id: item.can_id,
-    nominal: item.nominal,
-    collected_at: item.collected_at,
-    latitude: item.latitude,
-    longitude: item.longitude,
-  };
-}
+// 2. Payload batch transaksi — jangan menyalin daftar field dari aturan ini:
+// Sumber kebenaran payload yang dibentuk client: fungsi toBatchPayload di
+// apps/mobile/src/services/offline/sync.ts (membawa identitas offline/tugas/kaleng,
+// nominal, waktu, koordinat, kondisi fisik + alias legacy, visit_outcome,
+// result_outcome sesuai penanda payload_has_result_outcome, dan device_info).
+// Sumber kebenaran validasi server: batchCollectionItemSchema dan
+// batchCollectionSchema di apps/backend/src/routes/mobile/schemas.ts.
+// Kontrak BERISI/KOSONG dan nominal: lihat 04-business-rules.md BR-06.
 
 // 3. Logika Retrying dan Rekonsiliasi Refresh:
 // - Coba kirim ulang 1x per event perubahan konektivitas.
@@ -142,16 +126,23 @@ function formatRupiah(value: number): string {
 
 ---
 
-## Push Notification (FCM)
+## Push Notification (FCM di Android, Web Push di PWA)
 
 ```typescript
-// Jenis notifikasi yang dikirim server:
-// 1. ASSIGNMENT_NEW      → "Assignment bulan baru tersedia" (tiap tanggal 1)
-// 2. SYNC_FAILED         → "Beberapa data gagal sync, buka app untuk review"
-// 3. ANNOUNCEMENT        → Pengumuman dari admin
+// Sumber kebenaran push staf — jangan memakai daftar lama
+// (ASSIGNMENT_NEW / SYNC_FAILED / ANNOUNCEMENT tidak ada di kode backend saat ini):
+// - Transport FCM: sendFCMToDevice di apps/backend/src/services/fcm.ts.
+// - Push notifikasi staf (FCM Android dan Web Push PWA) dikirim dari
+//   apps/backend/src/services/notifications.ts dengan payload data:
+//   { template, entity, recipient_user_id }. Daftar kode template mengikuti
+//   definisi template di notifications.ts dan kodenya — bukan tiga konstanta lama.
+// - Catatan: helper sendAssignmentNotification di fcm.ts (data.type 'NEW_ASSIGNMENT')
+//   saat ini tidak punya pemanggil di apps/backend/src; jangan jadikan acuan alur aktif.
+// - Push staf terpisah dari WA ke pemilik kaleng (WA pemilik: 04-business-rules.md BR-03).
 
-// Setup: google-services.json harus ada di apps/mobile/android/app/
-// Handle notifikasi saat app di foreground DAN background
+// Setup Android: google-services.json harus ada di apps/mobile/android/app/
+// Handle notifikasi saat app di foreground DAN background.
+// PWA (iPhone) memakai Web Push: apps/pwa/src/push.ts dan service-worker.js (Batch 12).
 ```
 
 ---

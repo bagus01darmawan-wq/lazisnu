@@ -28,7 +28,7 @@ Kode aktual adalah kebenaran untuk pertanyaan "apa yang ada" (daftar endpoint, s
 
 ## Definisi selesai satu batch
 Sebesar gerbang yang benar-benar jalan, tidak lebih:
-- `bash scripts/cek-lokal.sh` hijau untuk area yang berubah (cermin job Verify CI: format/lint/typecheck area itu; skrip ini tidak menjalankan tes, dan fail-open bila pnpm tidak ada di PATH).
+- `bash scripts/cek-lokal.sh` hijau untuk area yang berubah. Isi aktual `scripts/cek-lokal.sh`: build shared types, cek lokasi tes, lint/typecheck, Prettier mobile, cek migration orphans (backend), dan **Test PWA** bila area PWA terdeteksi berubah (jadi kalimat lama "skrip ini tidak menjalankan tes" tidak berlaku untuk PWA). Tes unit backend/web/mobile tetap dijalankan lewat perintah tes paket masing-masing dan di CI (tiga tes skrip `node --test` di job Verify `ci.yml` — kompatibilitas WebSocket Firebase, esbuild/uuid, dan retensi WhatsApp — juga tidak dijalankan oleh `cek-lokal.sh`). Catatan deteksi area skrip lokal: pola `apps/<area>/*` tidak mengecualikan `*.md` (berbeda dari filter `ci.yml` setelah PR #274 yang mengabaikan `*.md` dan memperlakukan `docs/` serta `.agents/` sebagai dokumen murni), dan bila `@{push}` belum ada fallback `BASE` memilih `origin/main` lebih dulu — di branch baru dari `staging` pakai `bash scripts/cek-lokal.sh --base origin/staging` agar lingkup diff sesuai. Skrip fail-open hanya bila `pnpm` tidak ada di PATH.
 - Tes area yang berubah lulus lewat perintah tes paket itu; bukti akhirnya CI pada PR, termasuk status `CI status` hijau.
 - Bila menyentuh PWA, `node scripts/audit-mobile-pwa.mjs --strict` lulus.
 - Dokumen terkait diperbarui dan berkas status `.agents/rules/10-sprint-aktif.md` diperbarui.

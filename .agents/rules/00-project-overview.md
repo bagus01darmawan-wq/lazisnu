@@ -31,8 +31,11 @@ trigger: manual
    Detail: 02-arsitektur-database.md / 04-business-rules.md BR-01.
 
 2. WHATSAPP AS EXTERNAL VERIFICATION
-   Every collection submission MUST trigger a WA notification to the can owner
-   containing the actual nominal. This is the primary anti-fraud mechanism.
+   Collection submission with nominal > 0 (BERISI) and an available owner WhatsApp
+   recipient triggers a WA notification with the actual nominal via the Baileys
+   gateway. KOSONG (nominal internal 0) and non-visit results are recorded in the
+   system without sending a WA message to the owner. Verified in
+   routes/mobile/collections.ts and services/mobileSyncService.ts.
 
 3. OFFLINE-FIRST (with online exceptions)
    Officers operate in areas without signal, so recording/sync must queue
@@ -51,7 +54,7 @@ Officer opens app
   → System validates QR (valid can? active assignment? not submitted this period?)
   → Input hasil: BERISI dengan nominal ≥ 1, atau KOSONG tanpa nominal (BR-06)
   → Review & confirm (cannot be cancelled after this)
-  → Submit → WA sent automatically to can owner
+  → Submit → bila nominal > 0 dan nomor WA penerima tersedia, job WA ke pemilik diantrekan lewat Baileys (KOSONG/nominal 0 tidak mengirim WA)
   → Task marked as completed
 ```
 
@@ -81,7 +84,7 @@ Officer opens app
 | Refresh Token | JWT, TTL 365 hari (semua role), signed with `JWT_REFRESH_SECRET` |
 | Session Model | Multi-device — login ulang di perangkat sama menimpa key lama |
 | Revocation | Per-device via Redis key + `revokedAt` di `user_sessions` |
-| Redis Fallback | Fail-closed di production (503); fallback + warning di dev |
+| Redis Fallback (sesi) | Fail-open untuk denylist sesi perangkat (D-30, `services/tokenService.ts`): Redis down/error tidak memutus sesi (hanya warning log); logout hanya karena penolakan bisnis eksplisit (`REFRESH_REVOKED`, `ACCOUNT_DISABLED`, `OFFICER_DISABLED`). Tidak berlaku umum untuk semua fitur Redis: gerbang pembuatan OTP (`otpService.checkGenerationAllowed`) menolak dengan 503 bila perintah Redis error, dan memakai penyimpanan memori lokal bila instance Redis null (sumber `services/otp.ts`). |
 | Biometrik Mobile | Opsional — sidik jari sebagai gate ke refresh token di Keystore |
 | OTP Login | Dikirim via WhatsApp melalui gateway Baileys (satu-satunya jalur WA; Fonnte/Meta akan dihapus pada batch kode) |
 | Blacklist AT | Tidak digunakan — terima window revoke 15 menit (D-07) |
@@ -101,7 +104,7 @@ Officer opens app
 - **`main` = produksi**: hanya menerima merge PR dari `staging` yang sudah dicek dengan status `CI status` hijau; push ke `main` men-deploy produksi otomatis (port 80/443). Tag `v*` memicu rilis APK via `release.yml`, bukan deploy produksi langsung.
 
 **Mobile build** (runner GitHub Actions — EAS dihapus 2026-09-02):
-- Tag `v*` → `release.yml`: matriks 3 APK (arm64-v8a, armeabi-v7a, universal) → R2 `apk.lazisnu.site`
+- Tag `v*` → `release.yml`: matriks 2 APK per-ABI (arm64-v8a dan armeabi-v7a; tanpa universal/x86) → R2 `apk.lazisnu.site`
 - API origin: fallback `https://api.lazisnu.site` (`apps/mobile/src/services/api.ts`); override lokal via env `API_URL` (emulator AVD: `http://10.0.2.2:3001`)
 
 ## User Roles

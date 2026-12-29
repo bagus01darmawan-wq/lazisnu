@@ -14,6 +14,8 @@ Tabel `collections` (koleksi) dirancang dengan prinsip **IMMUTABLE** (tidak dapa
   - Alasan perubahan disimpan di kolom `alasan_resubmit`.
 - Penentuan data "Terbaru" (Latest) dilakukan secara dinamis melalui kueri SQL menggunakan `max(submit_sequence)` per penugasan/kaleng, bukan menggunakan flag status.
 
+> Catatan penegakan di database (selaras dengan `AGENTS.md` dan `.agents/rules/04-business-rules.md` BR-01): larangan `UPDATE`/`DELETE` di atas adalah kebijakan wajib di seluruh kode aplikasi. Pagar di level database dari `apps/backend/src/database/migrations/0004_immutable_rule.sql` lebih sempit: hanya `DO INSTEAD NOTHING` untuk `DELETE` dan `UPDATE` yang mengubah kolom `nominal`. Kolom lain tidak diblokir rule database tersebut, dan keberadaan rule ini di database produksi tidak terbukti hanya dari repo karena jalur migrasi memakai `drizzle-kit push` yang dapat melewati berkas migrasi SQL. Tidak ada pengecualian `is_latest` (kolom `is_latest` sudah dihapus di migrasi 0002).
+
 ```sql
 -- Contoh kueri untuk mengambil data terbaru secara dinamis
 SELECT * FROM collections c1
@@ -43,10 +45,10 @@ modal pembaruan dan mengunduh APK per-ABI dari `apk.lazisnu.site` (Cloudflare R2
 
 ### Konfigurasi:
 - `versionName`/`versionCode` ditulis literal di `apps/mobile/android/app/build.gradle` (deterministik, tanpa auto-increment).
-- Rilis: push tag `v*` → `.github/workflows/release.yml` (Gradle di runner GitHub, matriks 3 APK: arm64-v8a, armeabi-v7a, universal) → unggah R2 → dispatch `ci.yml` untuk deploy blue-green.
+- Rilis: push tag `v*` → `.github/workflows/release.yml` (Gradle di runner GitHub, matriks 2 APK per-ABI: `arm64-v8a` dan `armeabi-v7a`, tanpa `universal`) → unggah R2 → dispatch `ci.yml` untuk deploy blue-green.
 - EAS/OTA (Expo EAS Update) sudah tidak dipakai — dibongkar 2026-09-02.
 
 ## 4. Keamanan API
 
-- **JWT + RBAC:** Semua akses API dilindungi JWT dengan validasi Role-Based Access Control (Admin Kecamatan, Admin Ranting, Petugas, Bendahara).
-- **Audit Logs:** Setiap aksi administratif dicatat lengkap dengan `user_id`, `action`, `ip_address`, dan `timestamp`.
+- **JWT + RBAC:** Semua akses API dilindungi JWT dengan validasi Role-Based Access Control. Sumber kebenaran role: enum `UserRole` di `packages/shared-types/src/index.ts` — 5 role: `ADMIN_KECAMATAN` (Admin Kecamatan), `ADMIN_RANTING` (Admin Ranting), `PETUGAS`, `STAF_PENGUMPULAN` (Staf Pengumpulan), dan `STAF_KEUANGAN` (Staf Keuangan). Role `BENDAHARA` sudah dihapus (D-11); istilah Bendahara hanya dipakai sebagai sebutan jabatan penandatangan BA (D-22).
+- **Audit Logs:** Setiap aksi administratif dicatat ke tabel `activity_logs` dengan kolom antara lain `user_id`, `action_type`, `entity_type`, `entity_id`, `ip_address`, dan `created_at` (sumber: `apps/backend/src/database/schema.ts`).

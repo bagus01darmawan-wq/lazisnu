@@ -26,10 +26,12 @@ All protected routes use JWT Bearer Token.
 Header: Authorization: Bearer <access_token>
 
 Access token  : expiry 15 minutes
-Refresh token : expiry 365 days (semua role, D-02) — sesi per device (`user_sessions` + denylist Redis)
+Refresh token : expiry 365 days (semua role, D-02/D-30) — sesi per device (`user_sessions` + denylist Redis)
 
 If access token expired → client calls POST /v1/auth/refresh with refresh token
-If refresh token revoked/expired → force re-login
+Sesi permanen sliding (D-30; sumber apps/backend/src/services/tokenService.ts dan route refresh di apps/backend/src/routes/auth.ts):
+rotasi token lunak; kegagalan jaringan, HTTP 5xx, atau gangguan Redis TIDAK boleh diperlakukan klien sebagai alasan logout paksa.
+Force re-login hanya pada penolakan bisnis eksplisit dari server: REFRESH_REVOKED, ACCOUNT_DISABLED, OFFICER_DISABLED, atau logout oleh pengguna.
 ```
 
 ---

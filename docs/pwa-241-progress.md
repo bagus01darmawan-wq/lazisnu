@@ -1,5 +1,10 @@
 # Checklist penerimaan PWA #241
 
+> **Catatan status terkini (29 Desember 2026, PR #275):** dokumen ini adalah catatan proses audit dari sesi 17 Desember 2026; sebutan checkout/worktree pada paragraf asli di bawah menggambarkan keadaan saat sesi itu, bukan keadaan checkout sekarang. Sejak catatan asli ditulis:
+> - PR #241 telah **ditutup tanpa merge** dan digantikan oleh PR yang sudah **merged ke `staging`** pada 17 Desember 2026: **#253** (`9ff8e2d`), **#256** (`1922b49`), dan **#257** (`68c2d6b`).
+> - Bagian *Web Push* pada baris "Backlog keputusan" (bagian 5) **sudah dikerjakan di Batch 12** (26 Desember 2026: backend VAPID/langganan `402f7ae`, PWA `push.ts` + service worker + kartu Notifikasi Perangkat `80a60df`, audit `b9a0db3`). Item lain pada baris backlog tersebut (cakupan finalisasi/reopen setoran oleh admin dan padanan biometrik/passkey — di PWA saat ini hanya kartu informasi WebAuthn yang belum diaktifkan karena endpoint verifikasi WebAuthn server belum ada) tidak dinyatakan selesai oleh catatan ini.
+> - Gerbang rilis yang masih **tertunda** tidak berubah: smoke Docker/Compose dan DNS antarcontainer di host uji Docker, aktivasi staging HTTPS, uji Safari dan Layar Utama pada iPhone fisik, serta pilot (lihat `.agents/rules/10-sprint-aktif.md`). Tidak ada klaim siap pilot.
+
 Acuan: `../AUDIT-SISA-PWA-241.md`; `origin/staging` lokal `1922b49` (#256); prototipe #241 `d554cf1`. CI/Security #256 lulus menurut audit, bukan hasil uji sesi ini. Checkout aktif `feat/staff-notifications-push-only` (`26ff5ee`) berisi perubahan lain dan bukan basis implementasi PWA. Perubahan itu dibiarkan utuh. Implementasi lokal di worktree `../lazisnu-pwa-241-audit`, branch `feat/pwa-241-audit`, dari staging.
 
 ## 1. Kontrak backend dan kebijakan

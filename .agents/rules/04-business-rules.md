@@ -61,31 +61,49 @@ Tidak ada pemeriksaan `isLatest` — kolom `is_latest` sudah dihapus
 
 ---
 
-## BR-03: WhatsApp Notification — Mandatory After Submit, Baileys Only
+## BR-03: WhatsApp Notification — After BERISI (nominal > 0), Baileys Only
 
 ```
-RULE: Every successful collections INSERT MUST trigger a WA job to BullMQ.
-WA must not be blocking — should be async via queue.
+RULE (sesuai kode aktual, diverifikasi di PR #275):
+  - Submit/batch penjemputan baru yang berhasil INSERT hanya mengantrekan job WA
+    ke BullMQ bila nominal > 0 (BERISI) DAN nomor WA penerima tersedia
+    (snapshot penerima transaksi, fallback can.ownerWhatsapp).
+    Hasil KOSONG (nominal internal 0) TIDAK mengirim WA ke pemilik —
+    cukup dicatat sistem (whatsappStatus = 'SKIPPED').
+  - Resubmit/koreksi nominal hanya mengantrekan WA koreksi bila nominal > 0,
+    nomor penerima tersedia, dan permintaan BUKAN replay idempoten (!replayed).
+  - Pengiriman WA tidak memblokir transaksi: lewat antrean BullMQ; kegagalan
+    mengantre/mengirim WA tidak membatalkan transaksi koleksi yang sudah sah.
+    (Bila job gagal setelah percobaan maksimum, kegagalan dicatat dan dapat
+    direkonsiliasi lewat mekanisme WA Monitor/reconciliation yang ada.)
 
 SATU-SATUNYA JALUR WA: gateway Baileys self-hosted
-(apps/whatsapp-gateway). Keputusan pemilik 2026-12-29: provider Fonnte dan
+(apps/whatsapp-gateway). Keputusan pemilik 2026-12-29 (D-32): provider Fonnte dan
 Meta Graph akan dihapus sampai ke akar pada batch kode terpisah — jangan
 menambah pemakaian baru, dan jangan menulis aturan/dokumen seolah keduanya
 jalur resmi. (Kode provider lama di services/whatsapp.ts masih ada sampai
 batch penghapusan itu berjalan.)
 
-FLOW (sumber kebenaran: apps/backend/src/workers/whatsapp.worker.ts dan
-apps/backend/src/services/whatsapp.ts — prepareGatewayNotification):
-  POST /v1/mobile/collections
-    → DB INSERT success
-    → push job to queue 'whatsapp-notifications'
-    → return 201 to client (don't wait for WA sent)
-  Worker whatsapp.worker.ts:
-    → take job, prepare gateway payload, POST to the Baileys gateway
-      queue endpoint for the branch
-    → delivery/receipts logged via the gateway path
-  Di production/staging, gateway yang belum terkonfigurasi adalah
-  kegagalan jelas — worker tidak jatuh ke provider langsung.
+Sumber kebenaran (jangan menyalin struktur payload dari dokumen ini):
+  - Syarat pemicu WA: apps/backend/src/routes/mobile/collections.ts (submit & resubmit)
+    dan apps/backend/src/services/mobileSyncService.ts (sync batch).
+  - Antrean BullMQ: addWhatsAppJob / sendWhatsAppNotification di
+    apps/backend/src/services/queues.ts dan apps/backend/src/services/whatsapp.ts
+    (queue 'whatsapp-notifications').
+
+FLOW aktual:
+  POST /v1/mobile/collections (atau sinkronisasi batch)
+    → DB INSERT sukses & commit transaksi
+    → bila nominal > 0 dan penerima WA ada: tambah job ke queue 'whatsapp-notifications'
+       dan siapkan payload gateway (prepareGatewayNotification)
+    → response API kembali tanpa menunggu WA diterima pemilik
+  Worker apps/backend/src/workers/whatsapp.worker.ts:
+    → job 'send-text' lama (pesan staf) dilewati (staf memakai push, staff_push_only)
+    → ambil job → bila konfigurasi gateway terisi: POST ke antrean gateway Baileys
+      ranting (/v1/branches/:branchId/jobs) lalu catat status penyerahan
+    → di production/staging, gateway yang belum terkonfigurasi adalah kegagalan
+      jelas (job gagal) — worker TIDAK jatuh ke provider langsung Fonnte/Meta
+      (teruji di services/__tests__/whatsappWorkerDirectGate.test.ts).
 ```
 
 ---

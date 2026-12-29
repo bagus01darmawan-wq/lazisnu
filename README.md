@@ -7,13 +7,13 @@ Sistem pengumpulan infak kaleng untuk LAZISNU. Petugas mencatat penjemputan di l
 | Komponen | Cakupan | Lokasi |
 | --- | --- | --- |
 | **APK Android** | Daftar tugas, scan QR, penjemputan dan kunjungan, antrean offline, koreksi nominal, riwayat, serta alur setoran sesuai peran. | [`apps/mobile`](apps/mobile/) · [Riwayat rilis GitHub](https://github.com/bagus01darmawan-wq/lazisnu/releases) |
-| **Dashboard web** | Data kaleng dan petugas, penugasan dan periode, setoran, rekap wilayah, BA, serta pemantauan WhatsApp. | [`apps/web`](apps/web/) |
+| **Dashboard web** | Menu admin: overview, kaleng, penugasan, user, laporan, re-submit, log aktivitas, WA Monitor, data master, dan BA (akses mengikuti peran). Sumber daftar menu: `apps/web/src/lib/menu-config.ts`. | [`apps/web`](apps/web/) |
 | **Backend dan gateway** | Otorisasi per peran dan wilayah, sinkronisasi penjemputan, penyimpanan transaksi, dan pengiriman bukti penjemputan ke WhatsApp pemilik melalui antrean. | [`apps/backend`](apps/backend/) · [`apps/whatsapp-gateway`](apps/whatsapp-gateway/) |
-| **PWA petugas** | Alternatif yang dikembangkan untuk petugas pengguna iPhone. Mencakup antrean offline, **Tidak Dijemput**, pemulihan per catatan, detail kaleng, serta pengingat periode dan tanda tangan. | [Draft PR #241](https://github.com/bagus01darmawan-wq/lazisnu/pull/241) · [Workflow PWA](https://github.com/bagus01darmawan-wq/lazisnu/blob/d554cf17ef5c8b10dda9119cc22c171fb80eb0a4/docs/WORKFLOW-PWA-LAZISNU.md) |
+| **PWA petugas dan staf** | Ada di branch `staging` (`apps/pwa`) untuk pengguna iPhone dan peran non-admin di web. Mencakup antrean offline, **Tidak Dijemput**, pemulihan per catatan, detail kaleng, koreksi nomor WhatsApp pemilik dari riwayat, tanda tangan, serta notifikasi perangkat Web Push. | [`apps/pwa`](apps/pwa/) · [README PWA](apps/pwa/README.md) · [Checklist penerimaan](docs/pwa-241-progress.md) |
 
-`staging` adalah branch default dan jalur integrasi; `main` adalah jalur produksi. Isi branch tidak otomatis mencerminkan versi yang sedang berjalan. PWA dan koreksi nomor WhatsApp dari layar riwayat Android/PWA masih di Draft PR #241, belum dirilis. Aktivasi PWA di staging HTTPS, penerimaan Safari dan Layar Utama pada iPhone fisik, serta pilot belum selesai. APK tetap didukung untuk Android.
+`staging` adalah branch default dan jalur integrasi; `main` adalah jalur produksi. Isi branch tidak otomatis mencerminkan versi yang sedang berjalan. PWA sudah masuk `staging` melalui PR #253 (`9ff8e2d`), #256 (`1922b49`), dan #257 (`68c2d6b`) pada 17 Desember 2026 yang menggantikan PR #241 (ditutup tanpa merge), dan Web Push ditambahkan pada Batch 12 (26 Desember 2026). PWA belum dirilis untuk dipakai luas/pilot: smoke Docker dan DNS antarcontainer di host uji Docker, aktivasi PWA di staging HTTPS, penerimaan Safari dan Layar Utama pada iPhone fisik, serta pilot belum selesai. APK tetap didukung untuk Android.
 
-Paket awal PWA tidak mencakup Web Push, biometrik, atau tombol **Generate PDF** terpisah. Pengingat di aplikasi tetap tersedia, dan backend menyiapkan PDF BA saat diminta untuk diunduh.
+Pada PWA, Web Push perangkat sudah tersedia (kartu **Notifikasi Perangkat** di Profil, Batch 12). Tombol **Generate PDF** sudah ada di kartu BA bagian Profil untuk `ADMIN_KECAMATAN` dan `STAF_KEUANGAN` pada BA berstatus `FINAL` (`apps/pwa/src/account-profile.tsx`), di samping tombol **Unduh PDF**. Kartu **Keamanan Biometrik** (passkey/WebAuthn) di PWA saat ini hanya kartu informasi — pendaftaran passkey belum diaktifkan karena server belum menyediakan endpoint verifikasi WebAuthn. Pengingat di aplikasi tetap tersedia. Khusus koreksi nomor WhatsApp pemilik: sudah ada di PWA dan backend, tetapi di aplikasi Android layar riwayat baru menampilkan nomor (UI ubah nomor di Android belum dibuat). Dashboard web hanya menampilkan menu untuk `ADMIN_KECAMATAN` dan `ADMIN_RANTING`; `PETUGAS`, `STAF_PENGUMPULAN`, dan `STAF_KEUANGAN` diarahkan ke `/dashboard/aplikasi`.
 
 ## Arsitektur
 
@@ -21,7 +21,7 @@ Paket awal PWA tidak mencakup Web Push, biometrik, atau tombol **Generate PDF** 
 flowchart LR
     Android["APK Android · antrean offline"] --> API["Backend Fastify · API dan otorisasi"]
     Web["Dashboard web · Next.js"] --> API
-    PWA["PWA petugas · Draft PR #241"] -.-> Proxy["Proxy satu origin PWA"]
+    PWA["PWA petugas/staf · apps/pwa di staging"] -.-> Proxy["Proxy satu origin PWA"]
     Proxy -.-> API
     API --> DB[(PostgreSQL)]
     API --> PDF["Cloudflare R2 · Berita Acara"]
@@ -47,7 +47,7 @@ Android dan PWA memakai kontrak API mobile yang sama. PWA menyimpan antrean di I
 | Gateway WhatsApp | Node.js, Fastify, Baileys |
 | Push Android | Firebase Cloud Messaging |
 | Dokumen BA | `pdf-lib` dan Cloudflare R2 |
-| PWA (Draft PR #241) | React, Vite, TypeScript, Node.js untuk proxy, IndexedDB, service worker |
+| PWA (`apps/pwa` di `staging`) | React, Vite, TypeScript, Node.js untuk proxy, IndexedDB, service worker (termasuk Web Push) |
 | Infrastruktur dan CI | Docker Compose, Nginx, GitHub Actions |
 
 ## Cara kerja penjemputan
@@ -77,7 +77,7 @@ pnpm dev:backend  # Terminal 1
 pnpm dev:web      # Terminal 2
 ```
 
-Untuk Android, jalankan `pnpm start:mobile` dan `pnpm android:mobile` di terminal terpisah. Gateway memiliki lockfile npm dan [petunjuk build/tes tersendiri](apps/whatsapp-gateway/README.md#build-dan-tes). PWA belum ada di branch default; ikuti [README PWA pada branch fitur](https://github.com/bagus01darmawan-wq/lazisnu/blob/d554cf17ef5c8b10dda9119cc22c171fb80eb0a4/apps/pwa/README.md) untuk menjalankannya secara lokal.
+Untuk Android, jalankan `pnpm start:mobile` dan `pnpm android:mobile` di terminal terpisah. Gateway memiliki lockfile npm dan [petunjuk build/tes tersendiri](apps/whatsapp-gateway/README.md#build-dan-tes). Untuk PWA dari branch `staging`: jalankan `pnpm --filter @lazisnu/pwa build` terlebih dahulu, lalu isi environment `LAZISNU_API_URL=http://127.0.0.1:3001` dan jalankan `pnpm --filter @lazisnu/pwa start` (server mendengarkan di `http://127.0.0.1:4173` secara bawaan; rincian variabel di [`apps/pwa/.env.example`](apps/pwa/.env.example) dan [README PWA](apps/pwa/README.md)).
 
 ## Dokumentasi
 

@@ -1186,9 +1186,13 @@ dual-run/go-no-go/saklar-balik/urutan migrasi 0008→0011: lihat
 
 ## 5. Scheduler API (Internal)
 
-### 5.1 Generate Monthly Tasks
+### 5.1 Generate Monthly Tasks (dijadwalkan ditutup — D-29)
 
-**Endpoint:** `POST /scheduler/generate-tasks`
+> **Status keputusan D-29 (29 Desember 2026):** endpoint ini masih ada di kode saat ini, tetapi **dilarang dipakai untuk fitur baru** karena menulis penugasan langsung tanpa persetujuan staf, dan akan ditutup pada batch kode tersendiri. Jalur penugasan resmi (lihat `docs/implementation/decisions-log.md` D-29):
+> 1. Draft robot via `POST /scheduler/prepare-draft` (§5.3, tanggal 10 & 20) yang diperiksa lalu disetujui staf lewat `/v1/admin/period-drafts`;
+> 2. Penugasan manual Admin Ranting lewat dashboard web.
+
+**Endpoint:** `POST /scheduler/generate-tasks` (header internal `x-internal-api-key`, didaftarkan di `apps/backend/src/routes/scheduler.ts`)
 
 **Request:**
 ```json
@@ -1198,13 +1202,16 @@ dual-run/go-no-go/saklar-balik/urutan migrasi 0008→0011: lihat
 }
 ```
 
-**Response (200):**
+**Response (200)** — contoh bentuk; angka dan field aktual mengikuti handler di `apps/backend/src/routes/scheduler.ts`:
 ```json
 {
   "success": true,
   "data": {
     "total_assignments": 750,
-    "assigned_to_officers": 50
+    "assigned_to_officers": 50,
+    "skipped_no_officer": 10,
+    "skipped_already_assigned": 0,
+    "period": "2026-05"
   }
 }
 ```

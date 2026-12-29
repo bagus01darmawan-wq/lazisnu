@@ -421,10 +421,10 @@ Terakhir diperbarui: 2026-12-29
 | D-02 | Refresh Token 365 Hari | ✅ Diputuskan | 04, 06 |
 | D-03 | Multi-device Session | ✅ Diputuskan | 04, 06 |
 | D-04 | Reuse Detection | ✅ Diputuskan | 06 |
-| D-05 | Scheduler BullMQ + HTTP | ✅ Diputuskan | 02, 07 |
+| D-05 | Scheduler BullMQ + HTTP | ✅ Diputuskan (diperbarui lewat D-29) | 02, 07 |
 | D-06 | Background Auto-Scheduler | ✅ Diputuskan (dibatalkan sebagian, lihat D-29) | 02, 07 |
 | D-07 | Blacklist Access Token | ✅ Diputuskan | 06 |
-| D-08 | Redis Fallback | ✅ Diputuskan | 04, 07 |
+| D-08 | Redis Fallback | ✅ Diputuskan (diperbarui lewat D-30 untuk sesi) | 04, 07 |
 | D-09 | Biometrik Mobile | ✅ Diputuskan | 05, 08 |
 | D-10 | sync_queues Schema | ✅ Diputuskan (DROP Opsi A) | 03, 07 |
 | D-11 | Role BENDAHARA | ✅ Diputuskan (Hapus Total) | 02, 03 |
