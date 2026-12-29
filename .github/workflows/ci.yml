@@ -26,12 +26,13 @@ name: CI
 # ============================================================================
 
 on:
+  # Jangan pakai paths-ignore di sini: dokumen murni tetap memicu workflow
+  # agar required check `CI status` (di main) selalu ada. Job `changes`
+  # mengklasifikasikannya dan semua job kode/tes/build di-skip.
   push:
     branches: [main, master, staging]
-    paths-ignore: ['docs/**', '*.md']
   pull_request:
     branches: [main, master, staging] # PR ke dapur (staging) juga di-CI
-    paths-ignore: ['docs/**', '*.md']
   workflow_dispatch:
     # Dipakai release.yml dan juga bisa dipicu manual (gh workflow run).
     # Input hanya relevan untuk job Deploy staging; release.yml tidak
@@ -132,38 +133,56 @@ jobs:
            github.ref == 'refs/heads/staging')
         uses: dorny/paths-filter@v4
         with:
+          # Negasi `!**/*.md` butuh mode ini; default `some` akan tetap
+          # mencocokkan markdown lewat pola positif area.
+          predicate-quantifier: 'some-with-excludes'
           filters: |
             backend:
               - 'apps/backend/**'
               - 'packages/shared-types/**'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
+              - 'package.json'
+              - 'patches/**'
+              - '!**/*.md'
             web:
               - 'apps/web/**'
               - 'packages/shared-types/**'
               - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'package.json'
+              - 'patches/**'
+              - '!**/*.md'
             mobile:
               - 'apps/mobile/**'
               - 'packages/shared-types/**'
               - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'package.json'
+              - 'patches/**'
+              - '!**/*.md'
             # Hanya berkas yang ikut terbundel ke APK. `pnpm-lock.yaml` sengaja
             # TIDAK masuk: perubahan dependensi tetap mengetes JS mobile lewat
             # `mobile`, tetapi tidak boleh menyalakan dua build APK penuh.
             mobile_code:
               - 'apps/mobile/**'
               - 'packages/shared-types/**'
+              - '!**/*.md'
             pwa:
               - 'apps/pwa/**'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
               - 'patches/**'
+              - '!**/*.md'
             infra:
               - 'docker-compose*.yml'
               - 'nginx/**'
               - 'prometheus/**'
               - 'scripts/**'
               - '.github/workflows/**'
+              - '.dockerignore'
+              - '!**/*.md'
 
       # Penentu tunggal area yang berubah — menggantikan langkah `fallback`
       # lama, sekaligus memverifikasi hasil filter terhadap diff yang
@@ -203,14 +222,39 @@ jobs:
             diff_ok=1
           fi
 
+          # Dokumen murni (markdown di mana pun, docs/, .agents/) tidak boleh
+          # menyalakan job kode/tes. Job changes + CI status tetap jalan agar
+          # required check di main selalu tersedia.
+          docs_only=false
+          if [ "$diff_ok" = "1" ] && [ -n "$changed" ]; then
+            docs_only=true
+            while IFS= read -r f; do
+              [ -n "$f" ] || continue
+              case "$f" in
+                *.md|docs/*|.agents/*) ;;
+                *) docs_only=false ;;
+              esac
+            done <<< "$changed"
+          fi
+          if [ "$docs_only" = "true" ]; then
+            echo "Hanya dokumen yang berubah — semua area kode dianggap tidak berubah."
+            emit backend false; emit web false; emit mobile false; emit mobile_code false; emit pwa false; emit infra false; emit code false
+            exit 0
+          fi
+
           # Pola di sini sengaja LEBIH LEBAR daripada di paths-filter: langkah
           # ini hanya jaring pengaman. Salah deteksi ke arah "ada kode berubah"
           # hanya membuat pipeline jalan berlebih; ke arah sebaliknya berbahaya.
+          # `apps/whatsapp-gateway/**` dijaga workflow whatsapp-gateway-image
+          # (PR + push), sehingga tidak boleh memaksa semua area ci.yml jalan.
           code=false
           while IFS= read -r f; do
             [ -n "$f" ] || continue
             case "$f" in
-              apps/*|packages/*|scripts/*|nginx/*|prometheus/*|.github/workflows/*|docker-compose*.yml|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|patches/*)
+              *.md|docs/*|.agents/*|apps/whatsapp-gateway/*) continue ;;
+            esac
+            case "$f" in
+              apps/*|packages/*|scripts/*|nginx/*|prometheus/*|.github/workflows/*|docker-compose*.yml|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|patches/*|.dockerignore)
                 code=true ;;
             esac
           done <<< "$changed"

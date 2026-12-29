@@ -10,12 +10,13 @@ name: Security
 on:
   pull_request:
     branches: [main, master, staging]
-    # Sama seperti ci.yml: markdown tidak bisa menambah kerentanan atau
-    # mengubah hasil CodeQL/audit, jadi PR docs-only skip workflow ini.
-    paths-ignore: ['docs/**', '*.md']
+    # Markdown di direktori mana pun, docs/, dan .agents/ tidak bisa menambah
+    # kerentanan kode atau mengubah hasil CodeQL/audit (secret tetap dipindai
+    # secrets.yml yang sengaja tanpa paths-ignore).
+    paths-ignore: ['docs/**', '*.md', '**/*.md', '.agents/**']
   push:
     branches: [main, master, staging]
-    paths-ignore: ['docs/**', '*.md']
+    paths-ignore: ['docs/**', '*.md', '**/*.md', '.agents/**']
   schedule:
     # Setiap Senin 03:00 UTC (10:00 WIB)
     - cron: '0 3 * * 1'
@@ -55,6 +56,8 @@ jobs:
               - '**/package.json'
               - 'pnpm-workspace.yaml'
               - 'security/**'
+              - 'scripts/audit-baseline.mjs'
+              - '.github/workflows/security.yml'
             gateway_deps:
               - 'apps/whatsapp-gateway/package.json'
               - 'apps/whatsapp-gateway/package-lock.json'
