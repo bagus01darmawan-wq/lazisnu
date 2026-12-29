@@ -20,6 +20,29 @@ on:
       - 'scripts/fixtures/staging-gateway-*'
       - '.github/workflows/ci.yml'
       - '.github/workflows/whatsapp-gateway-image.yml'
+      - '!**/*.md'
+  # Push langsung/merge ke staging/main tetap menjalankan gerbang gateway,
+  # bukan hanya saat PR (staging tidak diwajibkan lewat PR).
+  push:
+    branches: [main, master, staging]
+    paths:
+      - 'apps/whatsapp-gateway/**'
+      - 'observability/gw16/**'
+      - '.dockerignore'
+      - 'docker-compose.staging.yml'
+      - 'docker-compose.gateway-staging.yml'
+      - 'scripts/activate-staging-gateway.sh'
+      - 'scripts/probe-staging-gateway.mjs'
+      - 'scripts/staging_gateway_config.py'
+      - 'scripts/test-activate-staging-gateway.mjs'
+      - 'scripts/test-probe-staging-gateway.mjs'
+      - 'scripts/test-staging-compose-config.sh'
+      - 'scripts/test-staging-compose-smoke.sh'
+      - 'scripts/test_staging_gateway_config.py'
+      - 'scripts/fixtures/staging-gateway-*'
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/whatsapp-gateway-image.yml'
+      - '!**/*.md'
 
 permissions:
   contents: read

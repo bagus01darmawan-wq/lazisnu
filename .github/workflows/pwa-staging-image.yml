@@ -14,6 +14,22 @@ on:
       - 'nginx/pwa-staging.conf.example'
       - 'scripts/test-pwa-staging-image.sh'
       - '.github/workflows/pwa-staging-image.yml'
+      - '!**/*.md'
+  # Push langsung/merge ke staging/main tetap memvalidasi image PWA.
+  push:
+    branches: [staging, main, master]
+    paths:
+      - 'apps/pwa/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'patches/**'
+      - '.dockerignore'
+      - 'docker-compose.pwa-staging.yml'
+      - 'nginx/pwa-staging.conf.example'
+      - 'scripts/test-pwa-staging-image.sh'
+      - '.github/workflows/pwa-staging-image.yml'
+      - '!**/*.md'
   workflow_dispatch:
 
 permissions:
@@ -21,7 +37,7 @@ permissions:
 
 jobs:
   validate:
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/staging'
+    if: github.event_name == 'pull_request' || github.event_name == 'push' || github.ref == 'refs/heads/staging'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
