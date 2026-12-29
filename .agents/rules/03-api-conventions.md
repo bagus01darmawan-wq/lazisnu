@@ -64,7 +64,12 @@ If refresh token revoked/expired → force re-login
 }
 ```
 
-### Standard Error Codes
+### Standard Error Codes (common subset — not the complete list)
+
+Sumber kebenaran kode error: `apps/backend/src/utils/errorCatalog.ts`
+(`ErrorCode` + `Errors` factory, termasuk status HTTP-nya). Tabel di bawah
+hanya subset yang sering dipakai; jangan perlakukan sebagai daftar lengkap
+dan jangan salin seluruh katalog ke sini.
 
 | Code | HTTP | Case |
 |---|---|---|
@@ -73,9 +78,12 @@ If refresh token revoked/expired → force re-login
 | `NOT_FOUND` | 404 | Resource not found |
 | `VALIDATION_ERROR` | 400 | Invalid input (from Zod) |
 | `QR_INVALID` | 400 | Invalid raw QR code format or inactive can |
-| `QR_ALREADY_SUBMITTED` | 400 | Can already submitted this period |
+| `CAN_NOT_FOUND` | 404 | QR code does not match any can |
+| `CAN_RETURNED` | 400 | Can already returned/withdrawn by admin |
 | `QR_NOT_ASSIGNED` | 403 | Can is not assigned to this officer |
-| `RESUBMIT_REASON_REQUIRED` | 400 | Re-submit without reason |
+| `QR_WRONG_PERIOD` | 409 | Can is this officer's task in another period |
+| `QR_PERIOD_CLOSED` | 409 | Period already locked |
+| `QR_ALREADY_SUBMITTED` | 409 | Can already submitted this period |
 | `INTERNAL_ERROR` | 500 | Unexpected error |
 
 ---
@@ -84,91 +92,57 @@ If refresh token revoked/expired → force re-login
 
 ```
 ADMIN_KECAMATAN    → all endpoints, all data
-ADMIN_RANTING      → limited endpoints, filter by branch_id
+ADMIN_RANTING      → limited endpoints, scoped to own branch (branch_id
+                     filter only on tables that have it; `collections`
+                     has no branch_id — scope via cans/officers/assignments)
 PETUGAS            → only their own task & collections endpoints
+                     (officer_id = user.officerId from the officers record,
+                     NEVER officer_id = user.id)
 STAF_PENGUMPULAN   → persetujuan draf periode (mobile/PWA)
 STAF_KEUANGAN      → countersign BA & laporan (mobile/PWA)
 ```
 
 ---
 
-## Complete Endpoint List
+## Endpoint List — Pointer to Source of Truth (no copied list)
 
-### Auth
-```
-POST   /v1/auth/login              → login, return {access_token, refresh_token}
-POST   /v1/auth/logout             → revoke sesi device (denylist Redis + user_sessions.revoked_at)
-POST   /v1/auth/refresh            → return new access_token
-GET    /v1/auth/me                 → current user profile
-```
+Do not maintain a copy of the endpoint list in this file; a copied list
+goes stale and has already misled agents. Find endpoints in the code:
 
-### Districts & Branches
-```
-GET    /v1/admin/districts         → list all districts
-GET    /v1/admin/branches          → list branches (filter: district_id)
-POST   /v1/admin/branches          → add new branch [ADMIN_KECAMATAN]
-```
-
-### Users & Officers
-```
-GET    /v1/admin/users             → list users (filter: role, branch_id)
-POST   /v1/admin/users             → add new user [ADMIN_KECAMATAN]
-GET    /v1/admin/officers          → list officers
-POST   /v1/admin/officers          → add new officer [ADMIN_KECAMATAN]
-```
-
-### Cans
-```
-GET    /v1/admin/cans              → list cans (filter: branch_id, is_active, search)
-POST   /v1/admin/cans              → add new can [ADMIN_KECAMATAN, ADMIN_RANTING]
-GET    /v1/admin/cans/:id          → single can detail
-PUT    /v1/admin/cans/:id          → update can data [ADMIN_RANTING+]
-POST   /v1/admin/cans/:id/generate-qr → generate/regenerate QR for one can [ADMIN_KECAMATAN]
-GET    /v1/mobile/scan/:qrCode     → validate QR scan from officer [PETUGAS]
-```
-
-### Assignments
-```
-GET    /v1/admin/assignments       → list assignments (filter: period, branch, officer)
-POST   /v1/scheduler/generate-tasks → auto-generate monthly assignments [system/internal]
-GET    /v1/mobile/tasks            → tasks for the logged-in officer [PETUGAS]
-```
-
-### Collections
-```
-POST   /v1/mobile/collections      → submit collection (online or sync offline) [PETUGAS]
-POST   /v1/mobile/collections/batch → sync multiple offline records at once [PETUGAS]
-POST   /v1/mobile/collections/:id/resubmit → correct nominal with mandatory reason [PETUGAS — akun dengan officer_id]
-GET    /v1/laporan/collections     → list collections (filter: period, branch, officer, is_latest) [ADMIN_KECAMATAN, ADMIN_RANTING]
-GET    /v1/laporan/collections/:id → detail of 1 collection with re-submit history [ADMIN_KECAMATAN, ADMIN_RANTING]
-```
-
-### Reports
-```
-GET    /v1/laporan/dashboard         → dashboard laporan [ADMIN_KECAMATAN, ADMIN_RANTING]
-GET    /v1/laporan/resubmits         → re-submit tracker [ADMIN_KECAMATAN, ADMIN_RANTING]
-GET    /v1/laporan/reports/summary   → total per period, district, branch, officer [ADMIN_KECAMATAN, ADMIN_RANTING]
-GET    /v1/laporan/reports/stats     → statistik laporan [ADMIN_KECAMATAN, ADMIN_RANTING]
-GET    /v1/laporan/export            → download CSV (filter: period, branch, officer) [ADMIN_KECAMATAN, ADMIN_RANTING]
-```
+- Registration + URL prefixes: `apps/backend/src/app.ts`
+  (e.g. `/v1/auth`, `/v1/mobile`, `/v1/admin`, `/v1/laporan`,
+  `/v1/scheduler`, `/v1/verify`).
+- Route definitions: `apps/backend/src/routes/` —
+  `auth.ts`, `laporan.ts`, `scheduler.ts`, `verify.ts`, `health.ts`,
+  `metrics.ts`, `whatsappGatewayDirectory.ts`, plus `admin/` and `mobile/`
+  subfolders (each with its own `index.ts` registering its route files).
+- To find one endpoint: search the route files, e.g.
+  `grep -rn "fastify\.\(get\|post\|put\|patch\|delete\)" apps/backend/src/routes/`
+  then read the handler for its guard/role check and Zod schema
+  (`routes/admin/schemas.ts`, `routes/mobile/schemas.ts`) — guards live in
+  the handler/middleware, not in this document.
 
 ---
 
 ## Role Filter Query Rules
 
-```typescript
-// Role filter middleware MUST be applied BEFORE DB query:
+Jangan menyalin contoh filter dari dokumen ini; pakai helper yang ada:
 
-if (user.role === 'ADMIN_RANTING') {
-  // All queries involving cans/collections/users
-  // MUST add filter: WHERE branch_id = user.branch_id
-}
+- `apps/backend/src/utils/role-scope.ts` — filter scope per role untuk
+  query list (hanya menerapkan `branchId`/`districtId` bila tabelnya
+  memang punya kolom itu).
+- `apps/backend/src/utils/scope.ts` — ringkasan scope user
+  (`branchIds`, `districtIds`, `officerId`).
+- `apps/backend/src/middleware/ownership.ts` — ownership per-record
+  (mis. PETUGAS hanya collection miliknya).
 
-if (user.role === 'PETUGAS') {
-  // GET /v1/mobile/tasks → WHERE officer_id = user.id
-  // POST /v1/mobile/collections → validate can exists in active assignment for this user
-}
-```
+Prinsip yang tidak boleh dilanggar:
+
+- `collections.officer_id` menunjuk `officers.id`: filter petugas memakai
+  `user.officerId`, **bukan** `user.id`.
+- `collections` tidak punya kolom `branch_id`: scope ranting untuk
+  collections harus lewat join `cans`/`officers`/`assignments`, bukan
+  filter `branch_id` langsung pada collections.
 
 ---
 

@@ -20,16 +20,24 @@ trigger: manual
 
 ```
 1. IMMUTABLE AUDIT TRAIL
-   Collection data cannot be deleted or changed.
-   Corrections only via re-submit (INSERT new record with flag).
+   Collection data must not be deleted or changed; corrections only via
+   re-submit (INSERT new record, submit_sequence + 1). Enforcement is
+   narrower than the policy: migration 0004_immutable_rule.sql only blocks
+   DELETE and UPDATE that changes nominal at the database level — updates
+   to other columns are not blocked by that rule. There is no is_latest
+   exception (column dropped in migration 0002). The migrate/db:push
+   scripts run `drizzle-kit push`, which can skip migration files, so the
+   rule's presence in a deployed database is not proven by this repo.
+   Detail: 02-arsitektur-database.md / 04-business-rules.md BR-01.
 
 2. WHATSAPP AS EXTERNAL VERIFICATION
    Every collection submission MUST trigger a WA notification to the can owner
    containing the actual nominal. This is the primary anti-fraud mechanism.
 
-3. OFFLINE-FIRST
-   Officers operate in areas without signal.
-   All operations must work offline and sync automatically when connected.
+3. OFFLINE-FIRST (with online exceptions)
+   Officers operate in areas without signal, so recording/sync must queue
+   offline and sync automatically when connected. Not every operation is
+   offline: QR scan validation is an online call (GET /v1/mobile/scan/:qrCode).
 ```
 
 ---
@@ -41,7 +49,7 @@ Officer opens app
   → Tap can task from list
   → Scan QR code on the can
   → System validates QR (valid can? active assignment? not submitted this period?)
-  → Input nominal received (tunai — `payment_method` sudah dihapus dari skema)
+  → Input hasil: BERISI dengan nominal ≥ 1, atau KOSONG tanpa nominal (BR-06)
   → Review & confirm (cannot be cancelled after this)
   → Submit → WA sent automatically to can owner
   → Task marked as completed
@@ -61,7 +69,7 @@ Officer opens app
 | Cache & Queue | Redis 7 + BullMQ |
 | Storage | Cloudflare R2 (QR PDF) |
 | Push Notif | Firebase Cloud Messaging |
-| WhatsApp | Gateway Baileys self-hosted (`apps/whatsapp-gateway`) |
+| WhatsApp | Gateway Baileys self-hosted (`apps/whatsapp-gateway`) — satu-satunya jalur WA; Fonnte/Meta Graph akan dihapus pada batch kode terpisah, jangan tambah pemakaian baru |
 
 ---
 
@@ -75,7 +83,7 @@ Officer opens app
 | Revocation | Per-device via Redis key + `revokedAt` di `user_sessions` |
 | Redis Fallback | Fail-closed di production (503); fallback + warning di dev |
 | Biometrik Mobile | Opsional — sidik jari sebagai gate ke refresh token di Keystore |
-| OTP Login | Dikirim via WhatsApp (Fonnte/Meta API) |
+| OTP Login | Dikirim via WhatsApp melalui gateway Baileys (satu-satunya jalur WA; Fonnte/Meta akan dihapus pada batch kode) |
 | Blacklist AT | Tidak digunakan — terima window revoke 15 menit (D-07) |
 
 ## Container Architecture

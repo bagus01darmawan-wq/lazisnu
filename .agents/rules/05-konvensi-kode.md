@@ -47,7 +47,10 @@ security/validasi, offline-first mobile/PWA, maintainability, dan testability.
 }
 
 // 2. NAMING CONVENTION
-// Variables & functions  → camelCase
+// Variables & functions  → camelCase (internal TypeScript)
+// Payload API (request/response JSON) → snake_case, mengikuti kontrak backend
+//   (mis. can_id, assignment_id, result_outcome). Jangan mengubah payload
+//   menjadi camelCase hanya karena gaya internal TypeScript.
 // Types & Interfaces     → PascalCase
 // Constants              → UPPER_SNAKE_CASE
 // File names             → kebab-case.ts atau sesuai konvensi framework yang sudah ada
@@ -59,11 +62,20 @@ async function getCan(id: string): Promise<Can | null> { ... }
 async function submitCollection(dto: SubmitCollectionDto, user: JwtPayload): Promise<Collection> { ... }
 
 // 4. Gunakan Zod untuk validasi input di boundary API/form penting.
+// Kontrak nominal aktual (sumber kebenaran: skema route backend, mis.
+// apps/backend/src/routes/mobile/schemas.ts — contoh ini hanya ilustrasi):
+// - result_outcome 'BERISI' wajib nominal bilangan bulat > 0.
+// - result_outcome 'KOSONG' tidak membawa nominal; server menetapkan 0
+//   internal. Rp0 bukan input petugas.
+// - Resubmit/koreksi wajib nominal >= 1.
+// Karena itu JANGAN menulis nominal: z.number().int().positive() sebagai
+// aturan umum — itu menolak kontrak KOSONG yang sah.
 const submitCollectionSchema = z.object({
-  canId        : z.string().uuid(),
-  assignmentId : z.string().uuid(),
-  nominal      : z.number().int().positive(),
-  collectedAt  : z.string().datetime().optional(),
+  can_id        : z.string().uuid(),
+  assignment_id : z.string().uuid(),
+  result_outcome: z.enum(['BERISI', 'KOSONG']),
+  nominal       : z.number().int().min(0).optional(),
+  collected_at  : z.string().datetime().optional(),
 })
 
 // 5. Hindari any. Gunakan unknown + type guard jika perlu.
@@ -115,6 +127,7 @@ export async function submit(
   // INSERT collection baru. Jangan UPDATE nominal/identitas transaksi record lama.
   const collection = await db.insert(collections).values({ ... }).returning()
 
+  // Job diteruskan worker ke gateway Baileys (satu-satunya jalur WhatsApp).
   await whatsappQueue.add('send-whatsapp-notification', { collectionId: collection.id })
 
   return collection
@@ -166,17 +179,23 @@ export const taskService = {
 }
 ```
 
-### Aturan MMKV
-```
-MMKV key sensitif harus konsisten dan tidak dipakai ulang untuk makna berbeda.
-Contoh umum:
-  auth token
-  refresh token
-  offline queue
-  user profile
-```
+### Penyimpanan Sensitif Mobile (MMKV + Keystore/Keychain)
 
-Jangan gunakan AsyncStorage untuk data sensitif jika MMKV encrypted sudah tersedia.
+Sesuai kode aktual — jangan menyederhanakannya menjadi "semua di MMKV"
+atau "semua di Keystore":
+
+- Access token dan refresh token sesi aktif disimpan di MMKV terenkripsi
+  (`apps/mobile/src/services/api.ts`, `getAuthStorage()`).
+- Kunci enkripsi MMKV disimpan di Android Keystore / iOS Keychain lewat
+  `react-native-keychain` (`apps/mobile/src/services/secureKey.ts`);
+  inisialisasi gabungannya di `apps/mobile/src/services/secureStorage.ts`.
+- Salinan refresh token juga disimpan di Keystore/Keychain untuk jalur
+  biometrik dan pemulihan sesi diam-diam
+  (`apps/mobile/src/services/biometric.ts`).
+- Antrean offline dan cache tugas memakai MMKV terenkripsi terpisah
+  (`apps/mobile/src/services/offline/mmkv.ts`).
+- MMKV key harus konsisten dan tidak dipakai ulang untuk makna berbeda.
+- Jangan gunakan AsyncStorage untuk data sensitif.
 
 ---
 
@@ -211,7 +230,7 @@ Data fetching client-side boleh memakai SWR jika memang perlu revalidation/inter
 | Pengambilan uang | `collections` | `collection`, `collectionId` | “Koleksi” / “Pengambilan” |
 | Penugasan | `assignments` | `assignment`, `assignmentId` | “Penugasan” |
 | Petugas lapangan | `officers` / user role | `officer`, `officerId` | “Petugas” |
-| Re-submit/koreksi | `submit_sequence`, `is_latest`, `alasan_resubmit` | `submitSequence`, `isLatest`, `reason` | “Laporkan Koreksi” / “Revisi” |
+| Re-submit/koreksi | `submit_sequence`, `alasan_resubmit` | `submitSequence` | “Laporkan Koreksi” / “Revisi” |
 | Periode | `period_month`, `period_year` atau schema aktual | `periodMonth`, `periodYear` | “Periode Bulan/Tahun” |
 
 Jika schema aktual berbeda, ikuti implementasi aktual dan jangan melakukan rename besar tanpa migrasi yang jelas.

@@ -41,9 +41,14 @@ Catatan:
 apps/mobile/src/
 ├── screens/             ← layar aplikasi petugas
 ├── navigation/          ← navigator dan route typing
-├── services/            ← API calls: auth, collections, tasks, sync
-├── store/               ← Zustand stores dan MMKV-backed state
+├── roles/               ← pemetaan role (roleMap.ts)
+├── services/            ← API calls: auth, collections, tasks, sync, offline/
+├── stores/              ← Zustand stores dan MMKV-backed state
 ├── components/          ← shared UI components mobile
+├── signature/           ← tanda tangan BA
+├── theme/               ← tema visual
+├── config/              ← konfigurasi mobile
+├── assets/              ← aset statis
 ├── hooks/               ← reusable state/data hooks
 └── utils/               ← formatRupiah, date helpers, parser, offline helpers
 ```
@@ -64,7 +69,9 @@ apps/web/src/
 ├── components/          ← UI dan komponen domain dashboard
 ├── lib/                 ← API client, auth helpers, utils web
 ├── hooks/               ← SWR/client-side hooks jika diperlukan
-└── types/               ← tipe lokal web jika tidak layak masuk shared-types
+├── store/               ← state web
+├── styles/              ← gaya global
+└── __tests__/           ← tes web
 ```
 
 Gunakan `packages/shared-types` untuk kontrak data yang dipakai lintas backend, web, dan mobile. Jangan menduplikasi tipe lintas app di `apps/web`.
@@ -75,14 +82,17 @@ Gunakan `packages/shared-types` untuk kontrak data yang dipakai lintas backend, 
 
 ```
 apps/backend/src/
-├── routes/              ← endpoint definitions per domain/module
-├── services/            ← business logic
-├── database/            ← Drizzle schema, db client, seed/migration utilities
-├── middleware/          ← auth, role guard, audit, validation boundary
-├── workers/             ← BullMQ workers, terutama WhatsApp
-├── queues/              ← queue definitions jika dipisah dari workers
-├── utils/               ← helper backend umum
-└── config/              ← environment/config loading
+├── routes/              ← endpoint per domain: admin/, mobile/, auth.ts,
+│                          laporan.ts, scheduler.ts, verify.ts, health.ts, dll.
+│                          (registrasi + prefix di src/app.ts, index.ts per folder)
+├── services/            ← business logic (termasuk queues.ts, mobileRoles.ts)
+├── database/            ← schema.ts (sumber kebenaran skema), migrations/, seed
+├── middleware/          ← auth.ts, ownership.ts, audit-logger.ts, correlationId.ts
+├── workers/             ← BullMQ worker WhatsApp (whatsapp.worker.ts)
+├── utils/               ← helper backend (errorCatalog.ts, role-scope.ts, scope.ts, dll.)
+├── config/              ← environment/config loading (env.ts, database.ts, redis.ts)
+├── scripts/             ← skrip backend
+└── assets/              ← font/template (mis. PDF BA)
 ```
 
 Backend pattern:
@@ -90,6 +100,39 @@ Backend pattern:
 - Business logic di service.
 - Validasi input di boundary API.
 - Queue/worker untuk pekerjaan async seperti WhatsApp.
+
+---
+
+## apps/pwa/ — React + Vite PWA (target iPhone)
+
+```
+apps/pwa/
+├── src/                 ← berkas datar (tanpa subfolder): main.tsx, auth.tsx,
+│                          field-tasks.tsx, approvals.tsx, setoran.tsx,
+│                          admin-recap.tsx, scanner.tsx, api.ts, dll.
+├── public/              ← aset publik / manifest
+├── test/                ← tes PWA
+└── e2e/                 ← tes end-to-end
+```
+
+Ikuti pola datar yang ada; jangan membuat subfolder baru tanpa kebutuhan nyata.
+
+---
+
+## apps/whatsapp-gateway/ — Gateway Baileys
+
+Satu-satunya jalur WhatsApp (keputusan pemilik 2026-12-29; provider Fonnte
+dan Meta Graph akan dihapus pada batch kode terpisah — jangan tambah
+pemakaian baru).
+
+```
+apps/whatsapp-gateway/
+├── src/                 ← berkas datar: index.ts, app.ts, baileys-transport.ts,
+│                          connection-manager.ts, message-queue.ts, dashboard*.ts, dll.
+├── test/                ← tes gateway
+├── scripts/             ← skrip gateway
+└── audit/               ← bahan audit gateway
+```
 
 ---
 

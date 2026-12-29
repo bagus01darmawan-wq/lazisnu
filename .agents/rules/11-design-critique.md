@@ -4,6 +4,12 @@ trigger: manual
 
 # 11 - Design Critique & Visual Standards
 
+> **⏸ PAUSE — 29 Desember 2026.** Tampilan web akan diubah secara
+> menyeluruh mengikuti mock dashboard LAZISNU yang sudah ada. Dokumen ini
+> **jangan dipakai sebagai acuan baru** (standar, contoh, maupun larangan
+> di dalamnya) sampai ditulis ulang mengikuti mock tersebut. Untuk
+> perilaku yang sudah berjalan, kode aktual yang menang.
+
 Panduan untuk memberikan feedback desain yang terstruktur pada aspek usability, hierarki visual, dan konsistensi. Gunakan aturan ini saat mereview mockup, screenshot, atau tautan Figma.
 
 ## Critique Framework
@@ -32,9 +38,9 @@ Panduan untuk memberikan feedback desain yang terstruktur pada aspek usability, 
   - `#1F8243` (Emerald)
   - `#EAD19B` (Muted Sand)
   - `#D97A76` (Soft Red)
-  - `#6B9E9F` (Muted Sand)
+  - `#6B9E9F` (Muted Teal)
   - `#DE6F4A` (Jelly Slug)
-  - `#C959A0` (Llilacquered)
+  - `#C959A0` (nama warna belum pasti)
   
 
 - Apakah spacing, warna, dan tipografi konsisten di seluruh halaman?

@@ -16,6 +16,9 @@ Min SDK   : Android 8.0 (API 26)
 Testing   : Emulator Pixel 6, API 34
 
 iOS native: tidak dikembangkan. Target iPhone ditangani PWA (apps/pwa), bukan kode iOS di apps/mobile.
+
+APK rilis: tepat 2 varian per-ABI — arm64-v8a dan armeabi-v7a —
+sesuai .github/workflows/release.yml. Tidak ada varian universal/x86.
 ```
 
 ---
@@ -44,6 +47,12 @@ Stack di luar tab: Collection, TaskDetail, RangeStats, Setoran. Submit penjemput
 ---
 
 ## Kebijakan Offline-First & Alur Sinkronisasi (Wajib Dipatuhi)
+
+Offline-first berlaku untuk pencatatan dan antrean submit: data yang sudah
+tercatat tidak boleh hilang hanya karena tidak ada sinyal. Itu BUKAN berarti
+semua operasi bisa offline — resolusi/validasi QR ke server membutuhkan
+koneksi; saat offline, scan hanya bisa memakai kaleng yang sudah tersimpan
+di cache perangkat (lihat bagian QR Scanner).
 
 ```typescript
 // 1. DATA INVARIANT FINANSIAL:
@@ -95,13 +104,13 @@ function toBatchPayload(item: QueuedCollection): BatchCollectionRequestItem {
 // Setelah QR terbaca → SEGERA disable scanner (cegah double scan)
 // Tampilkan loading indicator saat validasi ke server
 
-// Handle semua kasus error dengan pesan yang jelas untuk petugas lapangan:
-const ERROR_MESSAGES: Record<string, string> = {
-  QR_INVALID          : 'Kode QR tidak valid. Pastikan scan kaleng yang benar.',
-  QR_ALREADY_SUBMITTED: 'Kaleng ini sudah diambil bulan ini.',
-  QR_NOT_ASSIGNED     : 'Kaleng ini bukan tugas Anda bulan ini.',
-  NETWORK_ERROR       : 'Tidak ada sinyal. Data disimpan dan akan sync otomatis.',
-}
+// Resolusi QR: saat online, validasi/resolusi dilakukan ke server
+// (tasksService.getTaskByQR). Saat offline, hanya kaleng yang sudah ada di
+// cache perangkat yang bisa dibuka; QR yang belum ter-cache harus menunggu
+// koneksi — jangan menjanjikan validasi QR offline penuh.
+// Sumber kebenaran perilaku dan pesan error: apps/mobile/src/stores/useTasksStore.ts
+// (resolveTaskByQRCode) dan apps/mobile/src/screens/ScanScreen.tsx.
+// Contoh peta pesan error tidak disalin ke sini agar tidak basi.
 ```
 
 ---
@@ -126,6 +135,9 @@ function formatRupiah(value: number): string {
 
 // PENTING: Simpan sebagai integer (BIGINT), bukan float
 // 50000 bukan 50000.00
+// Nominal 0 bukan input petugas: kaleng kosong memakai result_outcome
+// 'KOSONG' tanpa nominal (server menetapkan 0 internal); 'BERISI' wajib
+// nominal > 0 dan resubmit/koreksi wajib nominal >= 1.
 ```
 
 ---
@@ -168,14 +180,18 @@ Indikator sync   : badge angka pada icon di header
 ## Keamanan Mobile
 
 ```
-Google Play Integrity API:
-- Panggil saat login (bukan setiap request)
-- Kirim integrity token ke backend untuk diverifikasi
-- Jika device tidak lolos: tampilkan pesan error, blokir akses
-
-MMKV Encryption:
-- Semua data sensitif (token, profil) wajib disimpan di MMKV dengan enkripsi
-- Jangan gunakan AsyncStorage untuk data sensitif
+Penyimpanan token (sesuai kode aktual):
+- Access token dan refresh token sesi aktif: MMKV terenkripsi
+  (apps/mobile/src/services/api.ts).
+- Kunci enkripsi MMKV: Android Keystore / iOS Keychain via
+  react-native-keychain (apps/mobile/src/services/secureKey.ts).
+- Salinan refresh token untuk biometrik/pemulihan sesi: Keystore/Keychain
+  (apps/mobile/src/services/biometric.ts).
+- Antrean offline/cache: MMKV terenkripsi terpisah
+  (apps/mobile/src/services/offline/mmkv.ts).
+- Jangan gunakan AsyncStorage untuk data sensitif.
+- Google Play Integrity belum terimplementasi; jangan menambahkan secret
+  atau panggilan Play Integrity berdasarkan aturan lama.
 
 Jangan log data sensitif:
 - Jangan console.log token, nominal, atau data pribadi petugas/pemilik kaleng
