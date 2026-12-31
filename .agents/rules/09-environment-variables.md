@@ -64,13 +64,15 @@ API_BASE_URL=http://localhost:3001
 # WA_ACCESS_TOKEN, WA_TEMPLATE_*) tidak dibaca lagi oleh env.ts dan
 # jangan dipakai untuk konfigurasi baru. Bersihkan dan cabut token lama
 # di luar repo setelah rollout.
-WA_GATEWAY_QUEUE_URL=http://localhost:3100
-WA_GATEWAY_QUEUE_TOKEN=ganti_dengan_token_antrean_gateway
-# URL dan token antrean wajib diisi berpasangan; token yang sama diisi
-# di sisi gateway (apps/whatsapp-gateway/.env.example).
-WA_GATEWAY_DIRECTORY_TOKEN=ganti_dengan_token_direktori_gateway
-# Token direktori ranting; pasangan di sisi gateway adalah
-# WA_GATEWAY_DIRECTORY_URL + WA_GATEWAY_DIRECTORY_TOKEN.
+# WA_GATEWAY_QUEUE_URL=http://localhost:3100
+# WA_GATEWAY_QUEUE_TOKEN=
+# URL dan token antrean wajib diisi berpasangan (keduanya atau tidak sama
+# sekali); token 43 karakter base64url, yang sama diisi di sisi gateway
+# (apps/whatsapp-gateway/.env.example). Contoh dikomentari agar salinan
+# langsung lolos validasi env — cerminan apps/backend/.env.example.
+WA_GATEWAY_DIRECTORY_TOKEN=
+# Token direktori ranting opsional (kosong = nonaktif); pasangan di sisi
+# gateway adalah WA_GATEWAY_DIRECTORY_URL + WA_GATEWAY_DIRECTORY_TOKEN.
 WA_MONITOR_RETENTION_ENABLED=false
 WHATSAPP_WORKER_ENABLED=
 # Kosong = worker WhatsApp nyala hanya di luar development.

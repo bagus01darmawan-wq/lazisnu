@@ -10,7 +10,8 @@ trigger: manual
 
 ## Status Saat Ini
 
-- Diperbarui: 2026-12-30 (Batch 13 — penutupan `generate-tasks` D-29 dan penghapusan provider WhatsApp Fonnte/Meta D-32)
+- Diperbarui: 2027-01-01 (perbaikan susulan Batch 13)
+- Perbaikan susulan Batch 13 — 1 Jan 2027 (cabang `fix/batch-13-susulan`, PR ke `staging`; tanpa perubahan perilaku): `.env.example` dan contoh env di `09-environment-variables.md` dikembalikan lolos validasi (URL/token antrean gateway dikomentari — placeholder lama 42/46 karakter gagal terhadap regex 43 sehingga salinan apa adanya tidak bisa boot); kode mati `sendBulkNotifications` + ekspor default dihapus dari `services/whatsapp.ts`; tes regresi D-32 memastikan fungsi provider lama tetap tidak diekspor. Implementasi Opsi B (PR #277, ditutup pemilik) yang tidak dipakai diarsipkan hanya di lokal: `arsip/batch-13-opsi-b`.
 - Batch dokumentasi 29 Des 2026: aturan disisir mengikuti keputusan pemilik atas 15 temuan sisir aturan (kontrak nominal BERISI/KOSONG, Baileys satu-satunya jalur WhatsApp, nama env aktual + `.env.example` PWA/gateway, Node >=22/CI-Docker 24, APK 2 varian, contoh salah diganti penunjuk kode, dokumen UI 07/11/12 ditandai PAUSE menunggu perubahan tampilan mengikuti mock dashboard). Batch dokumentasi ini sudah masuk `staging` lewat PR #271/#272; verifikasi penutupannya ada di PR #275.
 - Fase aktif: pasca-Batch 12 — gerbang rilis PWA
 - Batch terakhir: Batch 13 — 30 Des 2026 (PR #276; D-29 menutup `POST /v1/scheduler/generate-tasks`, D-32 menghapus kode/env/test provider Fonnte/Meta sehingga WhatsApp hanya lewat gateway Baileys dan OTP tanpa gateway mengembalikan `502 WA_NOT_CONFIGURED`; D-27 dicatat sudah selesai di Batch 8 `0558868`)

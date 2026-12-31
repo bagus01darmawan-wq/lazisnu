@@ -7,7 +7,6 @@ import { db } from '../config/database';
 import * as schema from '../database/schema';
 import { config } from '../config/env';
 import { addWhatsAppJob, whatsappQueue } from './queues';
-import { logger } from '../config/logger';
 import { normalizePhoneTo62 } from '../utils/phone';
 import { createHash } from 'node:crypto';
 import { and, eq, isNull, or } from 'drizzle-orm';
@@ -140,48 +139,10 @@ export async function sendWhatsAppNotification(
   return job;
 }
 
-/**
- * Send bulk WhatsApp notifications with rate limiting (1 per second)
- */
 export function getWhatsAppQueue() {
   const { whatsappQueue } = require('./queues');
   return whatsappQueue;
 }
-
-export async function sendBulkNotifications(
-  messages: Array<{
-    phone: string;
-    ownerName: string;
-    nominal: number | bigint;
-    officerName: string;
-    collectionId?: string;
-    collectedAt?: string;
-  }>
-): Promise<{ enqueued: number }> {
-  let enqueued = 0;
-
-  for (const msg of messages) {
-    try {
-      await sendWhatsAppNotification(
-        msg.phone,
-        msg.ownerName,
-        msg.nominal,
-        msg.officerName,
-        { collectionId: msg.collectionId, collectedAt: msg.collectedAt }
-      );
-      enqueued++;
-    } catch (err) {
-      logger.error({ err }, 'Failed to enqueue bulk message');
-    }
-  }
-
-  return { enqueued };
-}
-
-export default {
-  sendWhatsAppNotification,
-  sendBulkNotifications,
-};
 
 export function buildOtpMessage(otp: string): string {
   return `Kode OTP Lazisnu Anda: *${otp}*\n\nKode berlaku 5 menit. JANGAN berikan kode ini kepada siapa pun, termasuk pihak Lazisnu.`;
