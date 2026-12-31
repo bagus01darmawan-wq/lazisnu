@@ -85,7 +85,7 @@ apps/backend/
     ├── config/             # env.ts (validasi Zod), database.ts, redis.ts, logger.ts, rollbar.ts
     ├── database/
     │   ├── schema.ts       # 24 tabel & 15 enum PostgreSQL
-    │   ├── migrations/     # 37 file SQL migrasi + meta/_journal.json
+    │   ├── migrations/     # 38 file SQL migrasi + meta/_journal.json
     │   ├── migrate-cli.ts  # Migrator produksi memakai drizzle-orm (tanpa drizzle-kit)
     │   ├── seed.ts         # Data awal kecamatan, ranting, admin, dan petugas contoh
     │   ├── reset.ts
@@ -157,7 +157,7 @@ Skema Drizzle berada di [`src/database/schema.ts`](src/database/schema.ts) denga
 
 Hal penting terkait database:
 
-- **Migrasi**: terdapat **37 file SQL** di [`src/database/migrations/`](src/database/migrations/) yang dilacak oleh `meta/_journal.json`. Jalankan `pnpm --filter lazisnu-backend db:check-orphans` untuk memastikan tidak ada file SQL orphan yang belum terdaftar di journal.
+- **Migrasi**: terdapat **38 file SQL** di [`src/database/migrations/`](src/database/migrations/) yang dilacak oleh `meta/_journal.json`. Jalankan `pnpm --filter lazisnu-backend db:check-orphans` untuk memastikan tidak ada file SQL orphan yang belum terdaftar di journal.
 - **Migrasi produksi**: image produksi di-install dengan `pnpm install --prod` tanpa `drizzle-kit`, sehingga migrasi dijalankan via [`src/database/migrate-cli.ts`](src/database/migrate-cli.ts) (`pnpm --filter lazisnu-backend db:migrate:prod` atau `node apps/backend/dist/database/migrate-cli.js`).
 - **Supavisor / Supabase Pooler**: [`drizzle.config.ts`](drizzle.config.ts) dan `migrate-cli.ts` memprioritaskan `DIRECT_URL` sebelum `DATABASE_URL` karena transaction pooler (port `6543`) tidak mendukung prepared statements migrator. Pada runtime, [`src/config/database.ts`](src/config/database.ts) menggunakan pool `max: 20` dan otomatis menambahkan `prepare: false` saat mendeteksi URL `*.pooler.supabase.com:6543`.
 - **Pengaman DB test**: [`scripts/db-sync-test.sh`](scripts/db-sync-test.sh) menolak berjalan bila `DATABASE_URL` di `.env.test` tidak mengandung `lazisnu_test`, dan memaksa `DIRECT_URL=$DATABASE_URL` agar migrasi lokal tidak pernah menyentuh produksi.

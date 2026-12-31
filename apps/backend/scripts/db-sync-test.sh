@@ -49,15 +49,34 @@ case "${DATABASE_URL}" in
 esac
 export DIRECT_URL="${DATABASE_URL}"
 
+# psql tidak selalu ada di PATH (Windows: C:\Program Files\PostgreSQL\<ver>\bin).
+if ! command -v psql >/dev/null 2>&1; then
+  for dir in "/c/Program Files/PostgreSQL/"*/bin; do
+    if [ -x "${dir}/psql.exe" ]; then export PATH="${dir}:${PATH}"; break; fi
+  done
+fi
+if ! command -v psql >/dev/null 2>&1; then
+  echo "❌ ERROR: psql tidak ditemukan. Install PostgreSQL client lalu ulangi."
+  exit 1
+fi
+
+# Opsi psql diletakkan SEBELUM URL: di Windows, psql mengabaikan opsi yang
+# muncul setelah argumen posisional, sehingga perintah -c diam-diam tidak
+# jalan (tetap exit 0) dan DROP SCHEMA tidak pernah terjadi.
+PSQL=(psql -X -v ON_ERROR_STOP=1 -t -A)
+
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "TD-03: Reset Test DB & Apply Migrations"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "DB: $(printf '%s' "${DATABASE_URL}" | sed -E 's#:([^:@/]+)@#:***@#')"
 echo ""
 
-# ─── Step 1: Drop schema public ───
-echo "▶ [1/4] Drop schema public..."
-psql "${DATABASE_URL}" -c "DROP SCHEMA IF EXISTS public CASCADE;" -c "CREATE SCHEMA public;" -c "GRANT ALL ON SCHEMA public TO public;"
+# ─── Step 1: Drop schema public + drizzle ───
+# Skema drizzle menyimpan __drizzle_migrations; bila tidak ikut dihapus,
+# drizzle-kit migrate menganggap semua migrasi sudah diterapkan dan melewati
+# langkah berikutnya tanpa membuat tabel apa pun.
+echo "▶ [1/4] Drop schema public + drizzle..."
+"${PSQL[@]}" -c "DROP SCHEMA IF EXISTS public CASCADE;" -c "DROP SCHEMA IF EXISTS drizzle CASCADE;" -c "CREATE SCHEMA public;" -c "GRANT ALL ON SCHEMA public TO public;" "${DATABASE_URL}"
 echo "  ✅ Schema public dropped & re-created"
 echo ""
 
@@ -70,10 +89,16 @@ echo ""
 
 # ─── Step 3: Verify table count ───
 echo "▶ [3/4] Verify table count..."
-TABLE_COUNT=$(psql "${DATABASE_URL}" -t -c "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public';")
-echo "  ℹ️  Tables in public: ${TABLE_COUNT// /}"
+TABLE_COUNT=$("${PSQL[@]}" -c "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public';" "${DATABASE_URL}")
+echo "  ℹ️  Tables in public: ${TABLE_COUNT}"
 
-if [ "${TABLE_COUNT// /}" -lt 5 ]; then
+# Hitungan kosong/bukan angka berarti psql gagal — jangan dibiarkan lolos.
+if ! [[ "${TABLE_COUNT}" =~ ^[0-9]+$ ]]; then
+  echo "  ❌ ERROR: jumlah tabel tidak terbaca (psql gagal)."
+  exit 1
+fi
+
+if [ "${TABLE_COUNT}" -lt 5 ]; then
   echo "  ⚠️  WARNING: Hanya ${TABLE_COUNT} tables. Seharusnya ≥ 5 (users, officers, donations, dll)"
   exit 1
 fi
