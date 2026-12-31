@@ -1,8 +1,10 @@
 diff --git a/index.cjs b/index.cjs
 new file mode 100644
+index 0000000000000000000000000000000000000000..e63b7a101c339cf379d3f718c5949cf537d64f52
 --- /dev/null
 +++ b/index.cjs
 @@ -0,0 +1,38 @@
++@@ -0,0 +1,38 @@
 +'use strict';
 +const api = require('./dist/commonjs/index.js');
 +
@@ -40,21 +42,21 @@ new file mode 100644
 +legacyGlob.Ignore = api.Ignore;
 +
 +module.exports = legacyGlob;
-+module.exports.default = legacyGlob;
 diff --git a/package.json b/package.json
+index 8080d7ca8e5ccc2445e7d5c0f65234a37dcb6308..d91cff640b3ec44dbb2a662c0ab9cdfda5d5a4a4 100644
 --- a/package.json
 +++ b/package.json
 @@ -2,7 +2,7 @@
    "author": "Isaac Z. Schlueter <i@izs.me> (https://blog.izs.me/)",
    "name": "glob",
-   "description": "the most correct and second fastest glob implementation in JavaScript",
--  "version": "14.0.6",
-+  "version": "14.0.6+compat",
+   "description": "the correct fast glob implementation in JavaScript",
+-  "version": "15.0.20",
++  "version": "15.0.20+compat",
    "type": "module",
    "tshy": {
-     "selfLink": false,
-@@ -21,7 +21,7 @@
-       }
+     "moduleSync": true,
+@@ -15,7 +15,7 @@
+       ".": "./raw"
      }
    },
 -  "main": "./dist/commonjs/index.min.js",
@@ -62,7 +64,7 @@ diff --git a/package.json b/package.json
    "module": "./dist/esm/index.min.js",
    "types": "./dist/commonjs/index.d.ts",
    "exports": {
-@@ -43,7 +43,7 @@
+@@ -45,7 +45,7 @@
        },
        "require": {
          "types": "./dist/commonjs/index.d.ts",
