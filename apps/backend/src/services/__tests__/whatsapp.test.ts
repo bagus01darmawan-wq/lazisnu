@@ -21,12 +21,22 @@ jest.mock('../../config/logger', () => ({
 }));
 
 import { buildCollectionMessage, buildOtpMessage, sendWhatsAppNotification } from '../whatsapp';
+import * as whatsappModule from '../whatsapp';
 
 describe('whatsapp hanya gateway Baileys (D-32)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (globalThis as { __waUrl?: string }).__waUrl = undefined;
     (globalThis as { __waToken?: string }).__waToken = undefined;
+  });
+
+  it('tidak lagi mengekspos fungsi pengirim provider langsung lama', () => {
+    // D-32: Fonnte dan Meta Graph dihapus sampai ke akar — jangan dihidupkan lagi.
+    const exported = whatsappModule as unknown as Record<string, unknown>;
+    expect(exported.sendWhatsAppNotificationSync).toBeUndefined();
+    expect(exported.sendTemplateMessage).toBeUndefined();
+    expect(exported.sendOtpMessage).toBeUndefined();
+    expect(exported.isOtpDirectProviderConfigured).toBeUndefined();
   });
 
   it('menolak antrean notifikasi bila gateway belum dikonfigurasi', async () => {
