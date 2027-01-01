@@ -1,0 +1,111 @@
+name: Lockfile check (Dependabot)
+
+# ============================================================================
+#  Dependabot + pnpm monorepo: bump dependensi di workspace sub-folder
+#  (apps/backend, apps/web, ...) sering hanya mengubah package.json dan TIDAK
+#  meng-update pnpm-lock.yaml di root.
+#
+#  Workflow ini MEMERIKSA saja (read-only), tidak memperbaiki otomatis.
+#  Bila lockfile basi, job ini gagal dengan anotasi berisi perintah perbaikan,
+#  sehingga terlihat sebagai check merah di PR. Perbaikan tetap manual:
+#  `pnpm install`, commit pnpm-lock.yaml, push.
+#
+#  RIWAYAT DESAIN — versi lama bernama `lockfile-fix.yml`:
+#  - Memakai `pull_request_target` + `contents: write`, checkout branch PR,
+#    `pnpm install`, lalu push commit lockfile kembali ke branch Dependabot.
+#  - Sejak 2026-12-02 GitHub memblokir `pull_request_target` di repo publik
+#    tanpa Actions event policy. Semua run berakhir `startup_failure` (0 job,
+#    tanpa check run) sebelum syarat `if` sempat dievaluasi.
+#  - Pola itu juga berisiko: `pnpm install` menjalankan script dari manifest
+#    yang diubah PR, dengan token yang bisa menulis.
+#  - Keputusan pemilik (2027-01-01): ganti ke `pull_request` read-only,
+#    pemeriksaan saja. Auto-commit tidak dikembalikan.
+#
+#  KENAPA TANPA KOMENTAR OTOMATIS:
+#  Workflow yang dipicu Dependabot menerima GITHUB_TOKEN read-only (Dependabot
+#  diperlakukan seperti PR dari fork), sehingga komentar PR tidak bisa dibuat
+#  dari sini. Anotasi check adalah sarana yang selalu tersedia.
+#
+#  KENAPA AMAN:
+#  - `permissions: contents: read`, tanpa `secrets`.
+#  - Perintah hanya `pnpm install --lockfile-only --ignore-scripts`: resolusi
+#    saja, tidak mengunduh paket, tidak menjalankan script paket, tidak
+#    menulis berkas kerja.
+# ============================================================================
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main, master, staging]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lockfile-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: pnpm-lock.yaml sinkron
+    # Hanya PR Dependabot. PR biasa sudah ditegakkan `--frozen-lockfile`
+    # di ci.yml, jadi check ini tidak menduplikasi pekerjaan itu.
+    if: github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Tidak perlu kredensial: tidak ada langkah yang push.
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+        with:
+          # Pin eksak = packageManager di root package.json (pnpm@10.33.2).
+          version: 10.33.2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Bandingkan manifest dengan pnpm-lock.yaml
+        run: |
+          set +e
+          output="$(pnpm install --frozen-lockfile --lockfile-only --ignore-scripts 2>&1)"
+          status=$?
+          set -e
+          printf '%s\n' "$output"
+
+          if [ "$status" -eq 0 ]; then
+            {
+              echo "### pnpm-lock.yaml sinkron"
+              echo ""
+              echo "Manifest PR cocok dengan lockfile root."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # Hanya laporkan sebagai "lockfile basi" bila pnpm memang bilang
+          # begitu; kegagalan lain diteruskan apa adanya.
+          if ! printf '%s' "$output" | grep -q 'ERR_PNPM_OUTDATED_LOCKFILE'; then
+            echo "::error::Pemeriksaan lockfile gagal karena sebab lain (bukan lockfile basi). Lihat log langkah ini."
+            exit "$status"
+          fi
+
+          {
+            echo "### pnpm-lock.yaml belum sinkron"
+            echo ""
+            echo "Manifest di PR ini tidak cocok dengan pnpm-lock.yaml di root."
+            echo ""
+            echo "Perbaiki di mesin lokal, lalu commit ke branch PR ini:"
+            echo ""
+            echo '```sh'
+            echo "pnpm install"
+            echo "git add pnpm-lock.yaml"
+            echo 'git commit -m "chore(deps): sinkronkan pnpm-lock.yaml dengan package.json"'
+            echo "git push"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "::error file=pnpm-lock.yaml,title=Lockfile basi::pnpm-lock.yaml tidak sinkron dengan package.json. Jalankan 'pnpm install' di root, commit pnpm-lock.yaml, lalu push ke branch PR ini."
+          exit 1
