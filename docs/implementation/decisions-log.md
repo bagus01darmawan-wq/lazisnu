@@ -413,6 +413,18 @@ Terakhir diperbarui: 2026-12-30
 
 ---
 
+### D-33 — Workflow Lockfile Dependabot Read-Only
+
+| Atribut | Detail |
+|---------|--------|
+| **ID** | D-33 |
+| **Status** | ✅ Diputuskan (menunggu PR) |
+| **Konteks** | `lockfile-fix.yml` memakai `pull_request_target` + `contents: write` untuk meng-commit `pnpm-lock.yaml` hasil `pnpm install --no-frozen-lockfile` ke branch Dependabot. Sejak 2 Desember 2026 GitHub memblokir `pull_request_target` di repo publik tanpa Actions event policy, sehingga setiap run berakhir `startup_failure` tanpa satu job pun; guard `if: github.actor == 'dependabot[bot]'` tak pernah dievaluasi dan run merah di semua PR. Jejaknya: 350 run, 97 sukses, sukses terakhir 16 November 2026, gagal mulai 4 Desember 2026. Pesan sebabnya hanya muncul sebagai anotasi halaman run, tidak lewat API. |
+| **Keputusan** | Workflow diganti `lockfile-check.yml` dengan pemicu `pull_request`, `permissions: contents: read`, dan hanya memeriksa `pnpm install --frozen-lockfile --lockfile-only --ignore-scripts`. Bila lockfile basi, job gagal dengan anotasi berisi perintah perbaikan; perbaikan dilakukan manual oleh manusia. Auto-commit/push ke branch Dependabot tidak dikembalikan. Opsi membuka Actions policy ditolak: workflow lama menjalankan `pnpm install` atas manifest dari PR dengan token menulis. |
+| **Diputuskan oleh** | Pemilik repo — 1 Januari 2027 |
+
+---
+
 ## Ringkasan Status
 
 | ID | Topik | Status | Sub-bab |
@@ -449,5 +461,6 @@ Terakhir diperbarui: 2026-12-30
 | D-30 | Sesi permanen sliding | ✅ Diputuskan | Sisir aturan |
 | D-31 | Delegasi admin tanpa fitur | ✅ Diputuskan | Audit role non-PPK |
 | D-32 | WhatsApp hanya gateway Baileys | ✅ Diputuskan dan terimplementasi (Batch 13) | Sisir aturan |
+| D-33 | Workflow lockfile Dependabot read-only | ✅ Diputuskan (menunggu PR) | CI/CD |
 
-> Semua keputusan D-01–D-32 sudah diputuskan. Tidak ada lagi keputusan yang menunggu batch kode tersendiri (D-27 selesai di Batch 8; D-29 dan D-32 selesai di Batch 13). Gerbang rilis PWA yang masih tertunda dicatat di `.agents/rules/10-sprint-aktif.md`.
+> Semua keputusan D-01–D-33 sudah diputuskan. Tidak ada lagi keputusan yang menunggu batch kode tersendiri (D-27 selesai di Batch 8; D-29 dan D-32 selesai di Batch 13; D-33 menunggu PR workflow). Gerbang rilis PWA yang masih tertunda dicatat di `.agents/rules/10-sprint-aktif.md`.
