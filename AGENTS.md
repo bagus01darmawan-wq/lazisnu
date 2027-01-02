@@ -39,6 +39,7 @@ Sebesar gerbang yang benar-benar jalan, tidak lebih:
 - Rule per area: `.agents/rules/`
 - Kontrak API: `docs/API_DOCUMENTATION.md`
 - Blueprint PWA: `docs/mobile-blueprint.md`
+- DoD migrasi web mockup: `docs/implementation/DOD-MIGRASI-WEB-MOCKUP.md` (D-34)
 - Deploy: `docs/DEPLOYMENT.md`
 
 Mode kerja agent-driven (D-16); skill belajar `lazisnu-*` tersedia bila pengguna memintanya.
