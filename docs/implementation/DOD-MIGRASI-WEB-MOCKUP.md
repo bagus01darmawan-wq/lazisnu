@@ -135,7 +135,7 @@ Migrasi besar dinyatakan **selesai** hanya bila seluruh kriteria ini terpenuhi:
 - [ ] Semua baris dalam lingkup (Lampiran A) berstatus `Selesai` dengan bukti PR/commit.
 - [ ] Tidak ada halaman web dalam lingkup yang masih memakai tampilan lama yang tidak selaras mockup.
 - [ ] Seluruh gerbang teknis §5 hijau pada PR terakhir dan `CI status` hijau.
-- [ ] Semua keputusan terbuka di §8 sudah diputuskan pemilik dan dicatat resmi.
+- [ ] Semua keputusan K-01–K-04 di §8 sudah tercermin di implementasi dan dicatat resmi.
 - [ ] `.agents/rules/07-pedoman-web.md`, `11-design-critique.md`, dan `12-standar-ui-web.md` sudah ditulis ulang mengikuti standar baru dan status **PAUSE** dicabut.
 - [ ] `mockups/dashboard/PARITAS-STAGING.md` diperbarui atau ditandai sebagai arsip; folder mockup tetap disimpan sebagai acuan.
 - [ ] Deploy staging manual sudah dilakukan dan diverifikasi dengan data nyata untuk minimal **Admin Kecamatan** dan **Admin Ranting**.
@@ -146,7 +146,7 @@ Migrasi besar dinyatakan **selesai** hanya bila seluruh kriteria ini terpenuhi:
 
 ---
 
-## 8. Keputusan yang Ditetapkan dan yang Perlu Diputuskan
+## 8. Keputusan yang Ditetapkan
 
 ### 8.1 Ditetapkan resmi oleh D-34
 
@@ -160,16 +160,16 @@ Migrasi besar dinyatakan **selesai** hanya bila seluruh kriteria ini terpenuhi:
 8. **Pedoman web 07/11/12 wajib ditulis ulang** sebelum migrasi ditutup karena saat ini berstatus PAUSE (29 Des 2026).
 9. **Mockup tetap disimpan** sebagai acuan/arsip setelah migrasi.
 
-### 8.2 Keputusan yang perlu diputuskan pemilik
+### 8.2 Keputusan pemilik K-01–K-04 (disetujui 2 Januari 2027)
 
-Keputusan berikut ditemukan saat penelaahan ulang penyusunan DoD dan **belum diputuskan**. Jangan memulai tahap terkait sebelum pemilik menjawab; jawaban dicatat sebagai pembaruan D-34 atau keputusan baru di `decisions-log.md`.
+Keempat pertanyaan berikut ditemukan saat penelaahan ulang penyusunan DoD. Pemilik menyetujui seluruh rekomendasi pada 2 Januari 2027; keputusan ini berlaku sebagai bagian dari D-34.
 
-| ID | Pertanyaan | Opsi dan rekomendasi | Harus diputuskan sebelum | Status |
+| ID | Pertanyaan | Keputusan | Tahap terkait | Status |
 |---|---|---|---|---|
-| **K-01** | Apakah 15 tema lama (`apps/web/src/styles/themes.css`, `ThemeSwitcher`) dipertahankan atau diganti mode terang/gelap mockup? | **Rekomendasi:** ikuti mockup — mode terang/gelap dengan token mockup, pensiunkan 15 tema, petakan nilai `localStorage` lama (`lazisnu-theme`) ke `light`/`dark` yang aman. Alternatif: pertahankan 15 tema dengan memetakan ulang seluruh token ke palet mockup (lebih besar dan perlu uji kontras 15 tema). | PR fondasi token/tema | ⏳ Belum diputuskan |
-| **K-02** | Apakah halaman `/login` ikut di-restyle sekarang, dan apakah mendukung mode gelap? | **Rekomendasi:** restyle login mengikuti mockup, tanpa pemilih peran/akun demo dan tanpa label “Pratinjau lokal”; default terang atau ikut preferensi sistem, tanpa menyimpan akun demo. | Sebelum tahap login atau setelah pilot Overview | ⏳ Belum diputuskan |
-| **K-03** | Apakah label dan pengelompokan menu mockup dipakai? | **Rekomendasi:** ya — grup **Dashboard, Operasional, Laporan, Pengelolaan** dengan label mockup, kecuali **Persetujuan tugas** (di luar lingkup, D-26); **Aplikasi Mobile / PWA** tetap tersedia untuk peran staf/petugas. Rute dan izin peran tidak berubah. | PR shell/sidebar | ⏳ Belum diputuskan |
-| **K-04** | Bagaimana verifikasi visual browser dijalankan dan dibuktikan? | **Rekomendasi:** wajibkan bukti browser nyata (checklist + screenshot) per tahap di staging/perangkat pemilik; belum menambah job CI baru pada pilot. Bila pemilik ingin otomatis, tambahkan job Playwright web sebagai keputusan/pekerjaan infra terpisah sebelum penutupan. Catatan: Chrome/Chromium tidak tersedia di lingkungan Termux saat mockup dibuat. | Sebelum PR visual pertama dianggap selesai | ⏳ Belum diputuskan |
+| **K-01** | Apakah 15 tema lama (`apps/web/src/styles/themes.css`, `ThemeSwitcher`) dipertahankan atau diganti mode terang/gelap mockup? | Ikuti mockup — mode terang/gelap dengan token mockup, pensiunkan 15 tema, petakan nilai `localStorage` lama (`lazisnu-theme`) ke `light`/`dark` yang aman. | PR fondasi token/tema | ✅ Disetujui |
+| **K-02** | Apakah halaman `/login` ikut di-restyle sekarang, dan apakah mendukung mode gelap? | Restyle login mengikuti mockup, tanpa pemilih peran/akun demo dan tanpa label “Pratinjau lokal”; default terang atau ikut preferensi sistem, tanpa menyimpan akun demo. | Tahap login (setelah pilot Overview) | ✅ Disetujui |
+| **K-03** | Apakah label dan pengelompokan menu mockup dipakai? | Ya — grup **Dashboard, Operasional, Laporan, Pengelolaan** dengan label mockup, kecuali **Persetujuan tugas** (di luar lingkup, D-26); **Aplikasi Mobile / PWA** tetap tersedia untuk peran staf/petugas. Rute dan izin peran tidak berubah. | PR shell/sidebar | ✅ Disetujui |
+| **K-04** | Bagaimana verifikasi visual browser dijalankan dan dibuktikan? | Wajibkan bukti browser nyata (checklist + screenshot) per tahap di staging/perangkat pemilik; belum menambah job CI baru pada pilot. Bila pemilik ingin otomatis, tambahkan job Playwright web sebagai keputusan/pekerjaan infra terpisah sebelum penutupan. Catatan: Chrome/Chromium tidak tersedia di lingkungan Termux saat mockup dibuat. | Sebelum PR visual pertama dianggap selesai | ✅ Disetujui |
 
 ---
 
@@ -179,7 +179,7 @@ Keputusan berikut ditemukan saat penelaahan ulang penyusunan DoD dan **belum dip
 - [ ] Bukti pemeriksaan browser (screenshot atau checklist bertanggal) untuk halaman yang dikerjakan.
 - [ ] Bukti CI hijau (`CI status`).
 - [ ] Matriks paritas di Lampiran A terbarui.
-- [ ] Catatan keputusan terbuka K-01–K-04 yang sudah dijawab.
+- [ ] Catatan keputusan K-01–K-04 yang sudah disetujui (2 Jan 2027).
 - [ ] Perubahan dokumentasi aturan dan sprint yang disebut di §7.
 - [ ] Catatan jujur mengenai hal yang belum diuji (misalnya pengujian perangkat fisik atau browser tertentu).
 
