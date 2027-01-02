@@ -1,11 +1,12 @@
-import { 
-  BarChart3, 
-  Box, 
-  Users, 
-  ClipboardList, 
-  FileText, 
-  History, 
-  ShieldAlert, 
+import {
+  Activity,
+  BarChart3,
+  Box,
+  Users,
+  ClipboardList,
+  FileText,
+  History,
+  ShieldAlert,
   MessageSquare,
   Database,
   FileSignature,
@@ -18,88 +19,118 @@ import {
 // (getMenuItems mengembalikan []) dan diarahkan ke /dashboard/aplikasi.
 export type UserRole = 'ADMIN_KECAMATAN' | 'ADMIN_RANTING' | 'PETUGAS' | 'STAF_PENGUMPULAN' | 'STAF_KEUANGAN';
 
+export type MenuGroup = 'Dashboard' | 'Operasional' | 'Laporan' | 'Pengelolaan';
+
+export const MENU_GROUP_ORDER: MenuGroup[] = ['Dashboard', 'Operasional', 'Laporan', 'Pengelolaan'];
+
 export interface MenuItem {
   title: string;
   path: string;
   icon: LucideIcon;
   roles: UserRole[];
+  group: MenuGroup;
 }
 
 export const MENU_ITEMS: MenuItem[] = [
   {
-    title: 'Overview',
+    title: 'Ringkasan',
     path: '/dashboard/overview',
     icon: BarChart3,
     roles: ['ADMIN_KECAMATAN', 'ADMIN_RANTING'],
+    group: 'Dashboard',
   },
   {
-    title: 'Kelola Kaleng',
+    title: 'Produktivitas PPK',
+    path: '/dashboard/produktivitas',
+    icon: Activity,
+    roles: ['ADMIN_KECAMATAN', 'ADMIN_RANTING'],
+    group: 'Dashboard',
+  },
+  {
+    title: 'Kelola kaleng',
     path: '/dashboard/cans',
     icon: Box,
     roles: ['ADMIN_KECAMATAN', 'ADMIN_RANTING'],
+    group: 'Operasional',
   },
   {
-    title: 'Penugasan',
+    title: 'Penugasan rutin',
     path: '/dashboard/assignments',
     icon: ClipboardList,
     roles: ['ADMIN_KECAMATAN', 'ADMIN_RANTING'],
+    group: 'Operasional',
   },
   {
-    title: 'Manajemen User',
-    path: '/dashboard/users',
-    icon: Users,
-    roles: ['ADMIN_KECAMATAN', 'ADMIN_RANTING'],
-  },
-  {
-    title: 'Laporan',
-    path: '/dashboard/reports',
-    icon: FileText,
-    roles: ['ADMIN_KECAMATAN', 'ADMIN_RANTING'],
-  },
-  {
-    title: 'Re-submit',
-    path: '/dashboard/resubmit',
-    icon: History,
-    roles: ['ADMIN_KECAMATAN', 'ADMIN_RANTING'],
-  },
-  {
-    title: 'Log Aktivitas',
-    path: '/dashboard/audit-log',
-    icon: ShieldAlert,
-    roles: ['ADMIN_KECAMATAN'],
-  },
-  {
-    title: 'WA Monitor',
-    path: '/dashboard/wa-monitor',
-    icon: MessageSquare,
-    roles: ['ADMIN_KECAMATAN', 'ADMIN_RANTING'],
-  },
-  {
-    title: 'Data Master',
-    path: '/dashboard/master',
-    icon: Database,
-    roles: ['ADMIN_KECAMATAN', 'ADMIN_RANTING'],
-  },
-  // C1-T10 (§15): menu peran siklus periode — Ranting/MWC (baca laporan &
-  // rekap). Persetujuan staf sudah pindah ke Mobile/PWA (Batch 11).
-  // Penjaga tetap di server.
-  // Koreksi Pion 23 Sep 2026: halaman ini **laporan baca-saja**. Yang
-  // menandatangani BA ranting adalah Bendahara Ranting (STAF_KEUANGAN) di
-  // aplikasi mobile — Admin Ranting & MWC hanya melihat BA yang sudah terbit.
-  {
-    title: 'Berita Acara',
+    title: 'Berita acara',
     path: '/dashboard/setoran',
     icon: FileSignature,
     roles: ['ADMIN_RANTING', 'ADMIN_KECAMATAN'],
+    group: 'Operasional',
+  },
+  {
+    title: 'Laporan keuangan',
+    path: '/dashboard/reports',
+    icon: FileText,
+    roles: ['ADMIN_KECAMATAN', 'ADMIN_RANTING'],
+    group: 'Laporan',
   },
   {
     title: 'Rekap MWC',
     path: '/dashboard/rekap-mwc',
     icon: PieChart,
     roles: ['ADMIN_KECAMATAN'],
+    group: 'Laporan',
+  },
+  {
+    title: 'Riwayat koreksi',
+    path: '/dashboard/resubmit',
+    icon: History,
+    roles: ['ADMIN_KECAMATAN', 'ADMIN_RANTING'],
+    group: 'Laporan',
+  },
+  {
+    title: 'WhatsApp Monitor',
+    path: '/dashboard/wa-monitor',
+    icon: MessageSquare,
+    roles: ['ADMIN_KECAMATAN', 'ADMIN_RANTING'],
+    group: 'Laporan',
+  },
+  {
+    title: 'Manajemen petugas',
+    path: '/dashboard/users',
+    icon: Users,
+    roles: ['ADMIN_KECAMATAN', 'ADMIN_RANTING'],
+    group: 'Pengelolaan',
+  },
+  {
+    title: 'Data master',
+    path: '/dashboard/master',
+    icon: Database,
+    roles: ['ADMIN_KECAMATAN', 'ADMIN_RANTING'],
+    group: 'Pengelolaan',
+  },
+  {
+    title: 'Log aktivitas',
+    path: '/dashboard/audit-log',
+    icon: ShieldAlert,
+    roles: ['ADMIN_KECAMATAN'],
+    group: 'Pengelolaan',
   },
 ];
 
 export const getMenuItems = (role: UserRole) => {
   return MENU_ITEMS.filter(item => item.roles.includes(role));
+};
+
+export interface MenuGroupItems {
+  label: MenuGroup;
+  items: MenuItem[];
+}
+
+export const getMenuGroups = (role: UserRole): MenuGroupItems[] => {
+  const items = getMenuItems(role);
+  return MENU_GROUP_ORDER.map((label) => ({
+    label,
+    items: items.filter((item) => item.group === label),
+  })).filter((group) => group.items.length > 0);
 };

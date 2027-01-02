@@ -1,19 +1,18 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import "../styles/themes.css";
+import "../styles/mockup.css";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { Toaster } from 'sonner';
 import FirebaseInit from '../components/FirebaseInit';
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
+const jakarta = localFont({
+  src: "./fonts/jakarta.woff2",
+  variable: "--font-jakarta",
+  weight: "400 800",
+  style: "normal",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
@@ -37,9 +36,9 @@ export const metadata: Metadata = {
       "Sistem manajemen zakat, infaq, dan sedekah LAZISNU.",
   },
   icons: {
-    icon: "/logolzs.svg",
-    shortcut: "/logolzs.svg",
-    apple: "/logolzs.svg",
+    icon: "/lazisnu-tab.png",
+    shortcut: "/lazisnu-tab.png",
+    apple: "/lazisnu-tab.png",
   },
 };
 
@@ -52,13 +51,14 @@ export default function RootLayout({
     <html
       lang="id"
       suppressHydrationWarning
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${jakarta.variable} h-full antialiased`}
     >
       <head>
-        {/* Anti-FOUC: terapkan tema tersimpan sebelum paint */}
+        {/* Anti-FOUC: terapkan mode terang/gelap sebelum paint (D-34 K-01).
+            Nilai tema lama (15 tema) dinormalisasi aman ke light/dark. */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem('lazisnu-theme');if(t)document.documentElement.dataset.theme=t;}catch(e){}})();`,
+            __html: `(function(){try{var k='lazisnu-theme',s=localStorage.getItem(k),t=(s==='dark'||s==='light')?s:((window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light');document.documentElement.dataset.theme=t;if(s&&s!==t)localStorage.setItem(k,t);}catch(e){document.documentElement.dataset.theme='light';}})();`,
           }}
         />
       </head>

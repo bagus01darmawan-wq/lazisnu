@@ -1,5 +1,7 @@
 # Rencana: Theme Switcher UI/UX LAZISNU (15 Tema)
 
+> **Status 2027-01-02:** Digantikan oleh **D-34 K-01**. 15 tema lama dipensiunkan; dashboard web memakai mode terang/gelap mengikuti mockup (`apps/web/src/styles/themes.css`, `ThemeProvider`/`ThemeSwitcher`). Dokumen ini disimpan sebagai arsip rencana lama.
+
 Tanggal: 2026-09-10
 Status: RENCANA (belum dieksekusi)
 Konteks: User minta tombol pemilih warna tema di samping avatar header dashboard;

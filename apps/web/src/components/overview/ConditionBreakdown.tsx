@@ -20,15 +20,15 @@ interface GroupItem {
 }
 
 const STATUS_ITEMS = [
-  { key: 'AKTIF', label: 'Aktif', badgeClass: 'bg-[#1F8243]/15 text-[#1F8243] border-[#1F8243]/30' },
-  { key: 'NON_AKTIF', label: 'Masa jeda', badgeClass: 'bg-[#F4F1EA]/10 text-[#F4F1EA]/70 border-[#F4F1EA]/20' },
-  { key: 'DIKEMBALIKAN', label: 'Nonaktif', badgeClass: 'bg-[#6B9E9F]/15 text-[#6B9E9F] border-[#6B9E9F]/30' },
+  { key: 'AKTIF', label: 'Aktif', badgeClass: 'mk-chip mk-chip-ok' },
+  { key: 'NON_AKTIF', label: 'Masa jeda', badgeClass: 'mk-chip mk-chip-neutral' },
+  { key: 'DIKEMBALIKAN', label: 'Nonaktif', badgeClass: 'mk-chip mk-chip-teal' },
 ] as const;
 
 const PHYSICAL_ITEMS = [
-  { key: 'BAIK', label: 'Baik', badgeClass: 'bg-[#1F8243]/15 text-[#1F8243] border-[#1F8243]/30' },
-  { key: 'RUSAK', label: 'Rusak', badgeClass: 'bg-[#DE6F4A]/15 text-[#DE6F4A] border-[#DE6F4A]/30' },
-  { key: 'HILANG', label: 'Hilang', badgeClass: 'bg-[#D97A76]/15 text-[#D97A76] border-[#D97A76]/30' },
+  { key: 'BAIK', label: 'Baik', badgeClass: 'mk-chip mk-chip-ok' },
+  { key: 'RUSAK', label: 'Rusak', badgeClass: 'mk-chip mk-chip-warn' },
+  { key: 'HILANG', label: 'Hilang', badgeClass: 'mk-chip mk-chip-fail' },
 ] as const;
 
 const COMPLETENESS_LABEL: Record<OverviewCanChangeCompletenessView, string> = {
@@ -79,11 +79,11 @@ function GroupChart({
 
   return (
     <div>
-      <h3 id={headingId} className="text-xs font-black uppercase tracking-widest text-[#EAD19B]">
+      <h3 id={headingId} className="mk-eyebrow">
         {title}
       </h3>
       {total === 0 ? (
-        <p className="mt-3 rounded-xl border border-white/10 bg-[#F4F1EA]/5 p-4 text-center text-xs font-semibold text-[#F4F1EA]/60">
+        <p className="mk-note" style={{ marginTop: 12 }}>
           {completeness === 'complete'
             ? 'Tidak ada kaleng yang berubah pada periode ini'
             : 'Belum ada perubahan teratribusi pada periode ini'}
@@ -97,35 +97,33 @@ function GroupChart({
           >
             <ResponsiveContainer width="100%" height="100%">
               <RadarChart data={data} outerRadius="70%">
-                <PolarGrid stroke="rgba(244,241,234,0.12)" />
+                <PolarGrid stroke="var(--mk-line)" />
                 <PolarAngleAxis
                   dataKey="label"
-                  tick={{ fontSize: 11, fill: '#F4F1EA', fontWeight: 700 }}
+                  tick={{ fontSize: 11, fill: 'var(--mk-muted)', fontWeight: 700 }}
                 />
                 <Tooltip
                   formatter={(value) => [`${value} kaleng`, 'Jumlah']}
                   contentStyle={{
-                    backgroundColor: '#2C473E',
-                    border: '1px solid rgba(244,241,234,0.15)',
+                    backgroundColor: 'var(--mk-surface)',
+                    border: '1px solid var(--mk-line)',
                     borderRadius: 12,
-                    color: '#F4F1EA',
+                    color: 'var(--mk-ink)',
                     fontSize: 12,
                   }}
                 />
-                <Radar dataKey="count" stroke="#1F8243" fill="#1F8243" fillOpacity={0.45} isAnimationActive={false} />
+                <Radar dataKey="count" stroke="var(--mk-green)" fill="var(--mk-green)" fillOpacity={0.45} isAnimationActive={false} />
               </RadarChart>
             </ResponsiveContainer>
           </div>
 
-          <ul className="mt-1 flex flex-col gap-2" aria-label={`Rincian ${title.toLowerCase()}`}>
+          <ul className="flex flex-col gap-2" aria-label={`Rincian ${title.toLowerCase()}`}>
             {items.map((item) => {
               const percent = total > 0 ? Math.round((item.count / total) * 100) : 0;
               return (
                 <li key={item.key} className="flex items-center justify-between gap-3">
-                  <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold ${item.badgeClass}`}>
-                    {item.label}
-                  </span>
-                  <span className="text-xs font-bold text-[#F4F1EA]/80">
+                  <span className={item.badgeClass}>{item.label}</span>
+                  <span className="mk-status-text">
                     {item.count} ({percent}%)
                   </span>
                 </li>
@@ -150,34 +148,28 @@ export function ConditionBreakdown({ changes }: ConditionBreakdownProps) {
   const multiPeriod = changes.periods.length > 1;
 
   return (
-    <section aria-labelledby="status-kondisi-kaleng" className="rounded-2xl border border-white/5 bg-[var(--glass)] p-5">
+    <section aria-labelledby="status-kondisi-kaleng" className="mk-section mk-panel">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 id="status-kondisi-kaleng" className="flex items-center gap-2 text-sm font-bold text-[#F4F1EA]">
-            <Hexagon size={16} className="text-[#6B9E9F]" aria-hidden="true" />
+          <h2
+            id="status-kondisi-kaleng"
+            style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '1rem', fontWeight: 800 }}
+          >
+            <Hexagon size={16} style={{ color: 'var(--mk-green)' }} aria-hidden="true" />
             Status &amp; Kondisi Kaleng
           </h2>
-          <p className="mt-1 text-xs text-[#F4F1EA]/50">
+          <p style={{ marginTop: 4, color: 'var(--mk-muted)', fontSize: '0.75rem' }}>
             Jumlah kaleng yang mengalami perubahan terkait periode tugas terpilih.
             Termasuk perubahan manual yang periode tugasnya ditetapkan eksplisit.
           </p>
         </div>
-        <span
-          className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-            changes.completeness === 'complete'
-              ? 'border-[#1F8243]/30 bg-[#1F8243]/15 text-[#1F8243]'
-              : 'border-[#EAD19B]/30 bg-[#EAD19B]/10 text-[#EAD19B]'
-          }`}
-        >
+        <span className={changes.completeness === 'complete' ? 'mk-chip mk-chip-ok' : 'mk-chip mk-chip-warn'}>
           {COMPLETENESS_LABEL[changes.completeness]}
         </span>
       </div>
 
       {changes.completeness !== 'complete' && (
-        <p
-          role="status"
-          className="mt-3 flex items-start gap-2 rounded-xl border border-[#EAD19B]/30 bg-[#EAD19B]/10 p-3 text-[11px] leading-relaxed text-[#EAD19B]"
-        >
+        <p role="status" className="mk-note mk-alert-warn" style={{ marginTop: 12 }}>
           <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
           <span>
             {changes.completeness === 'unavailable' && (
@@ -228,17 +220,15 @@ export function ConditionBreakdown({ changes }: ConditionBreakdownProps) {
       </div>
 
       {multiPeriod && (
-        <div className="mt-4 rounded-xl border border-white/10 bg-[#F4F1EA]/5 p-3">
-          <p className="text-[10px] font-black uppercase tracking-widest text-[#F4F1EA]/40">
-            Rincian per periode tugas
-          </p>
+        <div className="mk-note" style={{ marginTop: 16, display: 'block' }}>
+          <p className="mk-eyebrow">Rincian per periode tugas</p>
           <ul className="mt-2 flex flex-col gap-1.5" aria-label="Rincian kaleng berubah per periode tugas">
             {changes.periods.map((period) => (
               <li key={period.period} className="flex items-center justify-between gap-3 text-[11px]">
-                <span className="font-bold text-[#F4F1EA]/70">
+                <span style={{ fontWeight: 700, color: 'var(--mk-ink)' }}>
                   {formatPeriodLabel(period)}
                 </span>
-                <span className="text-[#F4F1EA]/60">
+                <span>
                   Status {period.lifecycle.total} · Kondisi {period.physicalCondition.total}
                 </span>
               </li>
@@ -247,8 +237,8 @@ export function ConditionBreakdown({ changes }: ConditionBreakdownProps) {
         </div>
       )}
 
-      <p className="mt-4 flex items-start gap-2 rounded-xl border border-white/10 bg-[#F4F1EA]/5 p-3 text-[11px] leading-relaxed text-[#F4F1EA]/70">
-        <Info size={14} className="mt-0.5 shrink-0 text-[#6B9E9F]" aria-hidden="true" />
+      <p className="mk-note" style={{ marginTop: 16 }}>
+        <Info size={14} className="mt-0.5 shrink-0" style={{ color: 'var(--mk-green)' }} aria-hidden="true" />
         <span>
           Status dan kondisi fisik adalah dua dimensi terpisah — satu kaleng dapat muncul
           di kedua kelompok, jadi angkanya tidak dijumlahkan. Untuk rentang beberapa bulan,

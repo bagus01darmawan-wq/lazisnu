@@ -1,6 +1,6 @@
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { ThemeProvider, useTheme } from '@/components/ThemeProvider';
+import { ThemeProvider, useTheme, normalizeTheme } from '@/components/ThemeProvider';
 import ThemeSwitcher from '@/components/ThemeSwitcher';
 
 function Harness() {
@@ -13,7 +13,7 @@ function Harness() {
   );
 }
 
-describe('ThemeSwitcher', () => {
+describe('ThemeSwitcher — mode terang/gelap (D-34 K-01)', () => {
   afterEach(cleanup);
 
   beforeEach(() => {
@@ -31,49 +31,53 @@ describe('ThemeSwitcher', () => {
       });
     }
     window.localStorage.clear();
+    // Pastikan default terang stabil saat jsdom tidak menyediakan matchMedia.
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }),
+    });
   });
 
-  it('default theme is sawah-fajar and canvas var resolves', () => {
+  it('default theme is light when no saved preference and system is light', () => {
     render(
       <ThemeProvider>
         <Harness />
       </ThemeProvider>
     );
-    expect(screen.getByTestId('current').textContent).toBe('sawah-fajar');
-    expect(document.documentElement.dataset.theme).toBeUndefined();
+    expect(screen.getByTestId('current').textContent).toBe('light');
+    expect(document.documentElement.dataset.theme).toBe('light');
   });
 
-  it('clicking a theme sets data-theme on <html> and persists to localStorage', () => {
+  it('clicking toggles dark, sets data-theme, and persists to localStorage', () => {
     render(
       <ThemeProvider>
         <Harness />
       </ThemeProvider>
     );
-    // buka popover
-    fireEvent.click(screen.getByRole('button', { name: /ganti tema/i }));
-    // klik tema "Neon Fajar"
-    const btn = screen.getByRole('menuitemradio', { name: /Neon Fajar/i });
-    fireEvent.click(btn);
+    fireEvent.click(screen.getByRole('button', { name: /gunakan mode gelap/i }));
 
-    expect(document.documentElement.dataset.theme).toBe('neon-fajar');
-    expect(window.localStorage.getItem('lazisnu-theme')).toBe('neon-fajar');
-    expect(screen.getByTestId('current').textContent).toBe('neon-fajar');
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(window.localStorage.getItem('lazisnu-theme')).toBe('dark');
+    expect(screen.getByTestId('current').textContent).toBe('dark');
+
+    fireEvent.click(screen.getByRole('button', { name: /gunakan mode terang/i }));
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(window.localStorage.getItem('lazisnu-theme')).toBe('light');
   });
 
-  it('all 15 themes are present in the picker', () => {
+  it('nilai tema lama dinormalisasi aman ke light/dark', () => {
+    expect(normalizeTheme('light')).toBe('light');
+    expect(normalizeTheme('dark')).toBe('dark');
+    expect(normalizeTheme('neon-fajar')).toBeNull();
+    expect(normalizeTheme('sawah-fajar')).toBeNull();
+
+    window.localStorage.setItem('lazisnu-theme', 'neon-fajar');
     render(
       <ThemeProvider>
-        <ThemeSwitcher />
+        <Harness />
       </ThemeProvider>
     );
-    fireEvent.click(screen.getByRole('button', { name: /ganti tema/i }));
-    const names = [
-      'Sawah Fajar','Lautan Tenang','Senja NU','Batik Malam','Hutan Hujan',
-      'Terracotta Jawa','Langit Biru','Anggrek Ungu','Kopi Tubruk','Pasir Pantai',
-      'Merah Putih','Gelap Elegan','Sakura Senja','Zaitun Mediterania','Neon Fajar',
-    ];
-    for (const n of names) {
-      expect(screen.getByRole('menuitemradio', { name: new RegExp(n, 'i') })).toBeTruthy();
-    }
+    expect(screen.getByTestId('current').textContent).toBe('light');
+    expect(window.localStorage.getItem('lazisnu-theme')).toBe('light');
   });
 });

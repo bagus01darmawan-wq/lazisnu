@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { AlertTriangle, ChevronLeft, Loader2 } from 'lucide-react';
+import { AlertTriangle, Loader2 } from 'lucide-react';
 import api from '@/lib/api';
 import { useAuthStore } from '@/store/useAuthStore';
 import { ApiResponse } from '@lazisnu/shared-types';
@@ -13,6 +13,7 @@ import CollectionTrendChart from '@/components/overview/CollectionTrendChart';
 import ConditionBreakdown from '@/components/overview/ConditionBreakdown';
 import BranchComparisonList from '@/components/overview/BranchComparisonList';
 import { useOperationalPeriod } from '@/hooks/useOperationalPeriod';
+import { formatPeriodRange, taskClosedRate } from '@/components/overview/format';
 
 interface ApiError {
   message?: string;
@@ -139,18 +140,18 @@ export default function OverviewPage() {
     return (
       <div className="flex flex-col gap-6" role="status" aria-live="polite" aria-busy="true">
         <span className="sr-only">Memuat overview kaleng</span>
-        <div className="h-24 animate-pulse rounded-2xl bg-[#F4F1EA]/5" />
+        <div className="mk-skeleton h-24" />
         <div className="flex flex-col gap-4 px-1">
-          <div className="h-10 w-2/3 animate-pulse rounded-xl bg-[#F4F1EA]/5" />
+          <div className="mk-skeleton h-10 w-2/3" />
           <div className="grid grid-cols-2 gap-4">
-            <div className="h-14 animate-pulse rounded-xl bg-[#F4F1EA]/5" />
-            <div className="h-14 animate-pulse rounded-xl bg-[#F4F1EA]/5" />
+            <div className="mk-skeleton h-14" />
+            <div className="mk-skeleton h-14" />
           </div>
         </div>
-        <div className="h-64 animate-pulse rounded-2xl bg-[#F4F1EA]/5" />
+        <div className="mk-skeleton h-64" />
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <div className="h-72 animate-pulse rounded-2xl bg-[#F4F1EA]/5" />
-          <div className="h-72 animate-pulse rounded-2xl bg-[#F4F1EA]/5" />
+          <div className="mk-skeleton h-72" />
+          <div className="mk-skeleton h-72" />
         </div>
       </div>
     );
@@ -158,9 +159,9 @@ export default function OverviewPage() {
 
   if (!user) {
     return (
-      <div className="rounded-2xl border border-white/10 bg-[#F4F1EA]/5 p-8 text-center">
-        <p className="text-sm font-bold text-[#F4F1EA]">Sesi tidak ditemukan</p>
-        <p className="mt-1 text-xs text-[#F4F1EA]/60">
+      <div className="mk-panel text-center" style={{ padding: 32 }}>
+        <p style={{ fontSize: '0.875rem', fontWeight: 700 }}>Sesi tidak ditemukan</p>
+        <p style={{ marginTop: 4, color: 'var(--mk-muted)', fontSize: '0.75rem' }}>
           Muat ulang halaman untuk masuk kembali. Data scope sebelumnya tidak ditampilkan.
         </p>
       </div>
@@ -169,15 +170,11 @@ export default function OverviewPage() {
 
   if (error && !data) {
     return (
-      <div className="rounded-2xl border border-white/10 bg-[#F4F1EA]/5 p-8 text-center" role="alert">
-        <AlertTriangle size={22} className="mx-auto text-[#D97A76]" aria-hidden="true" />
-        <p className="mt-2 text-sm font-bold text-[#F4F1EA]">Gagal memuat overview</p>
-        <p className="mt-1 text-xs text-[#F4F1EA]/60">{error}</p>
-        <button
-          type="button"
-          onClick={handleRefresh}
-          className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#1F8243] px-4 text-sm font-bold text-white transition-[transform,opacity] duration-200 active:scale-[.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EAD19B]"
-        >
+      <div className="mk-panel text-center" style={{ padding: 32 }} role="alert">
+        <AlertTriangle size={22} style={{ color: 'var(--mk-badge-fail-ink)' }} className="mx-auto" aria-hidden="true" />
+        <p style={{ marginTop: 8, fontSize: '0.875rem', fontWeight: 700 }}>Gagal memuat overview</p>
+        <p style={{ marginTop: 4, color: 'var(--mk-muted)', fontSize: '0.75rem' }}>{error}</p>
+        <button type="button" onClick={handleRefresh} className="mk-refresh-btn" style={{ marginTop: 16 }}>
           <Loader2 size={14} aria-hidden="true" /> Coba lagi
         </button>
       </div>
@@ -187,9 +184,10 @@ export default function OverviewPage() {
   if (!data) return null;
 
   const periodEmpty = data.summary.successfulCollections === 0 && data.summary.taskTotal === 0;
+  const scopeLabel = data.scope.branchName ? `Ranting ${data.scope.branchName}` : 'Seluruh ranting kecamatan';
 
   return (
-    <div className="flex flex-col gap-6">
+    <div>
       <OverviewHeader
         data={data}
         months={filter.months}
@@ -197,59 +195,56 @@ export default function OverviewPage() {
         onPeriodChange={handlePeriodChange}
         onRefresh={handleRefresh}
         refreshing={refreshing}
+        showBackToDistrict={Boolean(branchId)}
+        onBackToDistrict={handleBackToDistrict}
       />
 
       {refreshing && (
-        <p className="flex items-center gap-2 text-xs font-semibold text-[#EAD19B]" role="status">
+        <p className="mk-status-text flex items-center gap-2" role="status" style={{ marginBottom: 12 }}>
           <Loader2 size={12} className="animate-spin" aria-hidden="true" />
           Memperbarui data untuk periode yang dipilih…
         </p>
       )}
 
-      {branchId && (
-        <div>
-          <button
-            type="button"
-            onClick={handleBackToDistrict}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 text-[11px] font-bold uppercase tracking-widest text-[#F4F1EA]/70 transition-all hover:bg-white/10 active:scale-95"
-          >
-            <ChevronLeft size={13} strokeWidth={3} className="text-[#EAD19B]" aria-hidden="true" />
-            Seluruh ranting kecamatan
-          </button>
-        </div>
-      )}
-
       <PerolehanHero
         nominal={data.summary.collectionNominal}
         filled={data.productivity.filled}
+        summary={data.summary}
+        periodLabel={formatPeriodRange(data.period.year, data.period.months?.length ? data.period.months : filter.months)}
       />
+
+      {periodEmpty && (
+        <p className="mk-note" style={{ marginTop: 13 }}>
+          Belum ada penjemputan dan tugas pada periode ini. Angka di atas menampilkan nol sampai data periode berjalan masuk.
+        </p>
+      )}
+
+      <div className="mk-section">
+        <div className="mk-section-head">
+          <h2>Penjemputan kaleng</h2>
+        </div>
+        <div className="mk-split">
+          <CollectionTrendChart trend={data.monthlyTrend} year={data.period.year} />
+          <ProductivitySection
+            productivity={data.productivity}
+            activeCans={data.summary.activeCans}
+            reactivated={data.summary.reactivated}
+            months={filter.months}
+            year={filter.year}
+            branchId={branchId || undefined}
+            scopeLabel={scopeLabel}
+            completionRate={taskClosedRate(data.summary)}
+          />
+        </div>
+      </div>
+
+      <ConditionBreakdown changes={data.canStateChangesByTaskPeriod} />
 
       <BranchComparisonList
         comparison={data.branchComparison ?? []}
         hidden={!isDistrictAdmin || Boolean(branchId)}
         onPickBranch={handleBranchChange}
       />
-
-      <CollectionTrendChart trend={data.monthlyTrend} year={data.period.year} />
-
-      {periodEmpty && (
-        <p className="rounded-2xl border border-white/10 bg-[#F4F1EA]/5 p-4 text-xs text-[#F4F1EA]/70">
-          Belum ada penjemputan dan tugas pada periode ini. Angka di atas menampilkan nol sampai data periode berjalan masuk.
-        </p>
-      )}
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <ProductivitySection
-          productivity={data.productivity}
-          activeCans={data.summary.activeCans}
-          reactivated={data.summary.reactivated}
-          months={filter.months}
-          year={filter.year}
-          branchId={branchId || undefined}
-          scopeLabel={data.scope.branchName ? `Ranting ${data.scope.branchName}` : 'Seluruh ranting kecamatan'}
-        />
-        <ConditionBreakdown changes={data.canStateChangesByTaskPeriod} />
-      </div>
     </div>
   );
 }
