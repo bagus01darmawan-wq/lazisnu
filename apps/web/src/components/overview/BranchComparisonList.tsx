@@ -1,10 +1,9 @@
 'use client';
 
 import React from 'react';
-import { MapPin } from 'lucide-react';
+import { MapPin, ArrowRight } from 'lucide-react';
 import type { OverviewBranchComparisonItemView } from './overviewView';
 import { formatAveragePerFilledCan, splitRupiah } from './format';
-import { cleanBranchName } from '@/lib/formatters';
 
 interface BranchComparisonListProps {
   comparison: OverviewBranchComparisonItemView[];
@@ -13,61 +12,64 @@ interface BranchComparisonListProps {
   onPickBranch: (branchId: string) => void;
 }
 
+function branchDisplayName(name: string): string {
+  return /ranting/i.test(name) ? name : `Ranting ${name}`;
+}
+
 /**
- * Perolehan penjemputan per ranting — kartu grid (1 kolom HP, 2 tablet,
- * 3 desktop). Tiap kartu: nama desa/ranting, total perolehan koin, total
- * kaleng isi, rata-rata per kaleng. Klik kartu = drill-down filter ranting.
+ * Perolehan penjemputan per ranting — daftar baris seperti mockup.
+ * Klik tombol = drill-down filter ranting; angka tetap berasal dari API.
  */
 export function BranchComparisonList({ comparison, hidden = false, onPickBranch }: BranchComparisonListProps) {
   if (hidden) return null;
 
   return (
-    <section aria-labelledby="perolehan-per-ranting" className="flex flex-col gap-4">
-      <h2 id="perolehan-per-ranting" className="text-center text-sm font-semibold text-[#F4F1EA]/70">
-        Perolehan Penjemputan per-Ranting
-      </h2>
+    <section aria-labelledby="perolehan-per-ranting" className="mk-section">
+      <div className="mk-section-head">
+        <h2 id="perolehan-per-ranting">Perbandingan ranting</h2>
+      </div>
 
       {comparison.length === 0 ? (
-        <p className="rounded-2xl border border-white/10 bg-[#F4F1EA]/5 p-4 text-center text-xs text-[#F4F1EA]/60">
-          Belum ada ranting pada kecamatan ini.
-        </p>
+        <p className="mk-note">Belum ada ranting pada kecamatan ini.</p>
       ) : (
-        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mk-panel mk-branch-panel">
           {comparison.map((row) => {
             const { currency, amount } = splitRupiah(row.collectionNominal);
+            const name = branchDisplayName(row.branchName);
+            const closed = Number(row.taskClosed || 0);
+            const total = Number(row.taskTotal || 0);
 
             return (
-              <li key={row.branchId}>
+              <div key={row.branchId} className="mk-branch-row">
+                <div>
+                  <strong>{name}</strong>
+                  <small>
+                    {Number(row.collectionFilled || 0).toLocaleString('id-ID')} kaleng isi
+                    {total > 0 ? ` · ${closed.toLocaleString('id-ID')} dari ${total.toLocaleString('id-ID')} tugas ditutup` : ''}
+                    {' · '}rata-rata {formatAveragePerFilledCan(row.collectionNominal, row.collectionFilled)}
+                  </small>
+                </div>
+                <div>
+                  <strong>
+                    <span className="align-baseline text-xs font-bold">{currency} </span>
+                    {amount}
+                  </strong>
+                  <small>Perolehan infak</small>
+                </div>
                 <button
                   type="button"
                   onClick={() => onPickBranch(row.branchId)}
-                  aria-label={`Saring ke ${row.branchName}`}
-                  className="flex h-full w-full flex-col gap-2 rounded-2xl border border-white/5 bg-[var(--glass)] p-5 text-center transition-all duration-300 hover:border-[#EAD19B]/30 hover:-translate-y-0.5 active:scale-[.99] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EAD19B]"
+                  aria-label={`Lihat rincian ${name}`}
+                  className="mk-branch-btn"
                 >
-                  <span className="flex items-center justify-center gap-1.5 text-sm font-black tracking-tight text-[#F4F1EA]">
-                    <MapPin size={13} className="text-[#EAD19B] shrink-0" aria-hidden="true" />
-                    <span className="truncate">{cleanBranchName(row.branchName).toUpperCase()}</span>
-                  </span>
-                  <span className="break-words text-xl font-black tracking-tight text-[#EAD19B] md:text-2xl">
-                    <span className="align-middle text-xs font-bold text-[#EAD19B]/70 md:text-sm">{currency} </span>
-                    <span>{amount}</span>
-                  </span>
-                  <span className="flex items-center justify-center gap-4 text-[11px] font-semibold text-[#F4F1EA]/60">
-                    <span>
-                      <span className="font-black text-[#F4F1EA]">{Number(row.collectionFilled || 0).toLocaleString('id-ID')}</span>{' '}
-                      kaleng isi
-                    </span>
-                    <span aria-hidden="true" className="text-[#F4F1EA]/20">|</span>
-                    <span>
-                      rata-rata per kaleng berisi{' '}
-                      <span className="font-black text-[#F4F1EA]">{formatAveragePerFilledCan(row.collectionNominal, row.collectionFilled)}</span>
-                    </span>
-                  </span>
+                  <MapPin size={14} aria-hidden="true" />
+                  Lihat rincian
+                  <ArrowRight size={14} aria-hidden="true" />
                 </button>
-              </li>
+              </div>
             );
           })}
-        </ul>
+        </div>
       )}
     </section>
   );

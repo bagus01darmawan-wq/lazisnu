@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { RefreshCw } from 'lucide-react';
+import { MapPin, RefreshCw } from 'lucide-react';
 import type { OverviewResponseView } from './overviewView';
 import { formatPeriodRange, formatUpdatedAt } from './format';
 import { PeriodPicker } from '@/components/ui/PeriodPicker';
@@ -14,6 +14,9 @@ interface OverviewHeaderProps {
   onPeriodChange: (months: number[], year: number) => void;
   onRefresh: () => void;
   refreshing?: boolean;
+  /** Tampilkan tombol kembali ke kecamatan saat drill-down ranting (admin kecamatan). */
+  showBackToDistrict?: boolean;
+  onBackToDistrict?: () => void;
 }
 
 /**
@@ -29,36 +32,49 @@ export function OverviewHeader({
   onPeriodChange,
   onRefresh,
   refreshing = false,
+  showBackToDistrict = false,
+  onBackToDistrict,
 }: OverviewHeaderProps) {
   const scopeLabel = data?.scope.branchName
     ? `Ranting ${data.scope.branchName}`
     : 'Seluruh ranting kecamatan';
   const periodMonths = data?.period.months?.length ? data.period.months : months;
+  const eyebrow = data?.scope.branchName ? 'PEMANTAUAN RANTING' : 'PEMANTAUAN KECAMATAN';
 
   return (
-    <header className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+    <header className="mk-page-head">
       <div>
-        <h1 className="text-xl md:text-2xl font-black text-[#F4F1EA]">Overview</h1>
-        <p className="mt-1 text-sm text-[#F4F1EA]/60">
-          {scopeLabel} • Data ditentukan otomatis dari akun Anda
+        <p className="mk-eyebrow">{eyebrow}</p>
+        <h1>Ringkasan kaleng</h1>
+        <p className="mk-scope-line">
+          <MapPin size={15} aria-hidden="true" />
+          <span>{scopeLabel}</span>
+          {showBackToDistrict && onBackToDistrict && (
+            <button type="button" onClick={onBackToDistrict} className="mk-quiet">
+              Kembali ke kecamatan
+            </button>
+          )}
         </p>
-        <p className="mt-1 text-xs text-[#F4F1EA]/45">
+        <p className="mk-status-text" style={{ marginTop: 6 }}>
           {data
             ? `Periode ${formatPeriodRange(data.period.year, periodMonths)} • Zona ${data.period.timezone} • Diperbarui ${formatUpdatedAt(data.period.generatedAt)}`
             : 'Memuat periode dan scope…'}
         </p>
       </div>
 
-      <div className="flex flex-wrap items-end gap-3">
-        <PeriodPicker months={months} year={year} onChange={onPeriodChange} disableFuture />
+      <div className="mk-head-actions">
+        <div className="mk-period">
+          <span>Periode laporan</span>
+          <PeriodPicker tone="mockup" months={months} year={year} onChange={onPeriodChange} disableFuture />
+        </div>
 
         <button
           type="button"
           onClick={onRefresh}
           disabled={refreshing}
-          className="h-[36px] bg-[#F4F1EA]/10 backdrop-blur-md border border-[#F4F1EA]/20 rounded-2xl px-5 flex items-center gap-2 text-xs font-bold text-white/90 hover:bg-[#F4F1EA]/20 transition-all duration-300 active:scale-95 shadow-lg shadow-black/5 disabled:opacity-60"
+          className="mk-refresh-btn"
         >
-          <RefreshCw size={14} strokeWidth={3} className={`text-[#EAD19B]${refreshing ? ' animate-spin' : ''}`} aria-hidden="true" />
+          <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} aria-hidden="true" />
           {refreshing ? 'Memperbarui…' : 'Perbarui'}
         </button>
       </div>

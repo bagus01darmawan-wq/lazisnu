@@ -1,15 +1,28 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Sidebar from '@/components/Sidebar';
 import { useAuthStore, type SessionUser } from '@/store/useAuthStore';
 import { usePathname, useRouter } from 'next/navigation';
 import api from '@/lib/api';
 import { dashboardRedirectForRole } from '@/lib/role-landing';
 import { startSessionKeeper } from '@/lib/session-keeper';
-import { Menu, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { Menu } from 'lucide-react';
+import { MENU_ITEMS } from '@/lib/menu-config';
 import ThemeSwitcher from '@/components/ThemeSwitcher';
+
+const SIDEBAR_STORAGE_KEY = 'lazisnu-sidebar';
+
+function breadcrumbFor(pathname: string): { group: string; title: string } {
+  if (pathname === '/dashboard/aplikasi') return { group: 'Aplikasi', title: 'Aplikasi Mobile / PWA' };
+  const item = MENU_ITEMS.find(
+    (entry) => pathname === entry.path || pathname.startsWith(`${entry.path}/`),
+  );
+  if (item) return { group: item.group, title: item.title };
+  const segments = pathname.split('/').filter(Boolean);
+  const title = segments.pop()?.replace(/-/g, ' ') || 'Ringkasan';
+  return { group: 'Dashboard', title };
+}
 
 export default function DashboardLayout({
   children,
@@ -23,7 +36,7 @@ export default function DashboardLayout({
 
   // Refresh token proaktif — access token (15 menit) selalu diperbarui
   // sebelum expire selama tab terbuka, sehingga pengguna tidak di-logout
-  // setelah idle (penyebab utama "keluar sendiri" di dashboard).
+  // setelah idle (penyebab utama "keluar sendiri" dari dashboard).
   useEffect(() => {
     startSessionKeeper();
   }, []);
@@ -45,7 +58,28 @@ export default function DashboardLayout({
     };
   }, [user, setUser]);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
-  const [isDesktopSidebarVisible, setIsDesktopSidebarVisible] = useState(true);
+  const [isSidebarCompact, setIsSidebarCompact] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        if (window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'compact') {
+          setIsSidebarCompact(true);
+        }
+      } catch { /* storage blocked */ }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const toggleSidebarCompact = () => {
+    setIsSidebarCompact((current) => {
+      const next = !current;
+      try {
+        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? 'compact' : 'wide');
+      } catch { /* storage blocked */ }
+      return next;
+    });
+  };
 
   // Penjaga sisi klien: sesi yang baru terhidrasi setelah refresh token (atau
   // sessionStorage dari tab lain) tetap diarahkan ke halaman sesuai peran.
@@ -53,89 +87,61 @@ export default function DashboardLayout({
     if (roleRedirect) router.replace(roleRedirect);
   }, [roleRedirect, router]);
 
-  // Extract page title from pathname
-  const getPageTitle = () => {
-    const segments = pathname.split('/').filter(Boolean);
-    if (pathname === '/dashboard/aplikasi') return 'Aplikasi Mobile / PWA';
-    if (pathname.match(/^\/dashboard\/users\/[^/]+$/)) return 'Detail Petugas';
-    return segments.pop()?.replace(/-/g, ' ') || 'Overview';
-  };
-  const pageTitle = getPageTitle();
+  const breadcrumb = useMemo(() => breadcrumbFor(pathname), [pathname]);
+  const isMigratedPage = pathname === '/dashboard/overview';
 
   if (roleRedirect) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--canvas)] px-4">
-        <div
-          role="status"
-          className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-5 py-4 text-sm text-[var(--surface-ink)]/80"
-        >
-          Mengalihkan ke halaman yang sesuai…
-        </div>
+      <div className="mk-shell-loading">
+        <div role="status">Mengalihkan ke halaman yang sesuai…</div>
       </div>
     );
   }
 
   return (
-    <div className="flex bg-[var(--canvas)] min-h-screen overflow-x-hidden">
+    <div className="mk-shell">
       <Sidebar
         role={user?.role}
         userName={user?.fullName}
         isMobileOpen={isMobileSidebarOpen}
-        isDesktopVisible={isDesktopSidebarVisible}
+        isCompact={isSidebarCompact}
+        onToggleCompact={toggleSidebarCompact}
         onMobileClose={() => setIsMobileSidebarOpen(false)}
       />
 
-      <main className={cn(
-        "flex-1 min-h-screen flex flex-col transition-all duration-300 w-full min-w-0",
-        isDesktopSidebarVisible ? "lg:ml-64" : "lg:ml-0"
-      )}>
-        {/* Top Header */}
-        <header className="h-16 bg-[var(--canvas)]/80 backdrop-blur-md sticky top-0 z-30 px-4 md:px-8 flex items-center justify-between border-b border-[var(--border)]">
-          <div className="flex items-center gap-3 md:gap-4">
-            <button
-              onClick={() => setIsMobileSidebarOpen(true)}
-              className="lg:hidden p-3 rounded-xl bg-white/5 hover:bg-white/10 text-[var(--text)] transition-all"
-              aria-label="Buka menu"
-              aria-expanded={isMobileSidebarOpen}
-              aria-controls="sidebar"
-              type="button"
-            >
-              <Menu size={20} />
-            </button>
-
-            {/* Desktop sidebar toggle */}
-            <button
-              onClick={() => setIsDesktopSidebarVisible((v) => !v)}
-              className="hidden lg:flex p-3 rounded-xl bg-white/5 hover:bg-white/10 text-[var(--text)] transition-all active:scale-95"
-              aria-label={isDesktopSidebarVisible ? "Sembunyikan sidebar" : "Tampilkan sidebar"}
-              aria-expanded={isDesktopSidebarVisible}
-              aria-controls="sidebar"
-              type="button"
-            >
-              {isDesktopSidebarVisible ? <PanelLeftClose size={20} /> : <PanelLeftOpen size={20} />}
-            </button>
-
-            <div className="flex items-center gap-2">
-              <span className="text-[var(--text)]/70 text-xs md:text-sm font-medium hidden sm:block">Dashboard</span>
-              <span className="text-[var(--text)]/50 hidden sm:block">/</span>
-              <span className="text-[var(--text)] font-bold text-xs md:text-sm capitalize truncate max-w-[150px]">{pageTitle}</span>
+      <main className="mk-main">
+        <header className="mk-topbar">
+          <div className="mk-topbar-inner">
+            <div className="mk-topbar-context">
+              <button
+                onClick={() => setIsMobileSidebarOpen(true)}
+                className="mk-icon-btn mk-mobile-menu"
+                aria-label="Buka navigasi"
+                aria-expanded={isMobileSidebarOpen}
+                aria-controls="sidebar"
+                type="button"
+              >
+                <Menu size={20} aria-hidden="true" />
+              </button>
+              <div className="mk-crumb">
+                <span>{breadcrumb.group}</span>
+                <i aria-hidden="true" />
+                <strong>{breadcrumb.title}</strong>
+              </div>
             </div>
-          </div>
-          <div className="flex items-center gap-4">
-             <ThemeSwitcher />
-             <div className="text-right hidden sm:block">
-                <p className="text-xs font-bold text-[var(--text)]">{user?.fullName}</p>
-               <p className="text-[10px] text-[var(--text)]/70 font-bold uppercase">{user?.role?.replace(/_/g, ' ')}</p>
-             </div>
-             <div className="w-8 h-8 md:w-9 md:h-9 bg-[var(--primary)] rounded-xl flex items-center justify-center text-[var(--primary-ink)] font-bold text-sm shadow-lg shadow-[var(--primary)]/20">
-                {user?.fullName?.charAt(0).toUpperCase() || 'U'}
-             </div>
+            <div className="mk-topbar-actions">
+              <ThemeSwitcher />
+            </div>
           </div>
         </header>
 
-        <div className="p-4 md:p-8 w-full max-w-full overflow-x-hidden min-w-0">
-          {children}
-        </div>
+        {isMigratedPage ? (
+          <div className="mk-page-content">{children}</div>
+        ) : (
+          <div className="legacy-surface p-4 md:p-8 w-full max-w-full overflow-x-hidden min-w-0">
+            {children}
+          </div>
+        )}
       </main>
     </div>
   );

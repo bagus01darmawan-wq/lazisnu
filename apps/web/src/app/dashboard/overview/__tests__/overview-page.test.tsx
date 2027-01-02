@@ -136,7 +136,11 @@ describe('OverviewPage — filter 3 bulan', () => {
 
     render(<OverviewPage />);
 
-    expect(await screen.findByRole('heading', { name: 'Status & Kondisi Kaleng' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Ringkasan kaleng' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Status & Kondisi Kaleng' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Tren bulanan' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Hasil penugasan' })).toBeTruthy();
+    expect(screen.getByText('Penjemputan kaleng')).toBeTruthy();
     expect(screen.getByText('September 2026')).toBeTruthy();
     expect(screen.getByText('Oktober 2026')).toBeTruthy();
     // November muncul di picker dan di rincian per periode.

@@ -1,40 +1,26 @@
 @import "tailwindcss";
 
 /*
- * Root palette — LAZISNU brand
- * Sumber otoritatif: .agents/rules/12-standar-ui-web.md
- * Token ini jadi referensi global lewat utility bg-background / text-foreground.
- * Komponen dashboard sendiri banyak pakai kelas hardcoded [#2C473E]/[#F4F1EA]
- * (lihat plan-03 untuk token Tailwind v4 @theme yang lebih luas).
+ * Root palette — mengikuti token mockup dashboard LAZISNU (D-34).
+ * Token --mk-* didefinisikan di styles/themes.css (mode terang/gelap).
+ * Utility bg-background/text-foreground tetap tersedia untuk komponen umum.
  */
 :root {
-  --background: #f4f1ea; /* Warm Beige — dasar halaman publik */
-  --foreground: #2c473e; /* Deep Green — teks utama */
+  --background: var(--mk-canvas);
+  --foreground: var(--mk-ink);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-jakarta);
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
-
-/*
- * Catatan: blok prefers-color-scheme sebelumnya (dark: #0a0a0a/#ededed) dihapus
- * karena dashboard LAZISNU memang bernuansa gelap berbasis brand (#2C473E + #F4F1EA),
- * bukan sistem terang/gelap mengikuti OS. Untuk mode publik (landing lazisnu.org),
- * warna dasar Warm Beige di atas sudah sesuai.
- */
 
 body {
   background: var(--background);
   color: var(--foreground);
-  /*
-   * font-family diwariskan dari <html className={geistSans.variable}> lewat
-   * kelas .font-sans Tailwind v4 (di-ekspos lewat @theme inline di atas).
-   * Tidak perlu override eksplisit di body; jika ada kebutuhan override per-halaman,
-   * pakai utility `font-sans` / `font-mono` Tailwind.
-   */
+  font-family: var(--font-jakarta), system-ui, sans-serif;
 }
 
 /* Custom Scrollbar for Glass Elements */

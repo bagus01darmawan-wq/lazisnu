@@ -187,13 +187,13 @@ Keempat pertanyaan berikut ditemukan saat penelaahan ulang penyusunan DoD. Pemil
 
 ## Lampiran A — Matriks Paritas & Status
 
-Status awal: semua halaman **Belum dimigrasikan** sampai PR masing-masing selesai. Perbarui tabel ini setiap PR.
+Status awal: semua halaman **Belum dimigrasikan** sampai PR masing-masing selesai. Perbarui tabel ini setiap PR. Fondasi shell, token tema, dan font Jakarta dikerjakan bersama pilot `/dashboard/overview`; status `Selesai` tetap menunggu bukti browser nyata/staging sesuai §4.
 
 | Rute | Mockup acuan | Status | Bukti (PR/commit) |
 |---|---|---|---|
 | `/login` | `/login/` | Belum | — |
 | `/` | redirect | Belum | — |
-| `/dashboard/overview` | `/dashboard/` | Belum | — |
+| `/dashboard/overview` | `/dashboard/` | Dalam PR — menunggu bukti browser/staging | PR #287 |
 | `/dashboard/produktivitas` | `/dashboard/produktivitas/` | Belum | — |
 | `/dashboard/cans` | `/dashboard/cans/` | Belum | — |
 | `/dashboard/cans/[id]` | `?wilayah=...` | Belum | — |

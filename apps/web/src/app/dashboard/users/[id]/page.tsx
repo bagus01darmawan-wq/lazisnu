@@ -55,9 +55,9 @@ interface OfficerDetail {
   };
 }
 
-export default function OfficerDetailPage({ params }: { params: Promise<{ id: string }> } | { params: { id: string } }) {
+export default function OfficerDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const router = useRouter();
-  const officerId = React.use(params as Promise<{ id: string }>).id;
+  const officerId = React.use(params).id;
 
   const [officer, setOfficer] = useState<OfficerDetail | null>(null);
   const [loading, setLoading] = useState(true);
