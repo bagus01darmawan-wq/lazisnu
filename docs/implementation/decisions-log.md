@@ -3,7 +3,7 @@
 > Dokumen ini mencatat **keputusan produk/teknis pemilik** (D-01 dan seterusnya). Keputusan terbaru mengalahkan yang lebih lama dan mengalahkan berkas aturan lain (lihat tangga wasit di `AGENTS.md`).
 > Keputusan yang belum dieksekusi ditandai eksplisit sebagai batch tersendiri.
 
-Terakhir diperbarui: 2026-12-30
+Terakhir diperbarui: 2027-01-02
 
 ---
 
@@ -425,6 +425,18 @@ Terakhir diperbarui: 2026-12-30
 
 ---
 
+### D-34 — Definition of Done Migrasi Tampilan Web Dashboard ke Mockup LAZISNU
+
+| Atribut | Detail |
+|---------|--------|
+| **ID** | D-34 |
+| **Status** | ✅ Diputuskan (DoD berlaku; implementasi belum dimulai) |
+| **Konteks** | Mockup dashboard LAZISNU di `mockups/dashboard/` sudah disetujui sebagai acuan tampilan web, dan pedoman UI 07/11/12 sudah ditandai PAUSE (29 Des 2026). Belum ada kriteria selesai terukur untuk migrasi besar ini, sehingga risiko ditutup berdasarkan "terlihat mirip mockup" tanpa paritas fungsi, bukti CI, atau verifikasi staging. |
+| **Keputusan** | Ditetapkan DoD resmi migrasi tampilan `apps/web` ke mockup di [`docs/implementation/DOD-MIGRASI-WEB-MOCKUP.md`](./DOD-MIGRASI-WEB-MOCKUP.md), tersambung ke `.agents/rules/10-sprint-aktif.md`. DoD memuat ruang lingkup (termasuk pengecualian `/dashboard/persetujuan` sesuai D-26 dan mempertahankan `/dashboard/aplikasi`), kriteria per PR/halaman/keseluruhan, gerbang teknis, aksesibilitas/responsif, kewajiban penulisan ulang pedoman 07/11/12, verifikasi staging, dan persetujuan pemilik. Keputusan terbuka yang ditemukan saat penyusunan DoD dicatat sebagai K-01–K-04 di dokumen DoD dan harus diputuskan pemilik sebelum tahap terkait. Implementasi tetap memerlukan perintah eksplisit pemilik. |
+| **Diputuskan oleh** | Pemilik repo — 2 Januari 2027 |
+
+---
+
 ## Ringkasan Status
 
 | ID | Topik | Status | Sub-bab |
@@ -462,5 +474,6 @@ Terakhir diperbarui: 2026-12-30
 | D-31 | Delegasi admin tanpa fitur | ✅ Diputuskan | Audit role non-PPK |
 | D-32 | WhatsApp hanya gateway Baileys | ✅ Diputuskan dan terimplementasi (Batch 13) | Sisir aturan |
 | D-33 | Workflow lockfile Dependabot read-only | ✅ Diputuskan dan terimplementasi (PR #282) | CI/CD |
+| D-34 | DoD migrasi tampilan web dashboard ke mockup LAZISNU | ✅ Diputuskan (DoD berlaku; implementasi belum dimulai) | Web dashboard |
 
-> Semua keputusan D-01–D-33 sudah diputuskan. Tidak ada lagi keputusan yang menunggu batch kode tersendiri (D-27 selesai di Batch 8; D-29 dan D-32 selesai di Batch 13; D-33 selesai di PR #282). Gerbang rilis PWA yang masih tertunda dicatat di `.agents/rules/10-sprint-aktif.md`.
+> Semua keputusan D-01–D-34 sudah diputuskan. Tidak ada lagi keputusan yang menunggu batch kode tersendiri (D-27 selesai di Batch 8; D-29 dan D-32 selesai di Batch 13; D-33 selesai di PR #282; D-34 menetapkan DoD migrasi web dan keputusan terbuka K-01–K-04 dicatat di dokumen DoD). Gerbang rilis PWA yang masih tertunda dicatat di `.agents/rules/10-sprint-aktif.md`.

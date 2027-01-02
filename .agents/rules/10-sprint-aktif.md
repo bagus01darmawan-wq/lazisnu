@@ -10,7 +10,8 @@ trigger: manual
 
 ## Status Saat Ini
 
-- Diperbarui: 2027-01-01 (workflow lockfile Dependabot diperiksa read-only, D-33)
+- Diperbarui: 2027-01-02 (DoD migrasi tampilan web dashboard ke mockup ditetapkan, D-34)
+- DoD migrasi tampilan web dashboard ke mockup — 2 Jan 2027 (D-34): [`docs/implementation/DOD-MIGRASI-WEB-MOCKUP.md`](../../docs/implementation/DOD-MIGRASI-WEB-MOCKUP.md) ditetapkan resmi dan tersambung ke sprint ini. Migrasi `apps/web` ke `mockups/dashboard/` **belum dimulai** dan tetap menunggu perintah eksplisit pemilik; keputusan terbuka K-01–K-04 dicatat di dokumen DoD (tema 15 vs terang/gelap, restyle login/mode gelap, label & grup menu, verifikasi visual browser).
 - Penutupan utang audit dependensi — 1 Jan 2027 (PR #280, sudah masuk `staging`): `pnpm audit` 25 → **0 advisory**, basis `security/audit-baseline.json` tidak diubah. Sumbernya pin keamanan lama di `pnpm-workspace.yaml` yang tertinggal: `ws` → 6.2.9/7.5.16/8.23.4, `js-yaml` → 3.15.3/4.3.3, `@grpc/grpc-js` → 1.14.6, `@isaacs/nonrecursive-glob-match` → 1.1.11 (menutup 6 HIGH + moderat/low). Dua advisory `glob` dan `minimatch@10` tanpa tambalan se-major ditutup lewat lompatan mayor: semua jalur `glob` → 15.0.20 (jembatan `glob.sync()` untuk Jest 29 dibuat ulang sebagai `patches/glob@15.0.20.patch`), `minimatch` 11.0.25 untuk `typescript-estree` dan `test-exclude`. Diverifikasi: gerbang lokal hijau, backend 1056 / web 105 / mobile 381 / PWA lulus, `--frozen-lockfile` lolos. Utang ini terlihat karena job audit hanya berjalan saat lockfile berubah (terpicu PR #279).
 - Workflow lockfile Dependabot diperiksa read-only — 1 Jan 2027 (D-33, PR #282 sudah masuk `staging`): `lockfile-fix.yml` (`pull_request_target` + `contents: write`) diganti `lockfile-check.yml` (`pull_request`, `contents: read`). Penyebab lama: GitHub memblokir `pull_request_target` di repo publik tanpa Actions policy sejak 2 Des 2026, sehingga semua run `startup_failure` dengan 0 job. Workflow baru hanya memeriksa `pnpm install --frozen-lockfile --lockfile-only --ignore-scripts` untuk PR Dependabot dan gagal dengan anotasi bila lockfile basi; auto-commit/push ke branch Dependabot tidak dikembalikan. Tidak menambah run pada push/merge.
 - Perbaikan tooling lokal Windows — 1 Jan 2027 (cabang `fix/tooling-lokal-dan-readme`, PR ke `staging`): `scripts/db-sync-test.sh` kini menaruh opsi `psql` sebelum URL (di Windows `psql "$URL" -c …` mengabaikan `-c` sehingga `DROP SCHEMA` diam-diam tidak jalan tetapi exit 0), menghapus juga skema `drizzle` agar migrasi diterapkan ulang dari nol, menolak hitungan tabel yang tidak terbaca, dan mencari `psql` di lokasi instalasi Windows bila tidak ada di PATH. Skrip `test:unit`/`test:integration`/`test:all` di `apps/backend/package.json` tidak bisa jalan di cmd.exe (karakter `|` dalam pola dan prefiks `NODE_ENV=test`): pola dipecah tanpa pipa dan `NODE_ENV` diisi lewat devDependency `cross-env`. README backend: 37 → 38 file migrasi. Tanpa perubahan perilaku aplikasi.
@@ -18,7 +19,7 @@ trigger: manual
 - Batch dokumentasi 29 Des 2026: aturan disisir mengikuti keputusan pemilik atas 15 temuan sisir aturan (kontrak nominal BERISI/KOSONG, Baileys satu-satunya jalur WhatsApp, nama env aktual + `.env.example` PWA/gateway, Node >=22/CI-Docker 24, APK 2 varian, contoh salah diganti penunjuk kode, dokumen UI 07/11/12 ditandai PAUSE menunggu perubahan tampilan mengikuti mock dashboard). Batch dokumentasi ini sudah masuk `staging` lewat PR #271/#272; verifikasi penutupannya ada di PR #275.
 - Fase aktif: pasca-Batch 12 — gerbang rilis PWA
 - Batch terakhir: Batch 13 — 30 Des 2026 (PR #276; D-29 menutup `POST /v1/scheduler/generate-tasks`, D-32 menghapus kode/env/test provider Fonnte/Meta sehingga WhatsApp hanya lewat gateway Baileys dan OTP tanpa gateway mengembalikan `502 WA_NOT_CONFIGURED`; D-27 dicatat sudah selesai di Batch 8 `0558868`)
-- Batch berikutnya: belum ditetapkan pemilik — jangan mulai batch baru tanpa perintah eksplisit. Gerbang rilis PWA masih tertunda (daftar di bawah).
+- Batch berikutnya: belum ditetapkan pemilik — jangan mulai batch baru tanpa perintah eksplisit. DoD migrasi tampilan web (D-34) sudah tersedia sebagai acuan bila batch tersebut dipilih; gerbang rilis PWA masih tertunda (daftar di bawah).
 - Jarak `staging` ke `main`: 330 commit (diukur 29 Des 2026 terhadap `origin/main` `a2b3394`; `origin/main` juga punya 11 commit lama yang belum ada di `staging`)
 
 ## Gerbang Rilis Tertunda
@@ -39,6 +40,7 @@ Rujukan: `docs/pwa-241-progress.md` dan `README.md`.
 ## Keputusan
 
 Lihat [docs/implementation/decisions-log.md](../../docs/implementation/decisions-log.md).
+- DoD migrasi tampilan web mockup: [docs/implementation/DOD-MIGRASI-WEB-MOCKUP.md](../../docs/implementation/DOD-MIGRASI-WEB-MOCKUP.md) (D-34)
 
 ---
 
