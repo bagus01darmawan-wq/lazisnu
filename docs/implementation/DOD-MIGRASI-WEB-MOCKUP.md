@@ -193,7 +193,7 @@ Status awal: semua halaman **Belum dimigrasikan** sampai PR masing-masing selesa
 |---|---|---|---|
 | `/login` | `/login/` | Belum | — |
 | `/` | redirect | Belum | — |
-| `/dashboard/overview` | `/dashboard/` | Dalam PR — menunggu bukti browser/staging | branch `feat/web-mockup-fondasi-overview` |
+| `/dashboard/overview` | `/dashboard/` | Dalam PR — menunggu bukti browser/staging | PR #287 |
 | `/dashboard/produktivitas` | `/dashboard/produktivitas/` | Belum | — |
 | `/dashboard/cans` | `/dashboard/cans/` | Belum | — |
 | `/dashboard/cans/[id]` | `?wilayah=...` | Belum | — |
